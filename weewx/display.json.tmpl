@@ -1,0 +1,155 @@
+#encoding UTF-8
+#from json import dumps
+#from builtins import round
+{
+  "schema": 1,
+  "station": {
+    "location": $dumps($station.location),
+#try
+    "latitude": $station.stn_info.latitude_f,
+    "longitude": $station.stn_info.longitude_f,
+#except
+    "latitude": null,
+    "longitude": null,
+#end try
+#try
+    "altitude_m": $station.altitude.meter.raw
+#except
+    "altitude_m": null
+#end try
+  },
+  "time": {
+    "epoch": $current.dateTime.raw,
+    "iso": $dumps($current.dateTime.format('%Y-%m-%dT%H:%M:%S%z'))
+  },
+  "units": {
+    "temp": $dumps($unit.label.outTemp),
+    "pressure": $dumps($unit.label.barometer),
+    "wind": $dumps($unit.label.windSpeed),
+    "rain": $dumps($unit.label.rain),
+    "rainRate": $dumps($unit.label.rainRate)
+  },
+  "current": {
+#if $current.outTemp.has_data
+    "outTemp": $round($current.outTemp.raw, 1),
+#else
+    "outTemp": null,
+#end if
+#if $current.inTemp.has_data
+    "inTemp": $round($current.inTemp.raw, 1),
+#else
+    "inTemp": null,
+#end if
+#if $current.outHumidity.has_data
+    "outHumidity": $round($current.outHumidity.raw, 0),
+#else
+    "outHumidity": null,
+#end if
+#if $current.inHumidity.has_data
+    "inHumidity": $round($current.inHumidity.raw, 0),
+#else
+    "inHumidity": null,
+#end if
+#if $current.dewpoint.has_data
+    "dewpoint": $round($current.dewpoint.raw, 1),
+#else
+    "dewpoint": null,
+#end if
+#if $current.windchill.has_data
+    "windchill": $round($current.windchill.raw, 1),
+#else
+    "windchill": null,
+#end if
+#if $current.heatindex.has_data
+    "heatindex": $round($current.heatindex.raw, 1),
+#else
+    "heatindex": null,
+#end if
+#if $current.barometer.has_data
+    "barometer": $round($current.barometer.raw, 1),
+#else
+    "barometer": null,
+#end if
+#if $trend.barometer.has_data
+    "barometerTrend3h": $round($trend.barometer.raw, 2),
+#else
+    "barometerTrend3h": null,
+#end if
+#if $current.windSpeed.has_data
+    "windSpeed": $round($current.windSpeed.raw, 1),
+#else
+    "windSpeed": null,
+#end if
+#if $current.windDir.has_data
+    "windDir": $round($current.windDir.raw, 0),
+#else
+    "windDir": null,
+#end if
+#if $current.windGust.has_data
+    "windGust": $round($current.windGust.raw, 1),
+#else
+    "windGust": null,
+#end if
+#if $current.rainRate.has_data
+    "rainRate": $round($current.rainRate.raw, 2),
+#else
+    "rainRate": null,
+#end if
+#if $day.rain.sum.has_data
+    "rainToday": $round($day.rain.sum.raw, 2)
+#else
+    "rainToday": null
+#end if
+  },
+  "today": {
+#if $day.outTemp.has_data
+    "outTempMax": $round($day.outTemp.max.raw, 1),
+    "outTempMaxTime": $dumps($day.outTemp.maxtime.format('%H:%M')),
+    "outTempMin": $round($day.outTemp.min.raw, 1),
+    "outTempMinTime": $dumps($day.outTemp.mintime.format('%H:%M')),
+#else
+    "outTempMax": null,
+    "outTempMaxTime": null,
+    "outTempMin": null,
+    "outTempMinTime": null,
+#end if
+#if $day.wind.has_data
+    "windGustMax": $round($day.wind.max.raw, 1),
+    "windGustMaxTime": $dumps($day.wind.maxtime.format('%H:%M')),
+#else
+    "windGustMax": null,
+    "windGustMaxTime": null,
+#end if
+#if $day.wind.gustdir.has_data
+    "windGustMaxDir": $round($day.wind.gustdir.raw, 0),
+#else
+    "windGustMaxDir": null,
+#end if
+#if $day.rain.sum.has_data
+    "rain": $round($day.rain.sum.raw, 2),
+#else
+    "rain": null,
+#end if
+#if $day.rainRate.has_data
+    "rainRateMax": $round($day.rainRate.max.raw, 2),
+#else
+    "rainRateMax": null,
+#end if
+#if $day.outHumidity.has_data
+    "outHumidityMax": $round($day.outHumidity.max.raw, 0),
+    "outHumidityMin": $round($day.outHumidity.min.raw, 0)
+#else
+    "outHumidityMax": null,
+    "outHumidityMin": null
+#end if
+  },
+  "sun": {
+#try
+    "rise": $dumps($almanac.sun.rise.format('%H:%M')),
+    "set": $dumps($almanac.sun.set.format('%H:%M'))
+#except
+    "rise": null,
+    "set": null
+#end try
+  }
+}

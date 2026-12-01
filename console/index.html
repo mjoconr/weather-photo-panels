@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pineview console</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="stage">
+    <div id="viewport">
+      <div id="lcd">
+        <header id="top">
+          <div id="place">Lyndoch</div>
+          <div id="flags"></div>
+          <div id="clock">--:--</div>
+        </header>
+        <main id="page"></main>
+        <footer id="foot">
+          <div id="age">waiting</div>
+          <div id="dots"></div>
+          <div id="page-name">Now</div>
+        </footer>
+        <div id="progress"></div>
+      </div>
+    </div>
+  </div>
+  <div id="controls">
+    <span class="hint">4.3″ panel, 480×272. Click a tile, or use the arrow keys. These buttons sit outside the panel.</span>
+    <div class="row">
+      <button type="button" data-scene="live" class="on">Live</button>
+      <button type="button" data-scene="wind">Strong wind</button>
+      <button type="button" data-scene="rain">Rain</button>
+      <button type="button" data-scene="hot">Hot afternoon</button>
+      <span id="source"></span>
+    </div>
+  </div>
+  <script src="app.js"></script>
+</body>
+</html>
