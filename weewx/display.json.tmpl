@@ -23,11 +23,11 @@
     "iso": $dumps($current.dateTime.format('%Y-%m-%dT%H:%M:%S%z'))
   },
   "units": {
-    "temp": $dumps($unit.label.outTemp),
-    "pressure": $dumps($unit.label.barometer),
-    "wind": $dumps($unit.label.windSpeed),
-    "rain": $dumps($unit.label.rain),
-    "rainRate": $dumps($unit.label.rainRate)
+    "temp": $dumps($unit.label.outTemp.strip()),
+    "pressure": $dumps($unit.label.barometer.strip()),
+    "wind": $dumps($unit.label.windSpeed.strip()),
+    "rain": $dumps($unit.label.rain.strip()),
+    "rainRate": $dumps($unit.label.rainRate.strip())
   },
   "current": {
 #if $current.outTemp.has_data
@@ -113,9 +113,9 @@
     "outTempMin": null,
     "outTempMinTime": null,
 #end if
-#if $day.wind.has_data
-    "windGustMax": $round($day.wind.max.raw, 1),
-    "windGustMaxTime": $dumps($day.wind.maxtime.format('%H:%M')),
+#if $day.windGust.has_data
+    "windGustMax": $round($day.windGust.max.raw, 1),
+    "windGustMaxTime": $dumps($day.windGust.maxtime.format('%H:%M')),
 #else
     "windGustMax": null,
     "windGustMaxTime": null,
