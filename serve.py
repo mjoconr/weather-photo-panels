@@ -27,6 +27,7 @@ WEB = ROOT / "console"
 UPSTREAM = "http://weather.example.com"
 USER_AGENT = "pineview-console/0.1"
 CACHE_SECONDS = 20
+FORECAST_CACHE_SECONDS = 300
 
 # Australian civil abbreviations that the RSS pubDate uses.
 TZ_OFFSETS = {
@@ -68,6 +69,7 @@ def _blank() -> dict:
         "current": {},
         "today": {},
         "sun": {"rise": None, "set": None},
+        "forecast": {"schema": 1, "source": "none", "days": []},
     }
 
 
@@ -227,6 +229,49 @@ def _looks_like_display(payload: object) -> bool:
     return isinstance(payload, dict) and payload.get("schema") == 1 and isinstance(payload.get("current"), dict)
 
 
+def _looks_like_forecast(payload: object) -> bool:
+    return isinstance(payload, dict) and payload.get("schema") == 1 and isinstance(payload.get("days"), list)
+
+
+def load_forecast(force: bool = False) -> dict:
+    """Fetch the BOM forecast feed, cached for a few minutes."""
+    now = time.monotonic()
+    with _cache_lock:
+        cached = _cache.get("forecast")
+        if cached and not force and now - cached[0] < FORECAST_CACHE_SECONDS:
+            return cached[1]
+
+    status, content_type, body = fetch("/forecast.json")
+    payload: dict
+    if status == 200 and ("json" in content_type.lower() or body.lstrip().startswith("{")):
+        try:
+            parsed = json.loads(body)
+        except json.JSONDecodeError:
+            parsed = None
+        if _looks_like_forecast(parsed):
+            payload = parsed
+            payload["source"] = payload.get("source") or "bom"
+            payload["error"] = None
+        else:
+            payload = {
+                "schema": 1,
+                "source": "unavailable",
+                "days": [],
+                "error": "forecast.json was not a forecast document",
+            }
+    else:
+        payload = {
+            "schema": 1,
+            "source": "unavailable",
+            "days": [],
+            "error": f"forecast.json did not load (HTTP {status})",
+        }
+
+    with _cache_lock:
+        _cache["forecast"] = (now, payload)
+    return payload
+
+
 def load_conditions(force: bool = False) -> dict:
     now = time.monotonic()
     with _cache_lock:
@@ -255,6 +300,8 @@ def load_conditions(force: bool = False) -> dict:
             data = _blank()
             data["error"] = f"WeeWX did not return rss.xml (HTTP {status})"
 
+    data["forecast"] = load_forecast(force=force)
+
     with _cache_lock:
         _cache["conditions"] = (now, data)
     return data
@@ -266,6 +313,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self) -> None:  # noqa: N802
         path = self.path.split("?", 1)[0]
+        if path == "/api/forecast":
+            body = json.dumps(load_forecast()).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if path == "/api/conditions":
             body = json.dumps(load_conditions()).encode("utf-8")
             self.send_response(200)
@@ -350,6 +406,21 @@ def self_check() -> None:
     print(json.dumps({k: live[k] for k in ("source", "error", "station", "time", "units")}, indent=2))
     print("current", json.dumps(live["current"]))
     print("today", json.dumps(live["today"]))
+    forecast = live.get("forecast") or {}
+    print(
+        "forecast",
+        json.dumps(
+            {
+                "source": forecast.get("source"),
+                "location": (forecast.get("location") or {}).get("name"),
+                "issued": forecast.get("issued"),
+                "days": len(forecast.get("days") or []),
+                "error": forecast.get("error"),
+            }
+        ),
+    )
+    if forecast.get("days"):
+        print("forecast first", json.dumps(forecast["days"][0]))
     if live["current"].get("outTemp") is None:
         raise SystemExit(live.get("error") or "live feed had no temperature")
 
@@ -372,6 +443,7 @@ def main() -> None:
     url = f"http://127.0.0.1:{args.port}/"
     print(f"Console at {url}")
     print("Readings come from http://weather.example.com/display.json when present, otherwise rss.xml.")
+    print("Forecast comes from http://weather.example.com/forecast.json (BOM, Nuriootpa).")
     if not args.no_open:
         threading.Timer(0.4, lambda: webbrowser.open(url)).start()
     try:

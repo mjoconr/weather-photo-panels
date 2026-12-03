@@ -13,6 +13,7 @@ const DIRS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW"
 const PAGES = [
   ["now", "Now"],
   ["today", "Today"],
+  ["forecast", "Forecast"],
   ["pressure", "Pressure"],
   ["wind", "Wind"],
   ["rain", "Rain"],
@@ -177,8 +178,21 @@ function rainActive(data) {
   return (rate != null && rate > 0) || (today != null && today >= RAIN_CM);
 }
 
+function forecastDays(data) {
+  return data && data.forecast && Array.isArray(data.forecast.days) ? data.forecast.days : [];
+}
+
+function weekdayLabel(date, index) {
+  if (index === 0) return "Today";
+  if (!date) return "—";
+  const parsed = new Date(`${date}T12:00:00Z`);
+  if (Number.isNaN(parsed.getTime())) return date;
+  return parsed.toLocaleDateString([], { weekday: "short", timeZone: "UTC" });
+}
+
 function autoPages(data) {
   return PAGES.map(([id]) => id).filter((id) => {
+    if (id === "forecast") return forecastDays(data).length > 0;
     if (id === "wind") return windActive(data);
     if (id === "rain") return rainActive(data);
     return true;
@@ -305,6 +319,40 @@ function renderToday(data) {
   return root;
 }
 
+function renderForecast(data) {
+  const root = el("div", "forecast");
+  const source = data.forecast || {};
+  const days = forecastDays(data).slice(0, 5);
+  const place = (source.location && source.location.name) || "BOM";
+  const head = el("div", "forecast-head");
+  head.append(el("span", null, "Forecast"), el("span", "forecast-place", `${place} · BOM`));
+  root.append(head);
+  if (!days.length) {
+    root.append(el("div", "empty", "No forecast available."));
+    return root;
+  }
+
+  const list = el("div", "forecast-list");
+  days.forEach((day, index) => {
+    const chance = day.rainChance == null ? null : Number(day.rainChance);
+    const wet = chance != null && chance >= 30;
+    const row = el("div", `forecast-row${index === 0 ? " today" : ""}${wet ? " wet" : ""}`);
+    row.append(el("div", "forecast-day", weekdayLabel(day.date, index)));
+    row.append(el("div", "forecast-text", day.precis || "—"));
+
+    const min = day.min == null ? "—" : num(day.min, 0);
+    const max = day.max == null ? "—" : num(day.max, 0);
+    row.append(el("div", "forecast-temp", `${min}° / ${max}°`));
+
+    let rain = chance == null ? "—" : `${num(chance, 0)}%`;
+    if (day.rainRange) rain += ` · ${day.rainRange}`;
+    row.append(el("div", "forecast-rain", rain));
+    list.append(row);
+  });
+  root.append(list);
+  return root;
+}
+
 function renderPressure(data) {
   const root = el("div", "sheet");
   const unit = data.units.pressure || "hPa";
@@ -375,6 +423,7 @@ function renderRain(data) {
 const RENDER = {
   now: renderNow,
   today: renderToday,
+  forecast: renderForecast,
   pressure: renderPressure,
   wind: renderWind,
   rain: renderRain,
