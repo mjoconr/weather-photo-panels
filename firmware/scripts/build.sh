@@ -63,8 +63,9 @@ export SDKCONFIG_DEFAULTS="$FW/sdkconfig.defaults;$FW/boards/$BOARD/sdkconfig.de
 
 echo "board=$BOARD target=$TARGET idf=$IDF"
 echo "build=$BUILD_DIR"
-idf.py -B "$BUILD_DIR" set-target "$TARGET"
-idf.py -B "$BUILD_DIR" build
+cd "$FW"
+idf.py -B "$BUILD_DIR" -D SDKCONFIG="$BUILD_DIR/sdkconfig" set-target "$TARGET"
+idf.py -B "$BUILD_DIR" -D SDKCONFIG="$BUILD_DIR/sdkconfig" build
 
 BUNDLE="$("$PYTHON" "$FW/tools/make_flash_bundle.py" \
   --build-dir "$BUILD_DIR" \

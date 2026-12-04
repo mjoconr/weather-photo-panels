@@ -73,7 +73,13 @@ def main() -> int:
         project_description = json.loads(project_path.read_text())
 
     commit = git_field(args.repo_root, "rev-parse", "--short=12", "HEAD") or "unknown"
-    dirty = bool(git_field(args.repo_root, "status", "--porcelain"))
+    dirty = bool(git_field(args.repo_root, "status", "--porcelain", "--", "firmware"))
+
+    idf_path = project_description.get("idf_path")
+    idf_version = project_description.get("idf_ver")
+    if not idf_version and idf_path:
+        idf_version = git_field(Path(idf_path), "describe", "--tags", "--always")
+    idf_version = idf_version or "unknown"
 
     stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
     dest = args.artifact_dir / args.board / f"{commit}-{stamp}"
@@ -123,7 +129,8 @@ def main() -> int:
         "board": args.board,
         "target": args.target,
         "app": app_name,
-        "idf": project_description.get("idf_ver", "unknown"),
+        "idf": idf_version,
+        "idf_path": idf_path,
         "commit": commit,
         "dirty": dirty,
         "built_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
