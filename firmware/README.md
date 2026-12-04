@@ -99,13 +99,13 @@ Do not add OTA to the 4 MB board without confirming the app fits two slots.
 
 ## Build host
 
-`Docs/BUILD-MCP-HANDOFF.md` asks the `build-mcp` agent to add `weather_build` and
-`weather_flash` tools. The intended flow is:
+The **primary workflow is local on the Mac**, because the operator is at the
+Mac when the board is connected:
 
 ```text
-VM ──► build-mcp (Mac) ──► build.sh ──► artifacts on Mac
-                        └─► flash.sh ──► /dev/cu.*
+build.sh ──► artifacts on the Mac ──► flash.sh ──► /dev/cu.*
 ```
 
-The Mac owns the toolchain, USB port and artifacts. No VM USB passthrough and
-no bin-transfer service.
+`Docs/BUILD-MCP-HANDOFF.md` is **optional** for VM-based agents that need to ask
+the Mac to build/flash. It reuses the same scripts and keeps the USB port on the
+Mac; no VM USB passthrough and no bin-transfer service.

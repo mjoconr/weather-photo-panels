@@ -2,6 +2,10 @@
 
 **Audience:** the agent that owns `~/src/PersonalProjects/build-mcp`.
 
+**Status:** optional. The primary firmware workflow is local on the Mac, where
+the board is connected. This hand-off is for VM-based agents that need the Mac
+to build/flash on their behalf.
+
 **Context:** `build-mcp` already runs on the operator's Mac and is reached from
 the VM over ZeroTier. This repository is an ESP-IDF/LVGL weather console; it
 currently has a Mac preview, and firmware is being added under `firmware/`.

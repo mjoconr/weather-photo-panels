@@ -100,12 +100,14 @@ BME280 (local I²C) ────────────┘
 
 ## Build and flash
 
+- **Primary path: local on the Mac.** The operator is at the Mac when the
+  board is connected; this session builds and flashes there.
 - `firmware/scripts/build.sh <board>` sources the matching IDF and writes a
   self-contained flash bundle under `~/build/artifacts/weather/<board>/`.
 - `firmware/scripts/flash.sh --board <board> --port /dev/cu.*` verifies the
   manifest/checksums and flashes with `esptool.py`.
-- `Docs/BUILD-MCP-HANDOFF.md` asks the Mac-side `build-mcp` to expose
-  `weather_build` / `weather_flash`; build and USB stay on the Mac.
+- `Docs/BUILD-MCP-HANDOFF.md` is **optional** for VM-based agents that need to
+  ask the Mac-side `build-mcp` to expose `weather_build` / `weather_flash`.
 - No VM USB passthrough; no bin courier.
 - 4.3″: one factory app, **no OTA**. P4 boards: OTA later.
 
