@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+BOARD="jc4827w543"
+PORT=""
+BUNDLE=""
+ERASE=0
+ARTIFACT_DIR="${WEATHER_ARTIFACT_DIR:-$HOME/build/artifacts/weather}"
+
+usage() {
+  echo "usage: $0 --board <board> --port /dev/cu.xxx [--bundle PATH] [--erase]" >&2
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --board) BOARD="${2:-}"; shift 2 ;;
+    --port)  PORT="${2:-}"; shift 2 ;;
+    --bundle) BUNDLE="${2:-}"; shift 2 ;;
+    --erase) ERASE=1; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "error: unknown argument '$1'" >&2; usage; exit 2 ;;
+  esac
+done
+
+case "$BOARD" in
+  jc4827w543) CHIP="esp32s3" ;;
+  jc1060p470|jc8012p4a1) CHIP="esp32p4" ;;
+  *) echo "error: unknown board '$BOARD'" >&2; exit 2 ;;
+esac
+
+if [[ -z "$PORT" ]]; then
+  echo "error: --port is required" >&2
+  usage
+  exit 2
+fi
+if [[ ! "$PORT" =~ ^/dev/cu\.[A-Za-z0-9._-]+$ ]]; then
+  echo "error: unsafe port '$PORT' (expected /dev/cu.*)" >&2
+  exit 2
+fi
+if [[ ! -e "$PORT" ]]; then
+  echo "error: serial device '$PORT' does not exist" >&2
+  exit 2
+fi
+
+if [[ -z "$BUNDLE" ]]; then
+  BUNDLE="$(ls -dt "$ARTIFACT_DIR/$BOARD"/*/ 2>/dev/null | head -1 || true)"
+  BUNDLE="${BUNDLE%/}"
+fi
+if [[ -z "$BUNDLE" || ! -d "$BUNDLE" ]]; then
+  echo "error: no flash bundle for '$BOARD' under $ARTIFACT_DIR/$BOARD" >&2
+  exit 1
+fi
+if [[ ! -f "$BUNDLE/flash_args" || ! -f "$BUNDLE/manifest.json" ]]; then
+  echo "error: bundle is incomplete: $BUNDLE" >&2
+  exit 1
+fi
+
+PYTHON="${WEATHER_PYTHON:-$HOME/.local/bin/python3.12}"
+if [[ ! -x "$PYTHON" ]]; then
+  PYTHON="$(command -v python3)"
+fi
+
+"$PYTHON" - "$BUNDLE/manifest.json" "$BOARD" "$BUNDLE" <<'PY'
+import hashlib
+import json
+import pathlib
+import sys
+
+manifest_path, board, bundle = sys.argv[1:4]
+manifest = json.loads(pathlib.Path(manifest_path).read_text())
+if manifest.get("board") != board:
+    raise SystemExit(f"error: bundle is for {manifest.get('board')!r}, not {board!r}")
+for item in manifest.get("files", []):
+    path = pathlib.Path(bundle) / item["name"]
+    if not path.is_file():
+        raise SystemExit(f"error: missing {path}")
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    if digest != item["sha256"]:
+        raise SystemExit(f"error: checksum mismatch for {path}")
+print(f"verified {len(manifest.get('files', []))} files in {bundle}")
+PY
+
+if command -v esptool.py >/dev/null 2>&1; then
+  ESPTOOL=(esptool.py)
+elif "$PYTHON" -c 'import esptool' >/dev/null 2>&1; then
+  ESPTOOL=("$PYTHON" -m esptool)
+else
+  echo "error: esptool not found; source the ESP-IDF export.sh or install esptool" >&2
+  exit 1
+fi
+
+cd "$BUNDLE"
+if [[ "$ERASE" == "1" ]]; then
+  "${ESPTOOL[@]}" --chip "$CHIP" -p "$PORT" -b 460800 erase_flash
+fi
+"${ESPTOOL[@]}" --chip "$CHIP" -p "$PORT" -b 460800 \
+  --before default_reset --after hard_reset \
+  write_flash @flash_args
