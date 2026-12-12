@@ -8,3 +8,13 @@ firmware/sdkconfig
 firmware/sdkconfig.old
 firmware/managed_components/
 firmware/dependencies.lock
+firmware/main/wifi_secret.h
+
+# Supplier packs for other panels, and zip archives. Several files are over
+# GitHub's 100 MB limit, and the unpacked demos are the wrong modules.
+Docs/*.zip
+Docs/BareScreen/
+Docs/ESP32-module/
+Docs/JC1060P470C_I_W_Y/
+Docs/JC8012P4A1C_I_W_Y/
+Docs/JC8048F543C_I_W_Y/

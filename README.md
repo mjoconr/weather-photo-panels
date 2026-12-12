@@ -1,6 +1,6 @@
 # Pineview indoor console
 
-A 480×272 weather console for the Guition ESP32-S3 4.3″ panel (8 MB PSRAM, 4 MB flash, capacitive touch). This repository currently runs that screen on a Mac, at the panel’s real pixel size, using the WeeWX station at [weather.example.com](http://weather.example.com/).
+A 480×272 weather console for the Guition JC4827W543 4.3″ panel. The seller lists it as JC4827W543C/R_I. C is capacitive touch and R is resistive. AliExpress listings for this family often ship either one, so the touch chip is unconfirmed until the board arrives. The module is an ESP32-S3 with 8 MB PSRAM and 4 MB flash. This repository currently runs that screen on a Mac, at the panel’s real pixel size, using the WeeWX station at [weather.example.com](http://weather.example.com/).
 
 The station is WeeWX 5.5.2 with the Seasons skin, in Lyndoch, South Australia. Units on the site today are °C, km/h, and cm. The public pages include outside temperature, humidity, dew point, wind, wind chill, heat index, and rain. They do not include indoor temperature or barometric pressure. Those two lived in the old head unit, so the new panel has to measure them itself.
 
@@ -128,7 +128,7 @@ Nothing has to be installed from a third party. MQTT (`weewx-mqtt`) can push eac
 
 ## Indoor temperature and pressure
 
-The Guition module is a display, Wi-Fi radio, and touch controller. It does not include a thermometer or a barometer. A BME280 on the panel’s I2C header covers indoor temperature, humidity, and pressure, which is what the failed head unit was contributing.
+The JC4827W543 is a display, Wi-Fi radio, and touch controller. It does not include a thermometer or a barometer. A BME280 covers indoor temperature, humidity, and pressure, which is what the failed head unit was contributing. Which pins it can use depends on the touch chip. A capacitive board has a GT911. A resistive board has an XPT2046. The silkscreen, or the chip next to the display flex, says which one arrived. The console only needs a single press and a sideways drag, so either chip can run this layout. The sensor is wired after that chip is known, so it does not share a pin with the touch controller.
 
 The reading people compare with the Bureau forecast is sea-level pressure. The sensor reports station pressure. At the station altitude of about 220 m that is roughly 26 hPa lower, so the firmware will reduce it to sea level before showing it. Until that sensor is fitted, this preview draws a stand-in and labels it simulated.
 
@@ -136,4 +136,6 @@ Outside readings stay with WeeWX. If `display.json` later includes `inTemp` or `
 
 ## When the panel arrives
 
-The Mac page is the layout source for an LVGL build at 480×272. Pages, the rotation rule, and the JSON document stay as they are here. The firmware work is a separate step: board pinout, the touch controller, the BME280, and a poll of `http://weather.example.com/display.json`.
+The Mac page is the layout source for an LVGL build at 480×272. Pages, the rotation rule, and the JSON document stay as they are here. The firmware work is a separate step: the JC4827W543 pinout, the touch controller, the BME280, and a poll of `http://weather.example.com/display.json`.
+
+Seller notes and the download link are in `Docs/model.txt` and `Docs/website`. The archive that came down from that link is named JC8048F543. That is a different module, 800×480, so its schematic and pin list do not apply to this panel. The pack to use is the one titled JC4827W543.

@@ -16,7 +16,11 @@
 
 // QSPI command framing. See the header for why the pixel opcode is 0x3C.
 #define NV3041A_CMD(cmd) ((0x02u << 24) | ((uint32_t)(cmd) << 8))
-#define NV3041A_PIXELS ((0x32u << 24) | (0x3Cu << 8))
+// ESPHome's working qspi_dbi driver sends the pixel burst as command 0x32 with
+// address 0x2C00, i.e. bytes 32 00 2C 00: write-memory is part of the burst
+// header and there is no separate RAMWR. Arduino_GFX instead issues RAMWR and
+// then uses 0x3C (write memory continue). Match ESPHome.
+#define NV3041A_PIXELS ((0x32u << 24) | (0x2Cu << 8))
 
 #define NV3041A_SLPOUT 0x11
 #define NV3041A_INVOFF 0x20
@@ -32,7 +36,10 @@
 #define NV3041A_MADCTL_MX 0x40
 #define NV3041A_MADCTL_MV 0x20
 
-// Rotation 0 on this panel. Mirroring is expressed as a delta from here.
+// ESPHome's working configuration for this board uses BGR with both mirrors
+// (its default color_mode is BGR and the config sets rotation 180), i.e. 0xC8.
+// BGR is bit 3, MX/MY are bits 6/7.
+#define NV3041A_MADCTL_BGR 0x08
 #define NV3041A_MADCTL_BASE (NV3041A_MADCTL_MX | NV3041A_MADCTL_MY)
 
 typedef struct {
@@ -41,34 +48,39 @@ typedef struct {
     uint16_t delay_ms;
 } nv3041a_init_cmd_t;
 
-// Vendor init sequence, byte for byte from Arduino_GFX's Arduino_NV3041A.
-// 0xFF 0xA5 unlocks the register set and 0xFF 0x00 locks it again; 0x3A 0x01
-// and 0x41 0x03 together select RGB565 over a 16-bit bus.
+// Init sequence recovered verbatim from the factory firmware image
+// (JC4827W543C_I.bin, Stock firmware/Burn files in morfirk/JC4827W543_ESP32),
+// at file offset 0x1746cd: 94 {cmd, param} pairs, each preceded by a 0x07
+// record tag, followed by DISPLAY_ON (0x29) and TEON (0x35).
+//
+// This differs from both reference drivers. Neither Arduino_GFX nor ESPHome
+// sends 0x40 or 0x55, and both use MADCTL 0xC0/0xC8; the factory uses
+// MADCTL 0x00 and sets 0x55 (CABC, content adaptive backlight) to 0x01.
+// Leaving CABC at its power-on default is what lifts the black level.
 static const nv3041a_init_cmd_t nv3041a_init_cmds[] = {
     {0xff, 0xa5, 0},
-    {0x36, NV3041A_MADCTL_BASE, 0},
-    {0x3a, 0x01, 0},  // 0x01 = 565, 0x00 = 666
-    {0x41, 0x03, 0},  // 0x01 = 8bit, 0x03 = 16bit
-    {0x44, 0x15, 0},  // VBP
-    {0x45, 0x15, 0},  // VFP
-    {0x7d, 0x03, 0},  // vdds_trim
-    {0xc1, 0xab, 0},  // avdd/avcl clamp
+    {0x3a, 0x01, 0},
+    {0x40, 0x01, 0},
+    {0x41, 0x03, 0},
+    {0x55, 0x01, 0},
+    {0x36, 0x00, 0},
+    {0x44, 0x15, 0},
+    {0x45, 0x15, 0},
+    {0x7d, 0x03, 0},
+    {0xc1, 0xab, 0},
     {0xc2, 0x17, 0},
     {0xc3, 0x10, 0},
     {0xc6, 0x3a, 0},
     {0xc7, 0x25, 0},
     {0xc8, 0x11, 0},
-    {0x7a, 0x49, 0},  // user_vgsp
-    {0x6f, 0x2f, 0},  // user_gvdd
-    {0x78, 0x4b, 0},  // user_gvcl
+    {0x6f, 0x2f, 0},
+    {0x78, 0x4b, 0},
+    {0x7a, 0x49, 0},
     {0xc9, 0x00, 0},
-    {0x67, 0x33, 0},
-    // gate
-    {0x51, 0x4b, 0},
+    {0x51, 0x20, 0},
     {0x52, 0x7c, 0},
     {0x53, 0x1c, 0},
     {0x54, 0x77, 0},
-    // source
     {0x46, 0x0a, 0},
     {0x47, 0x2a, 0},
     {0x48, 0x0a, 0},
@@ -98,23 +110,24 @@ static const nv3041a_init_cmd_t nv3041a_init_cmds[] = {
     {0xd3, 0x42, 0},
     {0xd4, 0x0a, 0},
     {0xd5, 0x32, 0},
-    // gamma
-    {0x80, 0x04, 0},
+    {0x80, 0x03, 0},
     {0xa0, 0x00, 0},
     {0x81, 0x07, 0},
     {0xa1, 0x05, 0},
     {0x82, 0x06, 0},
     {0xa2, 0x04, 0},
-    {0x86, 0x2c, 0},
-    {0xa6, 0x2a, 0},
-    {0x87, 0x46, 0},
-    {0xa7, 0x44, 0},
+    {0xa2, 0x04, 0},
     {0x83, 0x39, 0},
     {0xa3, 0x39, 0},
     {0x84, 0x3a, 0},
     {0xa4, 0x3a, 0},
     {0x85, 0x3f, 0},
+    {0x85, 0x3f, 0},
     {0xa5, 0x3f, 0},
+    {0x86, 0x2c, 0},
+    {0xa6, 0x2a, 0},
+    {0x87, 0x43, 0},
+    {0xa7, 0x47, 0},
     {0x88, 0x08, 0},
     {0xa8, 0x08, 0},
     {0x89, 0x0f, 0},
@@ -138,8 +151,7 @@ static const nv3041a_init_cmd_t nv3041a_init_cmds[] = {
     {0x92, 0x16, 0},
     {0xb2, 0x16, 0},
     {0xff, 0x00, 0},
-    {NV3041A_SLPOUT, 0x00, 120},
-    {NV3041A_DISPON, 0x00, 100},
+    {0x11, 0x00, 120},
 };
 
 typedef struct {
@@ -175,6 +187,11 @@ static esp_err_t panel_nv3041a_reset(esp_lcd_panel_t* panel) {
         gpio_set_level((gpio_num_t)nv->reset_gpio_num, nv->reset_level);
         vTaskDelay(pdMS_TO_TICKS(10));
         gpio_set_level((gpio_num_t)nv->reset_gpio_num, !nv->reset_level);
+    } else {
+        // Match the vendor Arduino_GFX reset path: the panel reset is not
+        // wired on this board, so issue a software reset before init.
+        ESP_RETURN_ON_ERROR(esp_lcd_panel_io_tx_param(nv->io, NV3041A_CMD(0x01), NULL, 0),
+                            TAG, "software reset failed");
     }
     vTaskDelay(pdMS_TO_TICKS(120));
     return ESP_OK;
@@ -191,6 +208,15 @@ static esp_err_t panel_nv3041a_init(esp_lcd_panel_t* panel) {
             vTaskDelay(pdMS_TO_TICKS(cmd->delay_ms));
         }
     }
+
+    // The factory record stream issues command 0x0C with two parameters right
+    // after SLEEP_OUT, then waits before DISPLAY_ON. A panel that starts before
+    // its charge pumps have settled runs on internal defaults, which shows up
+    // as a lifted black. Reproduce both.
+    const uint8_t p2[2] = {0x28, 0x00};
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_io_tx_param(nv->io, NV3041A_CMD(0x0c), p2, sizeof(p2)),
+                        TAG, "0x0c write failed");
+    vTaskDelay(pdMS_TO_TICKS(3000));
 
     // The table wrote the base MADCTL; re-send whatever mirror/swap state was
     // requested before init.
@@ -225,11 +251,7 @@ static esp_err_t panel_nv3041a_draw_bitmap(esp_lcd_panel_t* panel, int x_start, 
                         TAG, "CASET failed");
     ESP_RETURN_ON_ERROR(esp_lcd_panel_io_tx_param(nv->io, NV3041A_CMD(NV3041A_RASET), raset, 4),
                         TAG, "RASET failed");
-    // RAMWR goes out as a bare command; the pixels then ride the 0x3C
-    // write-memory-continue opcode. Splitting it this way is what the vendor
-    // driver does and what this panel answers to.
-    ESP_RETURN_ON_ERROR(esp_lcd_panel_io_tx_param(nv->io, NV3041A_CMD(NV3041A_RAMWR), NULL, 0), TAG,
-                        "RAMWR failed");
+    // No separate RAMWR: the pixel burst header below carries 0x2C itself.
 
     size_t len = (size_t)(x_end - x_start) * (size_t)(y_end - y_start) * 2;
     return esp_lcd_panel_io_tx_color(nv->io, NV3041A_PIXELS, color_data, len);
