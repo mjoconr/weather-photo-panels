@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>7″ weather console preview (1024×600)</title>
+  <link rel="stylesheet" href="/7in/style.css">
+</head>
+<body>
+  <div id="bar">
+    <a class="home" href="/">← Panels</a>
+    <span class="title">7″ JC1060P470C · 1024×600</span>
+    <span class="group" id="sceneButtons" aria-label="Background scene"></span>
+    <span class="group" id="viewButtons" aria-label="Page"></span>
+    <button id="refresh" type="button">Refresh</button>
+    <span id="status" class="status">loading…</span>
+  </div>
+  <div id="wrap">
+    <div id="stage" aria-label="7 inch panel preview, 1024 by 600">
+      <div id="bgA" class="bg"></div>
+      <div id="bgB" class="bg"></div>
+      <div class="scrim"></div>
+      <div id="capA" class="photo-credit" aria-live="polite"></div>
+      <div id="capB" class="photo-credit" aria-live="polite"></div>
+      <header id="header"></header>
+      <main id="view"></main>
+      <footer id="footer"></footer>
+    </div>
+  </div>
+  <p class="hint">Tap the page names, swipe left/right on the panel, or use ← → keys. “Auto” picks the background from the live readings and sunrise/sunset, the same way the firmware picks a microSD folder.</p>
+  <script src="/7in/app.js"></script>
+</body>
+</html>

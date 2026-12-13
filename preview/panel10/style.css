@@ -1,0 +1,56 @@
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #0b0d10; color: #e6edf3; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+#layout { display: flex; flex-wrap: wrap; gap: 28px; justify-content: center; align-items: flex-start; padding: 22px 16px; }
+#wrap { flex: none; }
+#stage { position: relative; width: 800px; height: 1280px; overflow: hidden; background: #000; transform-origin: top left; border-radius: 4px; box-shadow: 0 0 0 16px #1a1d22, 0 0 0 17px #2c3138; font-family: "Inter", "Helvetica Neue", Arial, sans-serif; color: #fff; user-select: none; }
+#panel { width: 340px; }
+#panel .home { color: #8cb4ff; text-decoration: none; }
+#panel h1 { font-size: 22px; margin: 14px 0 2px; }
+#panel .hw { color: #58a6ff; margin: 0 0 18px; }
+.ctl { margin: 0 0 14px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.ctl .lbl { width: 100%; color: #9aa7b4; font-size: 13px; }
+.group { display: inline-flex; border: 1px solid #333b44; border-radius: 8px; overflow: hidden; }
+.group button { border: 0; border-right: 1px solid #333b44; border-radius: 0; }
+.group button:last-child { border-right: 0; }
+button { background: #1d232a; color: #e6edf3; border: 1px solid #333b44; border-radius: 8px; padding: 7px 12px; font: inherit; cursor: pointer; }
+button:hover { background: #262e37; }
+button.on { background: #e6edf3; color: #0b0d10; }
+dl { margin: 18px 0; font-size: 13px; }
+dt { color: #9aa7b4; } dd { margin: 0 0 8px; word-break: break-word; }
+dd.warn { color: #ffb86b; }
+.note { color: #8b96a2; font-size: 13px; }
+
+.photo { position: absolute; left: 0; top: 0; width: 800px; height: 1280px; object-fit: cover; opacity: 0; transition: opacity 1500ms ease; }
+.photo.show { opacity: 1; }
+.caption { position: absolute; left: 0; right: 0; top: 0; height: 160px; padding: 28px 36px; background: linear-gradient(180deg, rgba(0,0,0,0.55), rgba(0,0,0,0)); text-shadow: 0 2px 8px rgba(0,0,0,0.75); }
+.caption b { display: block; font-size: 34px; font-weight: 600; }
+.caption span { font-size: 24px; color: #e3e8ef; }
+.caption:empty { display: none; }
+
+/* High-contrast weather strip: solid dark panel, nothing below 26 px. */
+.strip { position: absolute; left: 0; right: 0; bottom: 0; height: 330px; padding: 26px 40px 24px; background: rgba(6,9,14,0.88); border-top: 2px solid rgba(255,255,255,0.18); display: flex; flex-direction: column; justify-content: space-between; }
+.strip.hide { display: none; }
+.strip .r1, .strip .r2, .strip .r3 { display: flex; align-items: center; justify-content: space-between; white-space: nowrap; }
+.strip .r1 { align-items: flex-end; }
+.strip .clock { font-size: 118px; font-weight: 700; line-height: 1; letter-spacing: -2px; }
+.strip .clock small { font-size: 48px; font-weight: 600; letter-spacing: 0; margin-left: 10px; }
+.strip .date { text-align: right; padding-bottom: 8px; }
+.strip .date b { display: block; font-size: 46px; line-height: 1.1; }
+.strip .date span { font-size: 38px; color: #d8dee8; }
+.strip .temp { display: flex; align-items: center; gap: 14px; font-size: 76px; font-weight: 700; line-height: 1; }
+.strip .fig { text-align: center; }
+.strip .fig b { display: block; font-size: 52px; line-height: 1; }
+.strip .fig b small { font-size: 30px; }
+.strip .fig span { font-size: 26px; color: #c9d1dc; }
+.strip .r3 { font-size: 34px; font-weight: 600; }
+.strip .live { font-size: 22px; font-weight: 500; color: #9fe3b0; }
+.strip .live.old { color: #ffc56b; }
+.strip .dot { display: inline-block; width: 18px; height: 18px; border-radius: 9px; background: #3dd07a; margin-right: 10px; vertical-align: middle; }
+.strip .live.old .dot { background: #ffb020; }
+.strip .fc { overflow: hidden; text-overflow: ellipsis; max-width: 590px; }
+
+.night { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity 1200ms ease; display: flex; align-items: center; justify-content: center; }
+.night.on { opacity: 1; pointer-events: auto; cursor: pointer; }
+.nightclock { color: rgba(255,255,255,0.22); font-size: 150px; font-weight: 700; opacity: 0; transition: opacity 600ms ease; }
+.nightclock.show { opacity: 1; }

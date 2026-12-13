@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>10.1″ photo frame preview (800×1280)</title>
+  <link rel="stylesheet" href="/10in/style.css">
+</head>
+<body>
+  <div id="layout">
+    <div id="wrap">
+      <div id="stage" aria-label="10.1 inch photo frame preview, 800 by 1280 portrait">
+        <img id="photoA" class="photo" alt="">
+        <img id="photoB" class="photo" alt="">
+        <div id="caption" class="caption"></div>
+        <div id="strip" class="strip"></div>
+        <div id="night" class="night"><div id="nightClock" class="nightclock"></div></div>
+      </div>
+    </div>
+    <aside id="panel">
+      <a class="home" href="/">← Panels</a>
+      <h1>10.1″ photo frame</h1>
+      <p class="hw">JC8012P4A1C · 800×1280 portrait · ESP32-P4</p>
+      <div class="ctl">
+        <span class="lbl">Weather strip</span>
+        <span class="group"><button type="button" data-strip="on">On</button><button type="button" data-strip="off">Photo only</button></span>
+      </div>
+      <div class="ctl">
+        <span class="lbl">Night blackout</span>
+        <span class="group"><button type="button" data-night="auto">Schedule</button><button type="button" data-night="on">Preview night</button><button type="button" data-night="off">Force day</button></span>
+      </div>
+      <div class="ctl">
+        <button type="button" id="next">Next photo →</button>
+        <button type="button" id="refresh">Reload feeds</button>
+      </div>
+      <dl id="info"></dl>
+      <p class="note">The frame shows each photo exactly as galah renders it (800×1280 baseline JPEG): portrait photos fill the screen, landscape photos sit whole over a blurred backdrop. At night the backlight is off; tap the frame here to see the dim 30-second wake clock.</p>
+    </aside>
+  </div>
+  <script src="/10in/app.js"></script>
+</body>
+</html>

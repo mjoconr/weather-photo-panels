@@ -1,0 +1,383 @@
+// 7" JC1060P470C weather console preview: 1024x600, Open Photo + Scrim.
+// Reads /api/weather (display.json + forecast.json via preview/serve.py).
+// Background scene logic mirrors docs/DESIGN-7IN-JC1060P470.md.
+(function () {
+  "use strict";
+
+  var W = 1024, H = 600;
+  var BG = "/7in/backgrounds/";
+  // Scene -> image. The firmware uses a microSD folder per scene (/bg/<scene>/);
+  // the preview ships one image each. cloudy falls back to sunny, as on the device
+  // when /bg/cloudy/ is empty.
+  var SCENES = {
+    sunny: { label: "Sunny", img: BG + "sunny-outback.png" },
+    cloudy: { label: "Cloudy", img: BG + "sunny-outback.png" },
+    rain: { label: "Rain", img: BG + "rainy-bush.png" },
+    storm: { label: "Storm", img: BG + "stormy-coast.png" },
+    night: { label: "Night", img: BG + "clear-night.png" }
+  };
+  var VIEWS = [
+    { id: "now", label: "Now" },
+    { id: "today", label: "Today" },
+    { id: "forecast", label: "Forecast" },
+    { id: "pwr", label: "Pressure · Wind · Rain" }
+  ];
+  var ROTATE_MS = 12000;
+  var POLL_MS = 60000;
+  var STALE_S = 20 * 60;
+
+  var state = { data: null, sceneMode: "auto", viewMode: "auto", view: "now", shownBg: null, bgFlip: false, error: null };
+  var stage = document.getElementById("stage");
+  // URL options for sharing a state: /7in?scene=storm&view=forecast
+  (function () {
+    var q = new URLSearchParams(location.search), sc = q.get("scene"), vw = q.get("view");
+    if (sc && (sc === "auto" || SCENES[sc])) state.sceneMode = sc;
+    if (vw && VIEWS.some(function (v) { return v.id === vw; })) { state.view = vw; state.viewMode = vw; }
+  })();
+
+  // ---------- helpers ----------
+  function num(v) { return typeof v === "number" && isFinite(v) ? v : null; }
+  function f1(v) { v = num(v); return v === null ? "--" : v.toFixed(1); }
+  function f0(v) { v = num(v); return v === null ? "--" : String(Math.round(v)); }
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  var DIRS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+  function compass(deg) { deg = num(deg); return deg === null ? "" : DIRS[Math.round(((deg % 360) + 360) % 360 / 22.5) % 16]; }
+  function units() { return (state.data && state.data.units) || {}; }
+  function toKmh(v) {
+    v = num(v); if (v === null) return null;
+    var u = (units().wind || "km/h").toLowerCase();
+    if (u === "mph") return v * 1.609; if (u === "m/s") return v * 3.6; if (u === "kt" || u === "knots") return v * 1.852;
+    return v;
+  }
+  // Rain is shown in mm whatever the source uses (WeeWX US/metric often sends cm).
+  function rainMm(v) { v = num(v); if (v === null) return null; var u = (units().rain || "cm").toLowerCase(); return u === "cm" ? v * 10 : u === "in" ? v * 25.4 : v; }
+  function rateMm(v) { v = num(v); if (v === null) return null; var u = (units().rainRate || "cm/h").toLowerCase(); return u.indexOf("cm") === 0 ? v * 10 : u.indexOf("in") === 0 ? v * 25.4 : v; }
+  function mm(v) { v = num(v); return v === null ? "--" : (v >= 10 ? v.toFixed(0) : v.toFixed(1)); }
+
+  // Station-local time: use the UTC offset in display.json time.iso when present.
+  function stationOffsetMin() {
+    var iso = state.data && state.data.time && state.data.time.iso;
+    var m = iso && /([+-])(\d{2}):?(\d{2})$/.exec(iso);
+    if (!m) return null;
+    return (m[1] === "-" ? -1 : 1) * (parseInt(m[2], 10) * 60 + parseInt(m[3], 10));
+  }
+  function nowParts() {
+    var off = stationOffsetMin();
+    var d = new Date();
+    if (off === null) return { h: d.getHours(), m: d.getMinutes(), dow: d.getDay(), day: d.getDate(), mon: d.getMonth() };
+    var s = new Date(d.getTime() + off * 60000);
+    return { h: s.getUTCHours(), m: s.getUTCMinutes(), dow: s.getUTCDay(), day: s.getUTCDate(), mon: s.getUTCMonth() };
+  }
+  var DOW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  var MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  function clock12(h, m) { return ((h % 12) || 12) + ":" + (m < 10 ? "0" : "") + m + " " + (h < 12 ? "am" : "pm"); }
+  function hhmmTo12(s) { var m = /^(\d{1,2}):(\d{2})/.exec(s || ""); return m ? clock12(parseInt(m[1], 10), parseInt(m[2], 10)) : "--"; }
+  function minutesOf(s, dflt) { var m = /^(\d{1,2}):(\d{2})/.exec(s || ""); return m ? parseInt(m[1], 10) * 60 + parseInt(m[2], 10) : dflt; }
+
+  function forecastDays() { var f = state.data && state.data.forecast; return (f && Array.isArray(f.days)) ? f.days : []; }
+  function isNight() {
+    var sun = (state.data && state.data.sun) || {};
+    var p = nowParts(), t = p.h * 60 + p.m;
+    var rise = minutesOf(sun.rise, 6 * 60), set = minutesOf(sun.set, 20 * 60);
+    return t < rise || t >= set;
+  }
+
+  // ---------- scene selection (same rules as the firmware design) ----------
+  function classify() {
+    var d = state.data; if (!d) return "sunny";
+    var c = d.current || {}, f = forecastDays()[0] || {};
+    var precis = String(f.precis || "").toLowerCase();
+    var gust = toKmh(num(c.windGust) !== null ? c.windGust : (d.today || {}).windGustMax);
+    var rate = num(c.rainRate) || 0;
+    var chance = num(f.rainChance) || 0;
+    var scene;
+    if (/thunder|storm/.test(precis) || (gust !== null && gust >= 50)) scene = "storm";
+    else if (rate > 0 || (/rain|shower|drizzle/.test(precis) && chance >= 60)) scene = "rain";
+    else if (/^cloudy|overcast|fog|mostly cloudy/.test(precis)) scene = "cloudy";
+    else scene = "sunny";
+    if (isNight() && scene !== "storm" && !(scene === "rain" && rate > 0)) scene = "night";
+    return scene;
+  }
+  function conditionWord(scene) {
+    var f = forecastDays()[0];
+    var c = (state.data && state.data.current) || {};
+    if (num(c.rainRate) > 0) return "Raining";
+    if (scene === "night") return "Night";
+    if (f && f.precis) return String(f.precis).replace(/\.$/, "");
+    return SCENES[scene].label;
+  }
+
+  // ---------- icons ----------
+  function icon(kind, size) {
+    var s = size || 96, o = '<svg width="' + s + '" height="' + s + '" viewBox="0 0 100 100" style="filter:drop-shadow(0 2px 4px rgba(0,0,0,.6))">';
+    var cloud = '<path d="M28 70c-9 0-16-7-16-15 0-8 6-14 13-15 2-10 11-17 21-17 9 0 17 5 20 13 2-1 4-1 6-1 9 0 16 7 16 15 0 11-7 20-16 20H28z" fill="#E4E9F0"/>';
+    var sun = '<g stroke="#FFD24A" stroke-width="6" stroke-linecap="round">' + [0, 45, 90, 135, 180, 225, 270, 315].map(function (a) {
+      return '<line x1="50" y1="8" x2="50" y2="20" transform="rotate(' + a + ' 50 50)"/>'; }).join("") + '</g><circle cx="50" cy="50" r="22" fill="#FFC233"/>';
+    if (kind === "sun") return o + sun + "</svg>";
+    if (kind === "moon") return o + '<path d="M62 14a36 36 0 1 0 24 52A30 30 0 0 1 62 14z" fill="#F3E9B5"/><circle cx="24" cy="22" r="2" fill="#fff"/><circle cx="82" cy="30" r="1.6" fill="#fff"/></svg>';
+    if (kind === "partly") return o + '<g transform="translate(-14 -14) scale(0.8)">' + sun + "</g>" + '<g transform="translate(8 10) scale(0.9)">' + cloud + "</g></svg>";
+    if (kind === "cloud") return o + cloud + "</svg>";
+    if (kind === "rain") return o + '<g transform="translate(0 -8)">' + cloud + '</g><g stroke="#7CC8FF" stroke-width="5" stroke-linecap="round"><line x1="34" y1="72" x2="28" y2="88"/><line x1="52" y1="72" x2="46" y2="88"/><line x1="70" y1="72" x2="64" y2="88"/></g></svg>';
+    return o + '<g transform="translate(0 -10)">' + cloud.replace("#E4E9F0", "#B9C2CF") + '</g><path d="M52 58L38 80h12l-6 16 20-26H52l6-12z" fill="#FFD24A"/></svg>';
+  }
+  function iconForPrecis(p, night) {
+    p = String(p || "").toLowerCase();
+    if (/thunder|storm/.test(p)) return "storm";
+    if (/rain|shower|drizzle/.test(p)) return "rain";
+    if (/partly|mostly sunny|few clouds/.test(p)) return night ? "moon" : "partly";
+    if (/cloud|overcast|fog/.test(p)) return "cloud";
+    return night ? "moon" : "sun";
+  }
+
+  // ---------- rendering ----------
+  function setBackground(scene) {
+    var img = SCENES[scene].img;
+    if (state.shownBg === img) return;
+    state.shownBg = img;
+    state.bgFlip = !state.bgFlip;
+    var on = document.getElementById(state.bgFlip ? "bgA" : "bgB");
+    var off = document.getElementById(state.bgFlip ? "bgB" : "bgA");
+    on.style.backgroundImage = "url('" + img + "')";
+    on.classList.add("show"); off.classList.remove("show");
+    showCredit(img, state.bgFlip);
+  }
+
+  // ---------- photo credit + location ----------
+  // Each background has a JSON sidecar with the same base name
+  // (stormy-coast.png -> stormy-coast.json), like /bg/storm/coast.jpg + coast.json
+  // on the microSD card. See docs/DESIGN-7IN-JC1060P470.md §6.3.
+  var DEFAULT_CREDIT = "";   // used when a photo has no credit; "" = show no credit
+  var creditCache = {};
+  var PIN = '<svg class="pin" viewBox="0 0 12 16" aria-hidden="true"><path d="M6 0C2.7 0 0 2.6 0 5.9 0 10.3 6 16 6 16s6-5.7 6-10.1C12 2.6 9.3 0 6 0z" fill="rgba(255,255,255,0.82)"/><circle cx="6" cy="5.9" r="2.2" fill="rgba(0,0,0,0.55)"/></svg>';
+
+  function sidecarUrl(img) { return img.replace(/\.[A-Za-z0-9]+$/, ".json"); }
+  function str(v) { return typeof v === "string" ? v.trim() : ""; }
+
+  // "📍 Location · © Credit (Licence)"; parts that are missing are left out.
+  function creditHtml(meta) {
+    meta = meta || {};
+    var location = str(meta.location), credit = str(meta.credit) || DEFAULT_CREDIT, licence = str(meta.licence);
+    if (!credit && !location) return "";
+    var text = "";
+    if (location) text += esc(location);
+    if (credit) {
+      var c = /^(©|\(c\)|copyright\b)/i.test(credit) ? credit : "© " + credit;
+      text += (text ? " · " : "") + esc(c) + (licence ? " (" + esc(licence) + ")" : "");
+    }
+    return (location ? PIN : "") + '<span class="txt">' + text + "</span>";
+  }
+  function showCredit(img, flip) {
+    var on = document.getElementById(flip ? "capA" : "capB");
+    var off = document.getElementById(flip ? "capB" : "capA");
+    off.classList.remove("show");
+    function apply(meta) {
+      if (state.shownBg !== img) return;   // a newer image took over
+      on.innerHTML = creditHtml(meta);
+      if (on.innerHTML) on.classList.add("show"); else on.classList.remove("show");
+    }
+    var key = sidecarUrl(img);
+    if (key in creditCache) { apply(creditCache[key]); return; }
+    on.classList.remove("show");
+    fetch(key, { cache: "no-cache" }).then(function (r) { return r.ok ? r.json() : null; })
+      .catch(function () { return null; })
+      .then(function (meta) { creditCache[key] = meta; apply(meta); });
+  }
+
+  function placeName() {
+    var loc = state.data && state.data.station && state.data.station.location;
+    if (!loc) return { a: "Weather", b: "" };
+    var parts = String(loc).split(",");
+    return { a: parts[0].trim(), b: (parts[1] || "").trim() };
+  }
+
+  function renderHeader() {
+    var p = nowParts(), place = placeName();
+    document.getElementById("header").innerHTML =
+      '<div class="place"><b>' + esc(place.a) + "</b><span>" + esc(place.b) + "</span></div>" +
+      '<div class="tabs">' + VIEWS.map(function (v) { return '<div class="tab' + (v.id === state.view ? " on" : "") + '" data-view="' + v.id + '">' + esc(v.id === "pwr" ? "Baro · Wind" : v.label) + "</div>"; }).join("") + "</div>" +
+      '<div class="clock"><span>' + DOW[p.dow] + " " + p.day + " " + MON[p.mon] + "</span><b>" + clock12(p.h, p.m) + "</b></div>";
+  }
+
+  function ageText() {
+    var t = state.data && state.data.time && num(state.data.time.epoch);
+    if (t === null || t === undefined) return { text: "no reading time", stale: true };
+    var s = Math.max(0, Date.now() / 1000 - t);
+    var text = s < 90 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : s < 172800 ? Math.round(s / 3600) + " h ago" : Math.round(s / 86400) + " days ago";
+    return { text: text, stale: s > STALE_S };
+  }
+
+  function renderFooter() {
+    var d = state.data || {}, age = ageText();
+    var iso = d.time && d.time.iso, at = iso ? hhmmTo12(iso.substr(11, 5)) : "--";
+    var fsrc = d.forecast && d.forecast.location && d.forecast.location.name;
+    document.getElementById("footer").innerHTML =
+      "<span>Updated " + at + ' · <span class="' + (age.stale ? "stale" : "") + '">' + age.text + "</span></span>" +
+      "<span>" + (fsrc ? "Forecast: " + esc(fsrc) : "") + "</span>";
+  }
+
+  function trend() {
+    var c = (state.data && state.data.current) || {}, t = num(c.barometerTrend3h);
+    if (t === null) return { arrow: "", word: "", cls: "" };
+    if (t > 0.5) return { arrow: "↑", word: "Rising", cls: "rise" };
+    if (t < -0.5) return { arrow: "↓", word: "Falling", cls: "fall" };
+    return { arrow: "→", word: "Steady", cls: "" };
+  }
+  function pressureUnit() { var u = units().pressure || "hPa"; return u === "mbar" ? "hPa" : u; }
+
+  function viewNow(scene) {
+    var d = state.data || {}, c = d.current || {}, t = d.today || {};
+    var temp = num(c.outTemp);
+    var whole = temp === null ? "--" : String(Math.trunc(temp));
+    var dec = temp === null ? "" : "." + Math.abs(Math.round(temp * 10) % 10);
+    var feels = num(c.heatindex) !== null && num(c.outTemp) !== null && c.heatindex > c.outTemp + 0.5 ? c.heatindex : (num(c.windchill) !== null ? c.windchill : c.outTemp);
+    var tr = trend();
+    var days = forecastDays(), tomorrow = days[1];
+    var sun = d.sun || {};
+    var iconKind = scene === "night" ? "moon" : scene === "storm" ? "storm" : scene === "rain" ? "rain" : iconForPrecis((days[0] || {}).precis, false);
+    return '<div class="now">' +
+      '<div class="hero"><div class="top">' + icon(iconKind, 120) + '<div class="temp">' + whole + "<small>" + dec + "°</small></div></div>" +
+      '<div class="cond">' + esc(conditionWord(scene)) + "</div>" +
+      '<div class="feels">Feels like ' + f1(feels) + "° · Dew point " + f1(c.dewpoint) + "°</div></div>" +
+      '<div class="side">' +
+      '<div class="row"><span class="k">Humidity</span><span class="v">' + f0(c.outHumidity) + "<small>%</small></span></div>" +
+      '<div class="row"><span class="k">Wind ' + compass(c.windDir) + '</span><span class="v">' + f0(c.windSpeed) + "<small>" + esc(units().wind || "km/h") + (num(c.windGust) !== null ? " · gust " + f0(c.windGust) : "") + "</small></span></div>" +
+      '<div class="row"><span class="k">Pressure</span><span class="v nowrap">' + f0(c.barometer) + "<small>" + esc(pressureUnit()) + "</small> " + '<small class="' + tr.cls + '">' + tr.arrow + "</small></span></div>" +
+      '<div class="row"><span class="k">Rain today</span><span class="v">' + mm(rainMm(num(c.rainToday) !== null ? c.rainToday : t.rain)) + "<small>mm</small></span></div>" +
+      "</div>" +
+      '<div class="band"><span>High <b>' + f0(t.outTempMax) + "°</b> " + hhmmTo12(t.outTempMaxTime) + "</span><span>Low <b>" + f0(t.outTempMin) + "°</b> " + hhmmTo12(t.outTempMinTime) + "</span>" +
+      (tomorrow ? "<span>Tomorrow <b>" + esc(String(tomorrow.precis || "").replace(/\.$/, "")) + "</b> " + f0(tomorrow.min) + "–" + f0(tomorrow.max) + "°</span>" : "") +
+      "<span>☀ " + hhmmTo12(sun.rise) + " – " + hhmmTo12(sun.set) + "</span></div>" +
+      "</div>";
+  }
+
+  function cell(k, v, unit, detail) {
+    return '<div class="cell"><div class="k">' + k + '</div><div class="v">' + v + (unit ? "<small>" + unit + "</small>" : "") + '</div><div class="d">' + (detail || "&nbsp;") + "</div></div>";
+  }
+  function viewToday() {
+    var d = state.data || {}, t = d.today || {}, sun = d.sun || {}, f = forecastDays()[0] || {};
+    return '<div class="today">' +
+      cell("High", f1(t.outTempMax) + "°", "", "at " + hhmmTo12(t.outTempMaxTime)) +
+      cell("Low", f1(t.outTempMin) + "°", "", "at " + hhmmTo12(t.outTempMinTime)) +
+      cell("Strongest gust", f0(t.windGustMax), esc(units().wind || "km/h"), compass(t.windGustMaxDir) + " at " + hhmmTo12(t.windGustMaxTime)) +
+      cell("Rain since midnight", mm(rainMm(t.rain)), "mm", "max rate " + mm(rateMm(t.rainRateMax)) + " mm/h") +
+      cell("Humidity", f0(t.outHumidityMin) + "–" + f0(t.outHumidityMax), "%", "lowest to highest") +
+      cell("Sun", hhmmTo12(sun.rise), "", "sets " + hhmmTo12(sun.set) + (f.rainChance != null ? " · rain chance " + f0(f.rainChance) + "%" : "")) +
+      "</div>";
+  }
+  function viewForecast() {
+    var days = forecastDays().slice(0, 5), t = (state.data && state.data.today) || {};
+    if (!days.length) return '<div class="empty">No forecast available.</div>';
+    return '<div class="fc">' + days.map(function (day, i) {
+      var name = i === 0 ? "Today" : (function () { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(day.date || ""); return m ? DOW[new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).getUTCDay()] : "Day " + (i + 1); })();
+      var hi = num(day.max) !== null ? day.max : (i === 0 ? t.outTempMax : null);
+      var lo = num(day.min) !== null ? day.min : (i === 0 ? t.outTempMin : null);
+      var wet = num(day.rainChance) !== null && day.rainChance >= 30;
+      return '<div class="day"><div class="n">' + name + "</div>" + icon(iconForPrecis(day.precis, i === 0 && isNight()), 74) +
+        '<div class="hi">' + f0(hi) + '°</div><div class="lo">' + f0(lo) + "°</div>" +
+        '<div class="p">' + esc(String(day.precis || "").replace(/\.$/, "")) + "</div>" +
+        '<div class="r' + (wet ? " wet" : "") + '">' + (num(day.rainChance) !== null ? f0(day.rainChance) + "% rain" : "") + (day.rainRange ? "<br>" + esc(day.rainRange) : "") + "</div></div>";
+    }).join("") + "</div>";
+  }
+  function compassRose(deg, size) {
+    var s = size || 180, has = num(deg) !== null;
+    var ticks = "";
+    for (var a = 0; a < 360; a += 30) ticks += '<line x1="100" y1="14" x2="100" y2="' + (a % 90 ? 22 : 28) + '" stroke="rgba(255,255,255,.8)" stroke-width="' + (a % 90 ? 2 : 4) + '" transform="rotate(' + a + ' 100 100)"/>';
+    // Arrow points the way the wind blows TO (from windDir + 180).
+    var arrow = has ? '<g transform="rotate(' + ((deg + 180) % 360) + ' 100 100)"><path d="M100 40 L116 104 L100 94 L84 104 Z" fill="#FFD24A"/><line x1="100" y1="94" x2="100" y2="150" stroke="#FFD24A" stroke-width="6" stroke-linecap="round"/></g>' : "";
+    return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 200 200"><circle cx="100" cy="100" r="86" fill="rgba(0,0,0,.25)" stroke="rgba(255,255,255,.7)" stroke-width="3"/>' + ticks +
+      '<text x="100" y="48" fill="#fff" font-size="20" font-weight="700" text-anchor="middle">N</text><text x="158" y="107" fill="#fff" font-size="16" text-anchor="middle">E</text><text x="100" y="168" fill="#fff" font-size="16" text-anchor="middle">S</text><text x="42" y="107" fill="#fff" font-size="16" text-anchor="middle">W</text>' + arrow + "</svg>";
+  }
+  function viewPwr() {
+    var d = state.data || {}, c = d.current || {}, t = d.today || {}, tr = trend(), f = forecastDays()[0] || {};
+    var t3 = num(c.barometerTrend3h);
+    return '<div class="pwr">' +
+      '<div class="col"><div class="h">Pressure</div><div class="big">' + f0(c.barometer) + "<small>" + esc(pressureUnit()) + "</small></div>" +
+      '<div class="d ' + tr.cls + '">' + (tr.word ? tr.arrow + " " + tr.word : "No trend yet") + "</div>" +
+      '<div class="d">' + (t3 !== null ? (t3 > 0 ? "+" : "") + t3.toFixed(1) + " in 3 hours" : "&nbsp;") + "</div></div>" +
+      '<div class="col"><div class="h">Wind</div>' + compassRose(num(c.windDir), 170) +
+      '<div class="big" style="font-size:46px">' + f0(c.windSpeed) + "<small>" + esc(units().wind || "km/h") + " " + compass(c.windDir) + "</small></div>" +
+      '<div class="d">Gust ' + f0(c.windGust) + " · today's max " + f0(t.windGustMax) + " at " + hhmmTo12(t.windGustMaxTime) + "</div></div>" +
+      '<div class="col"><div class="h">Rain</div><div class="big">' + mm(rainMm(num(c.rainToday) !== null ? c.rainToday : t.rain)) + "<small>mm today</small></div>" +
+      '<div class="d">Now ' + mm(rateMm(c.rainRate)) + " mm/h · max " + mm(rateMm(t.rainRateMax)) + " mm/h</div>" +
+      '<div class="d">' + (num(f.rainChance) !== null ? "Chance today " + f0(f.rainChance) + "%" + (f.rainRange ? " (" + esc(f.rainRange) + ")" : "") : "&nbsp;") + "</div></div>" +
+      "</div>";
+  }
+
+  function render() {
+    var scene = state.sceneMode === "auto" ? classify() : state.sceneMode;
+    setBackground(scene);
+    renderHeader();
+    var v = document.getElementById("view");
+    if (!state.data) v.innerHTML = '<div class="empty">' + esc(state.error || "Loading weather…") + "</div>";
+    else v.innerHTML = state.view === "now" ? viewNow(scene) : state.view === "today" ? viewToday() : state.view === "forecast" ? viewForecast() : viewPwr();
+    renderFooter();
+    renderBar(scene);
+  }
+
+  // ---------- preview bar ----------
+  function renderBar(scene) {
+    var sb = document.getElementById("sceneButtons");
+    sb.innerHTML = ["auto", "sunny", "cloudy", "rain", "storm", "night"].map(function (id) {
+      var label = id === "auto" ? "Auto (" + SCENES[scene].label + ")" : SCENES[id].label;
+      return '<button type="button" data-scene="' + id + '" class="' + (state.sceneMode === id ? "on" : "") + '">' + label + "</button>";
+    }).join("");
+    var vb = document.getElementById("viewButtons");
+    vb.innerHTML = [{ id: "auto", label: "Auto-rotate" }].concat(VIEWS).map(function (v) {
+      return '<button type="button" data-viewmode="' + v.id + '" class="' + (state.viewMode === v.id ? "on" : "") + '">' + v.label + "</button>";
+    }).join("");
+    var st = document.getElementById("status"), d = state.data;
+    if (state.error && !d) { st.textContent = state.error; st.className = "status stale"; return; }
+    if (!d) return;
+    var age = ageText();
+    st.textContent = "source: " + (d.source || "?") + " · reading " + age.text + (d.error ? " · " + d.error : "") + ((d.forecast && d.forecast.error) ? " · " + d.forecast.error : "");
+    st.className = "status" + (age.stale || d.error ? " stale" : "");
+  }
+
+  document.getElementById("bar").addEventListener("click", function (e) {
+    var b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.scene) state.sceneMode = b.dataset.scene;
+    if (b.dataset.viewmode) { state.viewMode = b.dataset.viewmode; if (state.viewMode !== "auto") state.view = state.viewMode; }
+    if (b.id === "refresh") load();
+    render();
+  });
+  function step(dir) {
+    var i = VIEWS.findIndex(function (v) { return v.id === state.view; });
+    state.view = VIEWS[(i + dir + VIEWS.length) % VIEWS.length].id;
+    state.viewMode = state.view; render();
+  }
+  stage.addEventListener("click", function (e) {
+    var tab = e.target.closest(".tab");
+    if (tab) { state.view = tab.dataset.view; state.viewMode = state.view; render(); }
+  });
+  var downX = null;
+  stage.addEventListener("pointerdown", function (e) { downX = e.clientX; });
+  stage.addEventListener("pointerup", function (e) { if (downX === null) return; var dx = e.clientX - downX; downX = null; if (Math.abs(dx) > 50) step(dx < 0 ? 1 : -1); });
+  document.addEventListener("keydown", function (e) { if (e.key === "ArrowRight") step(1); if (e.key === "ArrowLeft") step(-1); });
+
+  setInterval(function () {
+    if (state.viewMode !== "auto") return;
+    var i = VIEWS.findIndex(function (v) { return v.id === state.view; });
+    state.view = VIEWS[(i + 1) % VIEWS.length].id; render();
+  }, ROTATE_MS);
+  setInterval(function () { renderHeader(); renderFooter(); }, 15000);
+
+  // ---------- scale the 1024x600 stage to the window ----------
+  function fit() {
+    var avail = Math.min(window.innerWidth - 60, (window.innerHeight - document.getElementById("bar").offsetHeight - 110) * W / H);
+    var s = Math.max(0.3, Math.min(1.5, avail / W));
+    stage.style.transform = "scale(" + s + ")";
+    var wrap = document.getElementById("wrap");
+    wrap.style.height = (H * s + 30) + "px";
+    stage.style.marginRight = (W * s - W) + "px";
+  }
+  window.addEventListener("resize", fit);
+
+  function load() {
+    fetch("/api/weather", { cache: "no-store" }).then(function (r) {
+      if (!r.ok) throw new Error("HTTP " + r.status); return r.json();
+    }).then(function (d) { state.data = d; state.error = null; render(); })
+      .catch(function (err) { state.error = "Weather did not load (" + err.message + ")"; render(); });
+  }
+  fit(); render(); load();
+  setInterval(load, POLL_MS);
+})();

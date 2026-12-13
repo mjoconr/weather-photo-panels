@@ -1,0 +1,55 @@
+{
+  "schema": 1,
+  "photos": [
+    {
+      "id": "jetty-portrait",
+      "file": "jetty-portrait.jpg",
+      "layout": "cover",
+      "caption": "Grandma and the little one on the jetty",
+      "source_size": [
+        720,
+        1280
+      ]
+    },
+    {
+      "id": "picnic-landscape",
+      "file": "picnic-landscape.jpg",
+      "layout": "blur",
+      "caption": "Picnic under the red gum",
+      "source_size": [
+        1280,
+        720
+      ]
+    },
+    {
+      "id": "outback-landscape",
+      "file": "outback-landscape.jpg",
+      "layout": "blur",
+      "caption": "Road trip, outback sunshine",
+      "source_size": [
+        1280,
+        720
+      ]
+    },
+    {
+      "id": "night-portrait",
+      "file": "night-portrait.jpg",
+      "layout": "cover",
+      "caption": "Clear night sky",
+      "source_size": [
+        1280,
+        720
+      ]
+    },
+    {
+      "id": "coast-landscape",
+      "file": "coast-landscape.jpg",
+      "layout": "blur",
+      "caption": "Wild weather on the coast",
+      "source_size": [
+        1280,
+        720
+      ]
+    }
+  ]
+}
