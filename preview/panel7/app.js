@@ -26,14 +26,19 @@
   var POLL_MS = 60000;
   var STALE_S = 20 * 60;
 
-  var state = { data: null, sceneMode: "auto", viewMode: "auto", view: "now", shownBg: null, bgFlip: false, error: null };
+  var state = { data: null, sceneMode: "auto", viewMode: "auto", view: "now", shownBg: null, bgFlip: false, error: null,
+    bgChoice: null, bgDefault: "samples", galah: null, galahPhotos: [], galahIndex: 0, bgNote: null };
+  var GALAH_BG_MS = 60000;   // with galah backgrounds, move to the next photo every minute
   var stage = document.getElementById("stage");
   // URL options for sharing a state: /7in?scene=storm&view=forecast
   (function () {
     var q = new URLSearchParams(location.search), sc = q.get("scene"), vw = q.get("view");
     if (sc && (sc === "auto" || SCENES[sc])) state.sceneMode = sc;
     if (vw && VIEWS.some(function (v) { return v.id === vw; })) { state.view = vw; state.viewMode = vw; }
+    var bg = q.get("bg");   // /7in?bg=galah or /7in?bg=samples; otherwise the serve.py default
+    if (bg === "galah" || bg === "samples") state.bgChoice = bg;
   })();
+  function bgMode() { return state.bgChoice || state.bgDefault || "samples"; }
 
   // ---------- helpers ----------
   function num(v) { return typeof v === "number" && isFinite(v) ? v : null; }
@@ -131,6 +136,7 @@
 
   // ---------- rendering ----------
   function setBackground(scene) {
+    if (bgMode() === "galah") { setGalahBackground(); return; }
     var img = SCENES[scene].img;
     if (state.shownBg === img) return;
     state.shownBg = img;
@@ -149,6 +155,72 @@
   var DEFAULT_CREDIT = "";   // used when a photo has no credit; "" = show no credit
   var creditCache = {};
   var PIN = '<svg class="pin" viewBox="0 0 12 16" aria-hidden="true"><path d="M6 0C2.7 0 0 2.6 0 5.9 0 10.3 6 16 6 16s6-5.7 6-10.1C12 2.6 9.3 0 6 0z" fill="rgba(255,255,255,0.82)"/><circle cx="6" cy="5.9" r="2.2" fill="rgba(0,0,0,0.55)"/></svg>';
+
+  // ---------- galah photos as backgrounds ----------
+  // serve.py proxies the configured galah frame at /api/photos (the token stays
+  // on the server). Each photo carries "background": {location, credit, licence}.
+  function galahPhoto() {
+    var list = state.galahPhotos;
+    return list.length ? list[state.galahIndex % list.length] : null;
+  }
+  function setGalahBackground() {
+    var p = galahPhoto();
+    if (!p) {   // galah not configured, unreachable with nothing cached, or empty frame: samples
+      var scene = state.sceneMode === "auto" ? classify() : state.sceneMode;
+      var img = SCENES[scene].img;
+      if (state.shownBg === img) return;
+      state.shownBg = img; state.bgFlip = !state.bgFlip;
+      var on0 = document.getElementById(state.bgFlip ? "bgA" : "bgB"), off0 = document.getElementById(state.bgFlip ? "bgB" : "bgA");
+      on0.style.backgroundImage = "url('" + img + "')";
+      on0.classList.add("show"); off0.classList.remove("show");
+      showCredit(img, state.bgFlip);
+      return;
+    }
+    var key = "galah:" + p.id;
+    if (state.shownBg === key) return;
+    state.shownBg = key;
+    state.bgFlip = !state.bgFlip;
+    var on = document.getElementById(state.bgFlip ? "bgA" : "bgB");
+    var off = document.getElementById(state.bgFlip ? "bgB" : "bgA");
+    var url = "/galah/photo/" + encodeURIComponent(p.id) + ".jpg";
+    var pre = new Image();
+    pre.onload = function () {
+      if (state.shownBg !== key) return;
+      on.style.backgroundImage = "url('" + url + "')";
+      on.classList.add("show"); off.classList.remove("show");
+    };
+    pre.src = url;
+    var cap = document.getElementById(state.bgFlip ? "capA" : "capB");
+    document.getElementById(state.bgFlip ? "capB" : "capA").classList.remove("show");
+    cap.innerHTML = creditHtml(p.background || {});
+    if (cap.innerHTML) cap.classList.add("show"); else cap.classList.remove("show");
+    var next = state.galahPhotos[(state.galahIndex + 1) % state.galahPhotos.length];
+    if (next && next !== p) { var n = new Image(); n.src = "/galah/photo/" + encodeURIComponent(next.id) + ".jpg"; }
+  }
+  function loadBackgroundChoice() {
+    return fetch("/7in/backgrounds.json", { cache: "no-store" }).then(function (r) { return r.ok ? r.json() : null; })
+      .catch(function () { return null; })
+      .then(function (d) { if (d && (d.default === "galah" || d.default === "samples")) state.bgDefault = d.default; });
+  }
+  function loadGalahBackgrounds() {
+    if (bgMode() !== "galah") return Promise.resolve();
+    return fetch("/galah/photos.json", { cache: "no-store" }).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+      .then(function (d) {
+        state.galah = d;
+        var current = galahPhoto();
+        state.galahPhotos = d.source === "galah" && Array.isArray(d.photos) ? d.photos : [];
+        if (current) {   // keep the photo on screen if it is still in the list
+          var i = state.galahPhotos.findIndex(function (p) { return p.id === current.id; });
+          state.galahIndex = i >= 0 ? i : 0;
+        }
+        if (d.source !== "galah") state.bgNote = "Backgrounds: " + (d.error || "galah is not configured; showing sample backgrounds");
+        else if (!state.galahPhotos.length) state.bgNote = "Backgrounds: this galah frame has no photos; showing sample backgrounds";
+        else state.bgNote = d.error ? "Backgrounds: " + d.error : null;
+        state.shownBg = state.galahPhotos.length ? state.shownBg : null;
+        render();
+      })
+      .catch(function (err) { state.bgNote = "Backgrounds: galah list did not load (" + err.message + ")"; render(); });
+  }
 
   function sidecarUrl(img) { return img.replace(/\.[A-Za-z0-9]+$/, ".json"); }
   function str(v) { return typeof v === "string" ? v.trim() : ""; }
@@ -325,19 +397,33 @@
     vb.innerHTML = [{ id: "auto", label: "Auto-rotate" }].concat(VIEWS).map(function (v) {
       return '<button type="button" data-viewmode="' + v.id + '" class="' + (state.viewMode === v.id ? "on" : "") + '">' + v.label + "</button>";
     }).join("");
+    var bb = document.getElementById("bgButtons");
+    if (bb) bb.innerHTML = ["samples", "galah"].map(function (id) {
+      return '<button type="button" data-bg="' + id + '" class="' + (bgMode() === id ? "on" : "") + '">' + (id === "galah" ? "galah photos" : "Sample scenes") + "</button>";
+    }).join("");
     var st = document.getElementById("status"), d = state.data;
     if (state.error && !d) { st.textContent = state.error; st.className = "status stale"; return; }
     if (!d) return;
     var age = ageText();
-    st.textContent = "source: " + (d.source || "?") + " · reading " + age.text + (d.error ? " · " + d.error : "") + ((d.forecast && d.forecast.error) ? " · " + d.forecast.error : "");
-    st.className = "status" + (age.stale || d.error ? " stale" : "");
+    var bgText = "";
+    if (bgMode() === "galah") {
+      var gp = galahPhoto();
+      bgText = gp ? " · backgrounds: galah (" + ((state.galahIndex % state.galahPhotos.length) + 1) + "/" + state.galahPhotos.length + ")" : " · backgrounds: samples";
+      if (state.bgNote) bgText += " · " + state.bgNote.replace(/^Backgrounds: /, "");
+    }
+    st.textContent = "source: " + (d.source || "?") + " · reading " + age.text + (d.error ? " · " + d.error : "") + ((d.forecast && d.forecast.error) ? " · " + d.forecast.error : "") + bgText;
+    st.className = "status" + (age.stale || d.error || (bgMode() === "galah" && state.bgNote) ? " stale" : "");
   }
 
   document.getElementById("bar").addEventListener("click", function (e) {
     var b = e.target.closest("button"); if (!b) return;
     if (b.dataset.scene) state.sceneMode = b.dataset.scene;
     if (b.dataset.viewmode) { state.viewMode = b.dataset.viewmode; if (state.viewMode !== "auto") state.view = state.viewMode; }
-    if (b.id === "refresh") load();
+    if (b.id === "refresh") { load(); loadGalahBackgrounds(); }
+    if (b.dataset.bg) {
+      state.bgChoice = b.dataset.bg; state.shownBg = null; state.bgNote = null;
+      loadGalahBackgrounds().then(render);
+    }
     render();
   });
   function step(dir) {
@@ -379,5 +465,12 @@
       .catch(function (err) { state.error = "Weather did not load (" + err.message + ")"; render(); });
   }
   fit(); render(); load();
+  loadBackgroundChoice().then(function () { render(); return loadGalahBackgrounds(); });
   setInterval(load, POLL_MS);
+  setInterval(loadGalahBackgrounds, 3 * 60000);
+  setInterval(function () {
+    if (bgMode() !== "galah" || state.galahPhotos.length < 2) return;
+    state.galahIndex = (state.galahIndex + 1) % state.galahPhotos.length;
+    render();
+  }, GALAH_BG_MS);
 })();

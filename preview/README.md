@@ -22,8 +22,12 @@ API used by the pages (the browser only ever talks to `serve.py`):
 |---|---|
 | `/api/weather` (alias `/api/conditions`) | `display.json` + `forecast.json` from `$WEATHER_UPSTREAM`, normalised; WeeWX `rss.xml` as a fallback |
 | `/api/forecast` | `forecast.json` only |
-| `/api/photos` | galah `/api/v1/photos.json` (ETag-aware) or the bundled samples, same shape; photo URLs rewritten to `/api/photo/<id>.jpg` |
+| `/api/photos` | galah `/api/v1/photos.json` (ETag-aware) or the bundled samples, same shape; photo URLs rewritten to `/api/photo/<id>.jpg`. Each galah photo also gets a `background` object (`location`, `credit`, `licence`) for the 7″ caption |
 | `/api/photo/<id>.jpg` | one 800×1280 JPEG, proxied from galah with the token, or a sample |
+| `/galah/photos.json` | same as `/api/photos` |
+| `/galah/photo/<id>` (`.jpg` optional) | same as `/api/photo/<id>.jpg` |
+| `/galah/status` | galah status: not configured, reachable with N photos, or error. Never includes the token |
+| `/7in/backgrounds.json` | the default 7″ background choice (`samples` or `galah`) and the sample sidecars |
 
 ## Settings (environment)
 
@@ -31,16 +35,64 @@ API used by the pages (the browser only ever talks to `serve.py`):
 |---|---|---|
 | `WEATHER_UPSTREAM` | `http://weather.example.com` | base URL that serves `display.json` and `forecast.json`. **Set your own.** |
 | `GALAH_URL` | unset | base URL of your galah server. Unset: `/10in` shows `panel10/samples/` |
-| `GALAH_TOKEN` | unset | galah API token. Used only server-side; never sent to the browser |
+| `GALAH_FRAME_TOKEN` | unset | galah frame token. Used only server-side; never sent to the browser. `GALAH_TOKEN` is an older alias |
+| `GALAH_TOKEN_FILE` | `~/.config/weather-photo-panels/galah.token` if it exists | file that holds the frame token |
+| `GALAH_CACHE_DIR` | `preview/.galah-cache/` | disk cache for galah photos (gitignored) |
+| `GALAH_TIMEOUT` | `8` | seconds to wait for galah before falling back |
+| `PANEL7_BACKGROUNDS` | `samples` | `galah` to use the frame's photos as the 7″ weather backgrounds by default |
 
-```sh
-WEATHER_UPSTREAM=http://weather.example.lan \
-GALAH_URL=https://photos.example.com GALAH_TOKEN=... \
-python3 preview/serve.py
-```
+Command-line equivalents: `--galah-url URL`, `--galah-token TOKEN_OR_FILE`,
+`--galah-token-file FILE`, `--panel7-backgrounds samples|galah`.
 
-If galah refuses the token or cannot be reached, `/10in` falls back to the
-samples and says why in the side panel.
+## Pointing the preview at a galah frame
+
+1. In galah's **/admin → Frames**, open the frame you want to preview and copy
+   its token.
+2. Save the token in a file outside the repo, readable only by you:
+
+   ```sh
+   mkdir -p ~/.config/weather-photo-panels
+   pbpaste > ~/.config/weather-photo-panels/galah.token   # or paste it with an editor
+   chmod 600 ~/.config/weather-photo-panels/galah.token
+   ```
+
+3. Start the preview with the galah address:
+
+   ```sh
+   GALAH_URL=https://galah.example.com python3 preview/serve.py
+   # or: python3 preview/serve.py --galah-url https://galah.example.com --galah-token-file ~/path/to/frame.token
+   python3 preview/serve.py --check      # prints: galah: reachable with N photos
+   ```
+
+The token is looked up in this order: `--galah-token` (the token itself, or a
+path to a file holding it), `GALAH_FRAME_TOKEN`, `GALAH_TOKEN`,
+`--galah-token-file`, `GALAH_TOKEN_FILE`, then
+`~/.config/weather-photo-panels/galah.token`. Prefer a file: a token typed on
+the command line can show up in the process list. A token file kept inside the
+repo folder is ignored by git if it ends in `.token`.
+
+**Keeping the token safe.** Only `serve.py` talks to galah, sending
+`Authorization: Bearer <frame token>` to `/api/v1/photos.json` and
+`/api/v1/photos/<id>.jpg`. The browser only asks this server
+(`/api/photos`, `/galah/...`), so the token never reaches the page, its URLs or
+its network log. Log lines and `--check` show at most the first 4 characters
+and the length, e.g. `a1b2…(64 chars)`.
+
+**Caching and refresh.** The photo list is refreshed from galah every 3 minutes
+(galah sends an `ETag`, so an unchanged list is a cheap `304`). Each photo is
+downloaded once and kept in `preview/.galah-cache/<frame>/`; galah photo ids
+never change. Photos that disappear from the frame's list (hidden or removed)
+are deleted from the cache at the next refresh.
+
+**When galah fails.** Requests time out after `GALAH_TIMEOUT` seconds. If galah
+refuses the token, is unreachable or returns something unexpected, the preview
+keeps showing the last list it got from galah; if it never got one, it shows
+the bundled samples. Either way the reason is shown: in the `/10in` side panel,
+and in the `/7in` status line when galah backgrounds are on.
+
+`/admin` is limited by IP address on the real server, but the frame API only
+needs the frame token, so the preview works from anywhere the frame API is
+reachable.
 
 ## 7″ preview (`/7in`)
 
@@ -58,6 +110,20 @@ samples and says why in the side panel.
   way the firmware reads `/bg/<scene>/<name>.json` from the microSD card
   ([DESIGN-7IN §6.3](../docs/DESIGN-7IN-JC1060P470.md#63-photo-credit-and-location)).
   `serve.py --check` fails if a background has no sidecar.
+- **galah photos as backgrounds:** open `/7in?bg=galah`, press the
+  **galah photos** button in the bar, or start with `PANEL7_BACKGROUNDS=galah`
+  (or `--panel7-backgrounds galah`). `/7in?bg=samples` switches back. The
+  sample scenes stay the default. With galah backgrounds the photos change
+  every 60 s, newest first, and are centre-cropped to 1024×600.
+  galah's photo list has no place name, so the caption uses the chat (group)
+  name in the location slot, and the sender as the credit:
+  `📍 Family Chat · © Sam Example`. If there is no chat name (for example a
+  manual upload), only the credit is shown, unless the sender is unknown, in
+  which case the sender's first name fills the location slot. A sender that is
+  only a phone number is never shown. No licence is shown: family photos are
+  not published under a licence, and a made-up label such as "Family" would
+  read as one. If galah is not configured or cannot be reached, the sample
+  scenes are shown and the status line says why.
 
 ## 10.1″ preview (`/10in`)
 
@@ -67,6 +133,8 @@ samples and says why in the side panel.
 - Side panel: strip on / photo-only, night (schedule / preview / force day),
   next photo, and what source each feed came from.
 - URL options: `/10in?strip=off&night=on`.
+- Photos come from the configured galah frame (see above), otherwise from the
+  bundled samples.
 - `panel10/samples/`: five 800×1280 JPEGs rendered the way galah renders them
   (two portrait-fill, three landscape on a blurred backdrop) plus
   `samples.json`. All are generated images; no real people.

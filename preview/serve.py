@@ -13,6 +13,10 @@ Routes:
     /api/forecast     forecast.json only
     /api/photos       galah photos.json (or the bundled samples)
     /api/photo/<id>.jpg   one 800x1280 photo (proxied from galah, or a sample)
+    /galah/photos.json    same as /api/photos
+    /galah/photo/<id>[.jpg]  same as /api/photo/<id>.jpg
+    /galah/status     galah configuration/reachability (never includes the token)
+    /7in/backgrounds.json  7" background choice + caption metadata for each sample
 
 The browser talks only to this process, so nothing upstream needs CORS and the
 galah token never reaches the browser.
@@ -23,7 +27,13 @@ Environment:
                       display.json is preferred; the WeeWX Seasons rss.xml is a fallback.
     GALAH_URL         base URL of a galah server, e.g. https://galah.example.com
                       (optional; without it /10in shows the bundled samples)
-    GALAH_TOKEN       galah API bearer token (only used server-side)
+    GALAH_FRAME_TOKEN galah frame token (only used server-side). GALAH_TOKEN is an
+                      older alias and still works.
+    GALAH_TOKEN_FILE  file holding the frame token (default, if it exists:
+                      ~/.config/weather-photo-panels/galah.token)
+    GALAH_CACHE_DIR   disk cache for galah photos (default: preview/.galah-cache)
+    GALAH_TIMEOUT     seconds to wait for galah (default 8)
+    PANEL7_BACKGROUNDS  "samples" (default) or "galah": 7" weather backgrounds
 
 Standard library only. Python 3.9+.
 """
@@ -60,11 +70,20 @@ SAMPLES = ROOT / "panel10" / "samples"
 # Override with WEATHER_UPSTREAM=http://host to preview your own weather source.
 UPSTREAM = os.environ.get("WEATHER_UPSTREAM", "http://weather.example.com").rstrip("/")
 GALAH_URL = os.environ.get("GALAH_URL", "").strip().rstrip("/")
-GALAH_TOKEN = os.environ.get("GALAH_TOKEN", "").strip()
+GALAH_TOKEN = ""  # resolved in configure_galah()
+GALAH_TOKEN_SOURCE = "none"
+GALAH_CONFIG_ERROR: str | None = None
+DEFAULT_TOKEN_FILE = Path.home() / ".config" / "weather-photo-panels" / "galah.token"
+GALAH_CACHE_DIR = Path(os.environ.get("GALAH_CACHE_DIR") or (ROOT / ".galah-cache")).expanduser()
+try:
+    GALAH_TIMEOUT = max(1.0, float(os.environ.get("GALAH_TIMEOUT", "8")))
+except ValueError:
+    GALAH_TIMEOUT = 8.0
+PANEL7_BACKGROUNDS = os.environ.get("PANEL7_BACKGROUNDS", "samples").strip().lower() or "samples"
 USER_AGENT = "weather-photo-panels-preview/0.2"
 CACHE_SECONDS = 20
 FORECAST_CACHE_SECONDS = 300
-PHOTOS_CACHE_SECONDS = 120
+PHOTOS_CACHE_SECONDS = 180  # refresh the galah photo list every 3 minutes
 PHOTO_CACHE_MAX = 48  # rendered JPEGs kept in memory (each ~150-300 KB)
 SAMPLE_FRAME = {
     "width": 800,
@@ -371,20 +390,101 @@ def load_conditions(force: bool = False) -> dict:
 # ---- galah photos -------------------------------------------------------------
 
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+_disk_lock = threading.Lock()
 
 
-def galah_get(path: str, etag: str | None = None, timeout: float = 15) -> tuple[int, dict, bytes]:
+def mask_token(token: str) -> str:
+    """Never show a token in full: first 4 characters at most, plus its length."""
+    if not token:
+        return "(none)"
+    return (token[:4] if len(token) > 8 else "") + "…(" + str(len(token)) + " chars)"
+
+
+def _read_token_file(path: Path) -> str:
+    try:
+        return path.read_text("utf-8").strip()
+    except OSError as exc:
+        raise ValueError(f"cannot read token file {path}: {exc.strerror or exc}") from None
+
+
+def configure_galah(url: str | None = None, token: str | None = None, token_file: str | None = None,
+                    panel7_backgrounds: str | None = None) -> None:
+    """Resolve the galah URL and frame token from CLI flags, environment and the token file.
+
+    Token order: --galah-token (a literal token, or a path to a file holding it),
+    GALAH_FRAME_TOKEN, GALAH_TOKEN (older alias), --galah-token-file,
+    GALAH_TOKEN_FILE, ~/.config/weather-photo-panels/galah.token.
+    """
+    global GALAH_URL, GALAH_TOKEN, GALAH_TOKEN_SOURCE, GALAH_CONFIG_ERROR, PANEL7_BACKGROUNDS
+    if url:
+        GALAH_URL = url.strip().rstrip("/")
+    if GALAH_URL and not re.match(r"^https?://", GALAH_URL):
+        GALAH_CONFIG_ERROR = "GALAH_URL must start with http:// or https://"
+    found, source = "", "none"
+    try:
+        if token:
+            candidate = Path(token).expanduser()
+            if token.startswith(("~", "/", ".")) or candidate.is_file():
+                found, source = _read_token_file(candidate), f"file {candidate}"
+            else:
+                found, source = token.strip(), "--galah-token"
+        for env in ("GALAH_FRAME_TOKEN", "GALAH_TOKEN"):
+            if not found and os.environ.get(env, "").strip():
+                found, source = os.environ[env].strip(), env
+        for label, value in (("--galah-token-file", token_file), ("GALAH_TOKEN_FILE", os.environ.get("GALAH_TOKEN_FILE"))):
+            if not found and value:
+                path = Path(value).expanduser()
+                found, source = _read_token_file(path), f"file {path}"
+        if not found and DEFAULT_TOKEN_FILE.is_file():
+            found, source = _read_token_file(DEFAULT_TOKEN_FILE), f"file {DEFAULT_TOKEN_FILE}"
+    except ValueError as exc:
+        GALAH_CONFIG_ERROR = str(exc)
+    GALAH_TOKEN, GALAH_TOKEN_SOURCE = found, source if found else "none"
+    choice = (panel7_backgrounds or PANEL7_BACKGROUNDS or "samples").strip().lower()
+    PANEL7_BACKGROUNDS = choice if choice in ("samples", "galah") else "samples"
+
+
+def galah_configured() -> bool:
+    return bool(GALAH_URL and GALAH_TOKEN and not GALAH_CONFIG_ERROR)
+
+
+def galah_get(path: str, etag: str | None = None, timeout: float | None = None) -> tuple[int, dict, bytes]:
     headers = {"User-Agent": USER_AGENT, "Authorization": f"Bearer {GALAH_TOKEN}"}
     if etag:
         headers["If-None-Match"] = etag
     request = urllib.request.Request(GALAH_URL + path, headers=headers)
+    limit = GALAH_TIMEOUT if timeout is None else timeout
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with urllib.request.urlopen(request, timeout=limit) as response:
             return response.status, dict(response.headers.items()), response.read()
     except urllib.error.HTTPError as exc:
         return exc.code, dict(exc.headers.items()) if exc.headers else {}, exc.read()
     except (urllib.error.URLError, http.client.HTTPException, OSError) as exc:
-        return 0, {}, str(exc).encode("utf-8", "replace")
+        reason = getattr(exc, "reason", exc)
+        return 0, {}, f"no answer within {limit:g} s or unreachable ({reason})".encode("utf-8", "replace")
+
+
+def _first_name(sender: str) -> str:
+    sender = (sender or "").strip()
+    if not sender or sender.startswith("+") or re.fullmatch(r"[\d\s()+-]+", sender):
+        return ""  # a phone number is not a name
+    return sender.split()[0]
+
+
+def background_caption(photo: dict) -> dict:
+    """Caption fields for a galah photo used as a 7" weather background.
+
+    galah's list has no place name, so the "location" slot shows the chat
+    (group) name, else the sender's first name. Credit is the sender. No
+    licence is claimed for family photos, so the brackets are left out.
+    """
+    sender = str(photo.get("sender") or "").strip()
+    group = str(photo.get("group") or "").strip()
+    where = str(photo.get("location") or "").strip() or group or _first_name(sender)
+    credit = "" if sender.startswith("+") or re.fullmatch(r"[\d\s()+-]+", sender or "x") else sender
+    if credit and where == _first_name(sender):
+        where = ""  # "Sam · © Sam Example" would say the same thing twice
+    return {"location": where, "credit": credit, "licence": ""}
 
 
 def load_samples() -> dict:
@@ -412,12 +512,32 @@ def load_samples() -> dict:
     return {"schema": 1, "source": "samples", "error": None, "frame": dict(SAMPLE_FRAME), "photos": photos}
 
 
+_last_good: dict | None = None
+
+
+def _fallback(error: str) -> dict:
+    """Samples, unless galah answered earlier: then keep showing those photos."""
+    if _last_good is not None:
+        data = dict(_last_good)
+        data["error"] = error + "; showing the last photos galah sent"
+        data["stale"] = True
+        return data
+    data = load_samples()
+    data["error"] = error + "; showing samples"
+    return data
+
+
 def load_photos(force: bool = False) -> dict:
-    """galah's photos.json via GALAH_URL/GALAH_TOKEN (ETag-aware), else the samples."""
+    """galah's photos.json for the configured frame (ETag-aware), else the samples."""
+    global _last_good
+    if GALAH_CONFIG_ERROR:
+        return _fallback(GALAH_CONFIG_ERROR)
     if not (GALAH_URL and GALAH_TOKEN):
         data = load_samples()
         if GALAH_URL and not GALAH_TOKEN:
-            data["error"] = "GALAH_URL is set but GALAH_TOKEN is not; showing samples"
+            data["error"] = "GALAH_URL is set but no frame token was found; showing samples"
+        elif GALAH_TOKEN and not GALAH_URL:
+            data["error"] = "a galah frame token is set but GALAH_URL is not; showing samples"
         return data
     now = time.monotonic()
     with _cache_lock:
@@ -441,50 +561,143 @@ def load_photos(force: bool = False) -> dict:
         else:
             error = "galah photos.json was not schema 1"
     elif status in (401, 403):
-        error = f"galah refused the token (HTTP {status})"
+        error = f"galah refused the frame token (HTTP {status})"
+    elif status == 0:
+        error = "galah " + body.decode("utf-8", "replace")
     else:
-        error = f"galah did not answer (HTTP {status or 'no connection'})"
+        error = f"galah did not answer (HTTP {status})"
 
     if payload is None:
-        data = load_samples()
-        data["error"] = (error or "galah unavailable") + "; showing samples"
+        data = _fallback(error or "galah unavailable")
+        # Retry a failed galah sooner than the normal refresh, but not on every request.
+        with _cache_lock:
+            _cache["photos"] = (now - PHOTOS_CACHE_SECONDS + 30, data)
         return data
 
     photos = []
     for p in payload.get("photos", []):
+        if not isinstance(p, dict):
+            continue
         pid = str(p.get("id", ""))
         if not _ID_RE.match(pid):
             continue
         item = {k: p.get(k) for k in ("id", "sender", "caption", "group", "taken_at", "sha256", "bytes")}
         item["url"] = f"/api/photo/{pid}.jpg"
+        item["background"] = background_caption(p)
         photos.append(item)
     frame = dict(SAMPLE_FRAME)
     frame.update({k: v for k, v in (payload.get("frame") or {}).items() if v not in (None, "")})
     data = {"schema": 1, "source": "galah", "error": None, "frame": frame, "photos": photos}
+    if not photos:
+        data["error"] = "this galah frame has no photos yet"
+    _last_good = data
     with _cache_lock:
         _cache["photos"] = (now, data)
+    _prune_disk_cache({p["id"] for p in photos})
     return data
 
 
-def load_photo(pid: str) -> bytes | None:
-    if not _ID_RE.match(pid):
+def _cache_path(pid: str) -> Path:
+    # Separate cache per galah server + frame token, so two frames never mix.
+    import hashlib
+
+    key = hashlib.sha256((GALAH_URL + "\0" + GALAH_TOKEN).encode("utf-8")).hexdigest()[:12]
+    return GALAH_CACHE_DIR / key / f"{pid}.jpg"
+
+
+def _disk_get(pid: str) -> bytes | None:
+    try:
+        body = _cache_path(pid).read_bytes()
+    except OSError:
         return None
-    if GALAH_URL and GALAH_TOKEN:
+    return body if body[:2] == b"\xff\xd8" else None
+
+
+def _disk_put(pid: str, body: bytes) -> None:
+    path = _cache_path(pid)
+    try:
+        with _disk_lock:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = path.with_suffix(".tmp")
+            tmp.write_bytes(body)
+            tmp.replace(path)
+    except OSError:
+        pass
+
+
+def _prune_disk_cache(keep: set[str]) -> None:
+    """Drop cached photos that are no longer on the frame (hidden or removed)."""
+    folder = _cache_path("x").parent
+    try:
+        for f in folder.glob("*.jpg"):
+            if f.stem not in keep:
+                f.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def load_photo(pid: str) -> tuple[bytes | None, str]:
+    """Return (jpeg, served_from) where served_from is galah, cache or sample."""
+    if not _ID_RE.match(pid):
+        return None, ""
+    if galah_configured():
         with _photo_lock:
             if pid in _photo_cache:
                 _photo_cache.move_to_end(pid)
-                return _photo_cache[pid]
-        status, _, body = galah_get(f"/api/v1/photos/{urllib.parse.quote(pid)}.jpg")
-        if status == 200 and body[:2] == b"\xff\xd8":
+                return _photo_cache[pid], "galah"
+        body = _disk_get(pid)
+        if body is None:
+            status, _, fetched = galah_get(f"/api/v1/photos/{urllib.parse.quote(pid)}.jpg", timeout=max(GALAH_TIMEOUT, 15))
+            if status == 200 and fetched[:2] == b"\xff\xd8":
+                body = fetched
+                _disk_put(pid, body)
+        if body is not None:
             with _photo_lock:
                 _photo_cache[pid] = body
                 while len(_photo_cache) > PHOTO_CACHE_MAX:
                     _photo_cache.popitem(last=False)
-            return body
+            return body, "galah"
     sample = SAMPLES / f"{pid}.jpg"
     if sample.is_file():
-        return sample.read_bytes()
-    return None
+        return sample.read_bytes(), "sample"
+    return None, ""
+
+
+def galah_status(force: bool = False) -> dict:
+    if GALAH_CONFIG_ERROR:
+        return {"configured": False, "status": "error", "detail": GALAH_CONFIG_ERROR}
+    if not (GALAH_URL or GALAH_TOKEN):
+        return {"configured": False, "status": "not configured", "detail": "bundled samples are used"}
+    if not galah_configured():
+        missing = "no frame token found" if GALAH_URL else "GALAH_URL is not set"
+        return {"configured": False, "status": "error", "detail": missing}
+    photos = load_photos(force=force)
+    ok = photos["source"] == "galah" and not photos.get("stale")
+    return {
+        "configured": True,
+        "status": "reachable" if ok else "error",
+        "url": GALAH_URL,
+        "token": mask_token(GALAH_TOKEN),
+        "token_source": GALAH_TOKEN_SOURCE,
+        "photos": len(photos["photos"]) if photos["source"] == "galah" else 0,
+        "showing": photos["source"],
+        "detail": photos.get("error"),
+        "panel7_backgrounds": PANEL7_BACKGROUNDS,
+    }
+
+
+def panel7_backgrounds() -> dict:
+    """Sample sidecars, plus the default background choice for the 7" preview."""
+    samples = {}
+    folder = PANELS["7in"] / "backgrounds"
+    for side in sorted(folder.glob("*.json")):
+        try:
+            meta = json.loads(side.read_text("utf-8"))
+        except (OSError, ValueError):
+            continue
+        if isinstance(meta, dict):
+            samples[side.stem] = {k: meta.get(k) for k in ("credit", "licence", "location", "source_url")}
+    return {"schema": 1, "default": PANEL7_BACKGROUNDS, "galah_configured": galah_configured(), "samples": samples}
 
 
 # ---- HTTP -----------------------------------------------------------------------
@@ -499,7 +712,7 @@ def launcher_html() -> bytes:
         f'<a class="card" href="{href}"><h2>{escape(title)}</h2><p class="hw">{escape(hw)}</p><p>{escape(text)}</p></a>'
         for href, title, hw, text in cards
     )
-    galah = escape(GALAH_URL) if GALAH_URL and GALAH_TOKEN else "bundled samples (set GALAH_URL and GALAH_TOKEN for live photos)"
+    galah = escape(GALAH_URL) + " (galah frame)" if galah_configured() else "bundled samples (set GALAH_URL and a frame token for live photos)"
     page = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>weather-photo-panels preview</title>
@@ -524,7 +737,10 @@ class Handler(BaseHTTPRequestHandler):
     server_version = "weather-photo-panels-preview"
 
     def log_message(self, fmt: str, *args) -> None:
-        print("[%s] %s" % (self.log_date_time_string(), fmt % args))
+        line = fmt % args
+        if GALAH_TOKEN:
+            line = line.replace(GALAH_TOKEN, "<token>")
+        print("[%s] %s" % (self.log_date_time_string(), line))
 
     def _send(self, status: int, kind: str, payload: bytes, cache: str = "no-store") -> None:
         self.send_response(status)
@@ -571,16 +787,22 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/forecast":
             self._json(load_forecast())
             return
-        if path == "/api/photos":
+        if path in ("/api/photos", "/galah/photos.json"):
             self._json(load_photos())
             return
-        match = re.fullmatch(r"/api/photo/([A-Za-z0-9_-]{1,64})\.jpg", path)
+        if path == "/galah/status":
+            self._json(galah_status())
+            return
+        if path == "/7in/backgrounds.json":
+            self._json(panel7_backgrounds())
+            return
+        match = re.fullmatch(r"(?:/api/photo/([A-Za-z0-9_-]{1,64})\.jpg|/galah/photo/([A-Za-z0-9_-]{1,64})(?:\.jpg)?)", path)
         if match:
-            body = load_photo(match.group(1))
+            body, served = load_photo(match.group(1) or match.group(2))
             if body is None:
                 self.send_error(404)
             else:
-                self._send(200, "image/jpeg", body, "max-age=86400")
+                self._send(200, "image/jpeg", body, "max-age=86400" if served == "galah" else "no-cache")
             return
         if path in ("/", "/index.html"):
             self._send(200, "text/html; charset=utf-8", launcher_html())
@@ -670,9 +892,18 @@ def self_check() -> None:
         json.dumps({"source": photos["source"], "count": len(photos["photos"]), "error": photos.get("error"), "frame": photos["frame"]}),
     )
     assert photos["photos"], "no photos (neither galah nor preview/panel10/samples)"
-    first = load_photo(photos["photos"][0]["id"])
+    first, _served = load_photo(photos["photos"][0]["id"])
     assert first and first[:2] == b"\xff\xd8", "first photo is not a JPEG"
     print("first photo", photos["photos"][0]["id"], len(first), "bytes")
+    gs = galah_status()
+    if gs["status"] == "not configured":
+        print("galah: not configured (bundled samples are used)")
+    elif gs["status"] == "reachable":
+        print(f"galah: reachable with {gs['photos']} photo{'s' if gs['photos'] != 1 else ''} "
+              f"({gs['url']}, token {gs['token']} from {gs['token_source']})")
+    else:
+        print(f"galah: error: {gs.get('detail')}")
+    print("7in backgrounds default:", PANEL7_BACKGROUNDS)
 
     live = load_conditions(force=True)
     print(json.dumps({k: live[k] for k in ("source", "error", "station", "time", "units")}, indent=2))
@@ -707,7 +938,17 @@ def main() -> None:
     parser.add_argument("--host", default="127.0.0.1", help="Address to listen on (default 127.0.0.1).")
     parser.add_argument("--no-open", action="store_true", help="Do not open a browser.")
     parser.add_argument("--check", action="store_true", help="Parse the samples and the live feeds, then exit.")
+    galah = parser.add_argument_group("galah photos")
+    galah.add_argument("--galah-url", metavar="URL", help="galah base URL, e.g. https://galah.example.com (env GALAH_URL).")
+    galah.add_argument("--galah-token", metavar="TOKEN_OR_FILE",
+                       help="frame token, or a path to a file holding it (env GALAH_FRAME_TOKEN; "
+                            "default file ~/.config/weather-photo-panels/galah.token). Prefer the file: "
+                            "command-line values can show up in the process list.")
+    galah.add_argument("--galah-token-file", metavar="FILE", help="file holding the frame token (env GALAH_TOKEN_FILE).")
+    galah.add_argument("--panel7-backgrounds", choices=("samples", "galah"),
+                       help="default 7\" backgrounds (env PANEL7_BACKGROUNDS; default samples). /7in?bg=galah overrides.")
     args = parser.parse_args()
+    configure_galah(args.galah_url, args.galah_token, args.galah_token_file, args.panel7_backgrounds)
     if args.check:
         self_check()
         return
@@ -720,7 +961,12 @@ def main() -> None:
     url = f"http://127.0.0.1:{args.port}/"
     print(f"Previews at {url}  (4.3in: {url}43in/  7in: {url}7in  10.1in: {url}10in)")
     print(f"Weather: {UPSTREAM}/display.json (rss.xml fallback) and {UPSTREAM}/forecast.json")
-    print(f"Photos:  {GALAH_URL + ' (galah)' if GALAH_URL and GALAH_TOKEN else 'bundled samples in preview/panel10/samples/'}")
+    if galah_configured():
+        print(f"Photos:  {GALAH_URL} (galah frame, token {mask_token(GALAH_TOKEN)} from {GALAH_TOKEN_SOURCE}); cache {GALAH_CACHE_DIR}")
+    else:
+        why = GALAH_CONFIG_ERROR or ("GALAH_URL is set but no frame token was found" if GALAH_URL else "")
+        print("Photos:  bundled samples in preview/panel10/samples/" + (f" ({why})" if why else ""))
+    print(f"7in backgrounds: {PANEL7_BACKGROUNDS} (/7in?bg=galah or /7in?bg=samples overrides)")
     if not args.no_open:
         threading.Timer(0.4, lambda: webbrowser.open(url)).start()
     try:

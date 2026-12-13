@@ -18,3 +18,7 @@ docs/ESP32-module/
 docs/JC1060P470C_I_W_Y/
 docs/JC8012P4A1C_I_W_Y/
 docs/JC8048F543C_I_W_Y/
+
+# Preview: cached galah photos, and frame tokens if you keep one in the repo folder
+preview/.galah-cache/
+*.token
