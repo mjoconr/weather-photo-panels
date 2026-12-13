@@ -29,7 +29,7 @@ API used by the pages (the browser only ever talks to `serve.py`):
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `WEATHER_UPSTREAM` | the author's station | base URL that serves `display.json` and `forecast.json`. **Set your own.** |
+| `WEATHER_UPSTREAM` | `http://weather.example.com` | base URL that serves `display.json` and `forecast.json`. **Set your own.** |
 | `GALAH_URL` | unset | base URL of your galah server. Unset: `/10in` shows `panel10/samples/` |
 | `GALAH_TOKEN` | unset | galah API token. Used only server-side; never sent to the browser |
 

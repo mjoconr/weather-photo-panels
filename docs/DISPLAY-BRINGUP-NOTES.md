@@ -287,7 +287,7 @@ Two flashes on 2026-12-10, USB camera (avfoundation device 0):
    target step fullcleans; `firmware/scripts/build.sh` does it on every run)
    and flashed at `0x10000`. Serial had previously logged
    `NV3041A + GT911 + LVGL ready`. The camera then showed a stable frame:
-   upright layout, white "Pineview" / "22.4°" text, pink background, and the
+   upright layout, white "Weather" / "22.4°" text, pink background, and the
    "20 FPS, 25% CPU" counter on that same pink. Paper-referenced RGB was not
    remeasured; the field matches the earlier magenta/pink, not the factory
    firmware's dark bar.
@@ -407,5 +407,5 @@ At that setting the running weather UI is readable and the panel interior
 measures about RGB 213, 155, 175. The same exposure at 2800 K measures about
 181, 156, 244, so the white-balance control does move the recorded colour.
 The firmware on the board for that photo was the previous stable build
-(Pineview, 22.4°, about 26 FPS). It has since been replaced by the supplier
+(Weather, 22.4°, about 26 FPS). It has since been replaced by the supplier
 `LvglWidgets` sketch above.

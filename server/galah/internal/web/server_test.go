@@ -193,7 +193,7 @@ func TestPhotosJSONContractAndHiddenExcluded(t *testing.T) {
 	}
 	ctx := context.Background()
 	p1, err := e.in.Ingest(ctx, testJPEG(t, 640, 480, color.RGBA{200, 50, 50, 255}), photos.Meta{
-		Source: "whatsapp", MsgID: "m1", Sender: "Sarah", Caption: "Hi Mum", GroupJID: "g@g.us", GroupName: "Family",
+		Source: "whatsapp", MsgID: "m1", Sender: "Sarah", Caption: "Hi all", GroupJID: "g@g.us", GroupName: "Family",
 		TakenAt: mustTime("2026-12-10T09:00:00Z")})
 	if err != nil {
 		t.Fatal(err)
@@ -227,7 +227,7 @@ func TestPhotosJSONContractAndHiddenExcluded(t *testing.T) {
 		t.Errorf("not newest first: %+v", r.Photos)
 	}
 	got := r.Photos[1]
-	if got.URL != "/api/v1/photos/"+p1.ID+".jpg" || got.Sender != "Sarah" || got.Caption != "Hi Mum" || got.Group != "Family" ||
+	if got.URL != "/api/v1/photos/"+p1.ID+".jpg" || got.Sender != "Sarah" || got.Caption != "Hi all" || got.Group != "Family" ||
 		got.TakenAt != "2026-12-10T09:00:00Z" || got.SHA256 != p1.SHA256 || got.Bytes != p1.Bytes || got.Bytes == 0 {
 		t.Errorf("photo fields: %+v", got)
 	}
@@ -296,7 +296,7 @@ func TestPhotoFileServing(t *testing.T) {
 
 func TestAdminUploadHideRestoreEndToEnd(t *testing.T) {
 	e := newEnv(t)
-	rec := e.upload("mum.jpg", testJPEG(t, 1200, 800, color.RGBA{90, 160, 220, 255}), "Aunty Jo", "Garden party")
+	rec := e.upload("garden.jpg", testJPEG(t, 1200, 800, color.RGBA{90, 160, 220, 255}), "Aunty Jo", "Garden party")
 	if rec.Code != 303 || !strings.HasPrefix(rec.Header().Get("Location"), "/admin") {
 		t.Fatalf("upload => %d %s", rec.Code, rec.Header().Get("Location"))
 	}
@@ -417,11 +417,11 @@ func TestAdminSettingsTokenAndCSRF(t *testing.T) {
 func TestAdminGroupsAndWhatsAppControls(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	e.wa.status = whatsapp.Status{State: whatsapp.StateConnected, Paired: true, Connected: true, JID: "61400000000@s.whatsapp.net", PushName: "Mike"}
+	e.wa.status = whatsapp.Status{State: whatsapp.StateConnected, Paired: true, Connected: true, JID: "61400000000@s.whatsapp.net", PushName: "Alex"}
 	e.wa.groups = []whatsapp.Group{{JID: "111@g.us", Name: "Family Photos"}, {JID: "222@g.us", Name: "Netball"}, {JID: "333@g.us", Name: "Sis & Co"}}
 
 	page := e.do("GET", "/admin/groups", nil, nil).Body.String()
-	for _, want := range []string{"The O&#39;Connor Oracle", "Netball", "Sis &amp; Co", `value="111@g.us"`} {
+	for _, want := range []string{"Family Photos", "Netball", "Sis &amp; Co", `value="111@g.us"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("groups page missing %q", want)
 		}
@@ -429,7 +429,7 @@ func TestAdminGroupsAndWhatsAppControls(t *testing.T) {
 	if wp := e.do("GET", "/admin/whatsapp", nil, nil).Body.String(); !strings.Contains(wp, "Disconnect") {
 		t.Error("whatsapp page should offer Disconnect when paired")
 	}
-	// Save: tick Oracle + Sis; also try to sneak in a DM jid.
+	// Save: tick Family Photos + Sis; also try to sneak in a DM jid.
 	rec := e.post("/admin/groups", url.Values{
 		"known":   {"111@g.us", "222@g.us", "333@g.us", "61411111111@s.whatsapp.net"},
 		"enabled": {"111@g.us", "333@g.us", "61411111111@s.whatsapp.net"},
@@ -513,7 +513,7 @@ func TestAdminOriginChecks(t *testing.T) {
 		{"no origin headers", "", map[string]string{}, 303},
 		{"same-host https origin, http request behind proxy", "", map[string]string{"Origin": "https://galah.example.com"}, 303},
 		{"same-host origin, browser same-origin fetch", "", map[string]string{"Origin": "https://galah.example.com", "Sec-Fetch-Site": "same-origin"}, 303},
-		{"same-host origin, case-insensitive", "", map[string]string{"Origin": "https://galah.example.com"}, 303},
+		{"same-host origin, case-insensitive", "", map[string]string{"Origin": "https://Galah.Example.Com"}, 303},
 		{"same-host origin with forwarded proto", "", map[string]string{"Origin": "https://galah.example.com", "X-Forwarded-Proto": "https", "X-Forwarded-Host": "galah.example.com"}, 303},
 		{"proxy rewrote host to loopback, forwarded host matches", "127.0.0.1:8080", map[string]string{"Origin": "https://galah.example.com", "X-Forwarded-Host": "galah.example.com"}, 303},
 		{"missing origin, same-host referer", "", map[string]string{"Referer": "https://galah.example.com/admin"}, 303},

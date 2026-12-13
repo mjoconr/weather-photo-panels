@@ -43,7 +43,7 @@ if [[ ! -f "$IDF/export.sh" ]]; then
   exit 1
 fi
 
-PY_BIN="$(mktemp -d "${TMPDIR:-/tmp}/pineview-py.XXXXXX")"
+PY_BIN="$(mktemp -d "${TMPDIR:-/tmp}/weather-panel-py.XXXXXX")"
 trap 'rm -rf "$PY_BIN"' EXIT
 ln -s "$PYTHON" "$PY_BIN/python3"
 ln -s "$PYTHON" "$PY_BIN/python"

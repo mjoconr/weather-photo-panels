@@ -433,7 +433,7 @@ polish/enclosure **1–2 weeks**. These are estimates, not commitments.
 
 ---
 
-## 6. Open questions for Mike
+## 6. Open questions
 
 1. Is the board already ordered, and which SKU/variant (battery, speaker)?
 2. Wall location and viewing distance? (Sets photo crop, font sizes, and

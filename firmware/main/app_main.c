@@ -21,7 +21,7 @@
 #include "station.h"
 #include "ui.h"
 
-static const char *TAG = "pineview";
+static const char *TAG = "weather_panel";
 
 #define LCD_H_RES 480
 #define LCD_V_RES 272
@@ -461,7 +461,7 @@ void app_main(void)
     psram_size = (uint32_t)esp_psram_get_size();
 #endif
 
-    ESP_LOGI(TAG, "Pineview weather firmware");
+    ESP_LOGI(TAG, "Weather panel firmware");
     ESP_LOGI(TAG, "chip=%d cores=%u revision=%u flash=%" PRIu32 " bytes psram=%" PRIu32 " bytes",
              chip.model, chip.cores, chip.revision, flash_size, psram_size);
 

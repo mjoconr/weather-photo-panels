@@ -1,4 +1,4 @@
-// Pineview indoor console, laid out at the panel's native 480×272.
+// Weather indoor console, laid out at the panel's native 480×272.
 // Auto-rotation is Now, Today, and Pressure. Wind and Rain join only
 // while those conditions are actually happening. Touch can open any page.
 

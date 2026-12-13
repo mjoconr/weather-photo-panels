@@ -19,7 +19,7 @@ galah token never reaches the browser.
 
 Environment:
     WEATHER_UPSTREAM  base URL serving display.json, forecast.json and optionally
-                      rss.xml (default: the author's WeeWX station; set your own).
+                      rss.xml (default: http://weather.example.com, a placeholder; set your own).
                       display.json is preferred; the WeeWX Seasons rss.xml is a fallback.
     GALAH_URL         base URL of a galah server, e.g. https://galah.example.com
                       (optional; without it /10in shows the bundled samples)
@@ -694,7 +694,11 @@ def self_check() -> None:
     if forecast.get("days"):
         print("forecast first", json.dumps(forecast["days"][0]))
     if live["current"].get("outTemp") is None:
-        raise SystemExit(live.get("error") or "live feed had no temperature")
+        # Not a failure of the preview itself: the default upstream is a placeholder.
+        print(
+            f"live weather unavailable from {UPSTREAM}: {live.get('error') or 'feed had no temperature'}. "
+            "Local checks passed. Set WEATHER_UPSTREAM=http://your-weather-host to check your own source."
+        )
 
 
 def main() -> None:

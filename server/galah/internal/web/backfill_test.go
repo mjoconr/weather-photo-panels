@@ -15,7 +15,7 @@ func TestAdminShowsBackfillStatusAndKicksOnSave(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	e.wa.status = whatsapp.Status{State: whatsapp.StateConnected, Paired: true, Connected: true}
-	e.wa.groups = []whatsapp.Group{{JID: "111@g.us", Name: "The Oracle"}}
+	e.wa.groups = []whatsapp.Group{{JID: "111@g.us", Name: "Family Photos"}}
 	now := time.Now()
 	for _, id := range []string{"a", "b", "c", "d"} {
 		if _, err := e.st.AddPending(ctx, store.PendingMedia{GroupJID: "111@g.us", MsgID: id, TakenAt: now}); err != nil {

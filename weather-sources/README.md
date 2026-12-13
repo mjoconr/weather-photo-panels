@@ -15,7 +15,7 @@ disagree the firmware wins. Please fix this page.
 | `forecast.json` (daily forecast) | `http://weather.example.com/forecast.json` | every 30 min | no. Without it the Forecast page says "No forecast available." |
 | `rss.xml` (WeeWX Seasons RSS) | `http://weather.example.com/rss.xml` | only if `display.json` fails | no. A legacy fallback that only understands the WeeWX Seasons feed |
 
-**The default URLs are the author's own station. Change them before you flash.**
+**The default URLs are `weather.example.com` placeholders. Set your own before you flash.**
 Add any of these to `firmware/main/wifi_secret.h` (copy it from
 `wifi_secret.example.h`; the file is gitignored):
 

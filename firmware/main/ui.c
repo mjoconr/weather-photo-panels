@@ -972,7 +972,7 @@ void ui_init(void)
     lv_obj_set_flex_align(top, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_hor(top, 8, 0);
     lv_obj_set_style_pad_column(top, 6, 0);
-    s_place = make_label(top, "Pineview", &lv_font_montserrat_14, COL_TEXT);
+    s_place = make_label(top, "Weather", &lv_font_montserrat_14, COL_TEXT);
     s_flags = lv_obj_create(top);
     style_plain(s_flags);
     lv_obj_set_flex_grow(s_flags, 1);
@@ -1071,7 +1071,7 @@ void ui_tick(void)
         return;
     }
     s_dirty = false;
-    lv_label_set_text(s_place, s_view.place[0] ? s_view.place : "Pineview");
+    lv_label_set_text(s_place, s_view.place[0] ? s_view.place : "Weather");
     paint_flags(&s_view);
     paint_dots(&s_view);
     paint_page(&s_view);

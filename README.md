@@ -55,9 +55,9 @@ pressure with a 3-hour trend, wind, rain, today's high and low, and a 5-day fore
    ./firmware/scripts/flash.sh --board jc4827w543 --port /dev/cu.usbmodemXXXX
    ```
 
-The default weather URLs in the firmware point at the author's own station
-(see [weather-sources/README.md](weather-sources/README.md)). **Override them**, or your panel will try
-to read someone else's weather.
+The default weather URLs in the firmware are `weather.example.com` placeholders
+(see [weather-sources/README.md](weather-sources/README.md)). **Set your own** in `wifi_secret.h`,
+or the panel will have no weather to show.
 
 To see the layout without hardware:
 
@@ -91,9 +91,8 @@ code and runs on its own.
 
 - Only the 4.3″ firmware exists, and only on macOS build hosts so far. The
   scripts are bash and expect ESP-IDF under `~/esp`.
-- The timezone is hard-coded to South Australia in the firmware, and a few labels
-  and the Wi-Fi setting names still say "Pineview" (the author's location).
-  These are known rough edges.
+- The timezone is hard-coded to South Australia in the firmware. This is a known
+  rough edge.
 - Indoor temperature, indoor humidity and pressure are replaced with labelled
   placeholders when the weather source does not provide them. No indoor sensor
   is wired or supported yet (see [hardware/sensors/](hardware/sensors/README.md)).

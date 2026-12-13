@@ -229,7 +229,7 @@ func TestBackfillWaitsForTickThenImportsOldestFirst(t *testing.T) {
 	ctx := context.Background()
 	h := history(waHistorySync.HistorySync_INITIAL_BOOTSTRAP, conv(oracle,
 		webMsg(oracle, "NEW", base+3000, "Sarah", imgMsg(withPath("/p/new"))),
-		webMsg(oracle, "OLD", base, "Mike", imgMsg(withPath("/p/old"))),
+		webMsg(oracle, "OLD", base, "Alex", imgMsg(withPath("/p/old"))),
 		webMsg(oracle, "MID", base+1000, "Sarah", imgMsg(withPath("/p/mid"))),
 	))
 	s.CaptureHistory(ctx, parse, h)
@@ -258,7 +258,7 @@ func TestBackfillWaitsForTickThenImportsOldestFirst(t *testing.T) {
 		t.Fatalf("ingest order %+v", ing.metas)
 	}
 	m := ing.metas[0]
-	if m.Source != "whatsapp" || m.Sender != "Mike" || m.Caption != "Nan's birthday" || m.GroupJID != oracle || m.GroupName != "Family Photos" || m.TakenAt.Unix() != base {
+	if m.Source != "whatsapp" || m.Sender != "Alex" || m.Caption != "Nan's birthday" || m.GroupJID != oracle || m.GroupName != "Family Photos" || m.TakenAt.Unix() != base {
 		t.Errorf("meta %+v", m)
 	}
 	c, _ := st.BackfillCounts(ctx)
@@ -485,7 +485,7 @@ func TestBackfillPurgesStaleUntickedRows(t *testing.T) {
 	s, st, _, dl := bfSetup(t)
 	ctx := context.Background()
 	_ = st.UpsertGroup(ctx, store.WatchedGroup{JID: netbal, Name: "Netball", Enabled: false})
-	_ = st.UpsertGroup(ctx, store.WatchedGroup{JID: oracle, Name: "Oracle", Enabled: true})
+	_ = st.UpsertGroup(ctx, store.WatchedGroup{JID: oracle, Name: "Family Photos", Enabled: true})
 	now := time.Now()
 	add := func(g, id string, age time.Duration) {
 		if _, err := st.AddPending(ctx, store.PendingMedia{GroupJID: g, MsgID: id, TakenAt: now, CreatedAt: now.Add(-age), Media: mustMedia(t)}); err != nil {

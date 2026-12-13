@@ -52,7 +52,7 @@ cp firmware/main/wifi_secret.example.h firmware/main/wifi_secret.h
 ```
 
 `wifi_secret.h` is gitignored. See [../weather-sources/README.md](../weather-sources/README.md)
-for the URLs. The built-in defaults point at the author's weather station.
+for the URLs. The built-in defaults are `weather.example.com` placeholders, so set your own URLs.
 The timezone is currently fixed in `start_clock()` in `main/station.c` (South Australia).
 Change it for your location.
 

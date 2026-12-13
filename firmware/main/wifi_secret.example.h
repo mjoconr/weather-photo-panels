@@ -2,9 +2,11 @@
 
 /* Copy this file to wifi_secret.h in the same directory. wifi_secret.h is
  * gitignored. The firmware copies these into NVS on boot and does not keep
- * them in the repository. */
-#define PINEVIEW_WIFI_SSID ""
-#define PINEVIEW_WIFI_PASSWORD ""
+ * them in the repository.
+ * Older copies of this file used different names for these two settings;
+ * those old names still work. */
+#define WEATHER_PANEL_WIFI_SSID ""
+#define WEATHER_PANEL_WIFI_PASSWORD ""
 
 /* Optional: point the panel at your own weather JSON (see
  * weather-sources/README.md). Uncomment and edit. Leave all three unset to

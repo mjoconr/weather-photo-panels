@@ -1,4 +1,4 @@
-// Package whatsapp links Mike's own WhatsApp account as a companion device and
+// Package whatsapp links the owner's own WhatsApp account as a companion device and
 // harvests photos from explicitly enabled groups.
 //
 // The listener is strictly read-only:

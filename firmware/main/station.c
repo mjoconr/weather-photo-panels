@@ -22,14 +22,27 @@
 
 #if __has_include("wifi_secret.h")
 #include "wifi_secret.h"
-#else
-#define PINEVIEW_WIFI_SSID ""
-#define PINEVIEW_WIFI_PASSWORD ""
+#endif
+
+/* Compatibility: older private wifi_secret.h files used the PINEVIEW_WIFI_*
+ * names. Honour them when the new names are not defined. */
+#if !defined(WEATHER_PANEL_WIFI_SSID) && defined(PINEVIEW_WIFI_SSID)
+#define WEATHER_PANEL_WIFI_SSID PINEVIEW_WIFI_SSID
+#endif
+#if !defined(WEATHER_PANEL_WIFI_PASSWORD) && defined(PINEVIEW_WIFI_PASSWORD)
+#define WEATHER_PANEL_WIFI_PASSWORD PINEVIEW_WIFI_PASSWORD
+#endif
+#ifndef WEATHER_PANEL_WIFI_SSID
+#define WEATHER_PANEL_WIFI_SSID ""
+#endif
+#ifndef WEATHER_PANEL_WIFI_PASSWORD
+#define WEATHER_PANEL_WIFI_PASSWORD ""
 #endif
 
 static const char *TAG = "station";
 
-/* Where the weather JSON comes from. Override any of these in wifi_secret.h
+/* Where the weather JSON comes from. The built-in defaults are placeholders;
+ * set your own URLs in wifi_secret.h
  * (see wifi_secret.example.h and weather-sources/README.md). */
 #ifndef WEATHER_DISPLAY_URL
 #define WEATHER_DISPLAY_URL "http://weather.example.com/display.json"
@@ -115,25 +128,29 @@ static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
     }
 }
 
-static bool load_credentials(char *ssid, size_t ssid_len, char *pass, size_t pass_len)
+/* NVS namespace holding the saved Wi-Fi credentials (keys "ssid", "pass").
+ * Earlier builds used "pineview"; credentials stored there are copied to
+ * "wxpanel" once, so an already-provisioned panel keeps its Wi-Fi. */
+#define WIFI_NVS_NAMESPACE "wxpanel"
+#define WIFI_NVS_NAMESPACE_LEGACY "pineview"
+
+static void save_credentials(const char *ssid, const char *pass)
+{
+    nvs_handle_t handle;
+    if (nvs_open(WIFI_NVS_NAMESPACE, NVS_READWRITE, &handle) == ESP_OK) {
+        nvs_set_str(handle, "ssid", ssid);
+        nvs_set_str(handle, "pass", pass);
+        nvs_commit(handle);
+        nvs_close(handle);
+    }
+}
+
+static bool read_credentials(const char *ns, char *ssid, size_t ssid_len, char *pass, size_t pass_len)
 {
     ssid[0] = '\0';
     pass[0] = '\0';
-    if (PINEVIEW_WIFI_SSID[0] != '\0') {
-        nvs_handle_t handle;
-        if (nvs_open("pineview", NVS_READWRITE, &handle) == ESP_OK) {
-            nvs_set_str(handle, "ssid", PINEVIEW_WIFI_SSID);
-            nvs_set_str(handle, "pass", PINEVIEW_WIFI_PASSWORD);
-            nvs_commit(handle);
-            nvs_close(handle);
-        }
-        snprintf(ssid, ssid_len, "%s", PINEVIEW_WIFI_SSID);
-        snprintf(pass, pass_len, "%s", PINEVIEW_WIFI_PASSWORD);
-        return true;
-    }
-
     nvs_handle_t handle;
-    if (nvs_open("pineview", NVS_READONLY, &handle) != ESP_OK) {
+    if (nvs_open(ns, NVS_READONLY, &handle) != ESP_OK) {
         return false;
     }
     size_t n = ssid_len;
@@ -144,6 +161,28 @@ static bool load_credentials(char *ssid, size_t ssid_len, char *pass, size_t pas
     }
     nvs_close(handle);
     return err == ESP_OK && ssid[0] != '\0';
+}
+
+static bool load_credentials(char *ssid, size_t ssid_len, char *pass, size_t pass_len)
+{
+    ssid[0] = '\0';
+    pass[0] = '\0';
+    if (WEATHER_PANEL_WIFI_SSID[0] != '\0') {
+        save_credentials(WEATHER_PANEL_WIFI_SSID, WEATHER_PANEL_WIFI_PASSWORD);
+        snprintf(ssid, ssid_len, "%s", WEATHER_PANEL_WIFI_SSID);
+        snprintf(pass, pass_len, "%s", WEATHER_PANEL_WIFI_PASSWORD);
+        return true;
+    }
+
+    if (read_credentials(WIFI_NVS_NAMESPACE, ssid, ssid_len, pass, pass_len)) {
+        return true;
+    }
+    if (read_credentials(WIFI_NVS_NAMESPACE_LEGACY, ssid, ssid_len, pass, pass_len)) {
+        save_credentials(ssid, pass);
+        ESP_LOGI(TAG, "migrated saved Wi-Fi credentials to NVS namespace %s", WIFI_NVS_NAMESPACE);
+        return true;
+    }
+    return false;
 }
 
 static void start_clock(void)
@@ -261,7 +300,7 @@ static void copy_text(char *dst, size_t len, const char *src)
 
 static void place_from_location(const char *location, char *dst, size_t len)
 {
-    snprintf(dst, len, "%s", (location && location[0]) ? location : "Pineview");
+    snprintf(dst, len, "%s", (location && location[0]) ? location : "Weather");
     char *comma = strchr(dst, ',');
     if (comma != NULL) {
         *comma = '\0';
@@ -475,7 +514,7 @@ static bool parse_rss(weather_t *wx)
             *stop = '\0';
         }
     } else {
-        snprintf(wx->place, sizeof(wx->place), "Pineview");
+        snprintf(wx->place, sizeof(wx->place), "Weather");
     }
 
     float value = 0;
