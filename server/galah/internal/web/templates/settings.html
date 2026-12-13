@@ -1,0 +1,14 @@
+{{define "body"}}
+<div class="item"><div class="grow"><strong>Frame tokens and photo selection</strong><small>Each frame has its own token and its own groups and people. Manage them under Frames. Frame endpoint: <code>{{.APIURL}}</code></small></div><a class="btn sec" href="/admin/frames">Frames</a></div>
+<form method="post" action="/admin/settings" class="stack">
+<div class="item"><div class="grow"><strong>Screen schedule and slideshow</strong><small>Times are {{.Timezone}}. These apply to every frame.</small>
+<div class="row fields">
+<label>Night off from <input type="time" name="night_start" value="{{.NightStart}}" required></label>
+<label>until <input type="time" name="night_end" value="{{.NightEnd}}" required></label>
+<label>Slide every <input class="short" type="number" name="slide_seconds" min="3" max="3600" value="{{.SlideSeconds}}" required> s</label>
+</div></div></div>
+<label class="item pick"><input type="checkbox" name="skip_forwarded" value="1" {{if .SkipForwarded}}checked{{end}}>
+<span class="grow"><strong>Skip forwarded WhatsApp photos</strong><small>Forwards are usually chain-mail pictures, not family photos.</small></span></label>
+<p><button type="submit">Save settings</button></p>
+</form>
+{{end}}

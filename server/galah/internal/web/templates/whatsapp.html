@@ -1,0 +1,21 @@
+{{define "body"}}
+{{if not .WAEnabled}}
+<div class="item"><div><strong>WhatsApp is disabled on this server</strong><small>GALAH_WHATSAPP=off. Manual upload still works.</small></div></div>
+{{else}}
+<div class="item"><div><strong>Link status</strong><small>{{if .Status.JID}}{{.Status.PushName}} {{.Status.JID}}{{else}}Not linked yet{{end}}</small></div><span class="pill {{.Status.State}}">{{.Status.State}}</span></div>
+{{if .Status.LastError}}<div class="item"><div><strong>Last problem</strong><small>{{.Status.LastError}}</small></div></div>{{end}}
+<div class="item"><div><strong>Read-only</strong><small>galah never sends messages, never marks chats read, and ignores DMs and any group that is not ticked.</small></div></div>
+{{if .QR}}
+<div class="item qr-item"><div><strong>Scan to link</strong><small>Open WhatsApp &rarr; Settings &rarr; Linked devices &rarr; Link a device, then scan this code.</small></div>
+<img class="qr" alt="WhatsApp pairing QR code" src="{{.QR}}" width="320" height="320"></div>
+{{end}}
+<div class="row">
+{{if not .Status.Paired}}
+<form method="post" action="/admin/whatsapp/pair"><button type="submit">{{if .QR}}Refresh QR{{else}}Start pairing{{end}}</button></form>
+{{else}}
+<form method="post" action="/admin/whatsapp/unlink" data-confirm="Unlink WhatsApp from this server?"><button class="bad" type="submit">Disconnect (unlink)</button></form>
+<a class="btn sec" href="/admin/groups">Choose groups</a>
+{{end}}
+</div>
+{{end}}
+{{end}}

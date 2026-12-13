@@ -1,0 +1,22 @@
+{{define "body"}}
+<div id="grid" class="pairs" tabindex="-1" aria-labelledby="page-title">
+{{range .Pairs}}
+<article class="pair" id="p-{{.ID}}" data-id="{{.ID}}">
+<div class="pair-ph">
+{{with .Left}}<figure class="side-ph"><a class="thumb big" href="/admin/photos/{{.ID}}.jpg" target="_blank" rel="noopener" aria-label="Open the first photo large"><img src="/admin/thumbs/{{.ID}}.jpg" alt="" width="240" height="384" loading="lazy" decoding="async"></a>
+<figcaption class="meta"><span class="when">{{.When}}</span><strong class="who">{{if .Sender}}{{.Sender}}{{else}}(no sender){{end}}</strong><span class="grp">{{if .Group}}{{.Group}}{{else}}&nbsp;{{end}}</span><span class="tags"><span class="tag">{{.Sources}} source{{if ne .Sources 1}}s{{end}}</span>{{if .Hidden}}<span class="tag warn">hidden</span>{{end}}</span></figcaption></figure>{{end}}
+{{with .Right}}<figure class="side-ph"><a class="thumb big" href="/admin/photos/{{.ID}}.jpg" target="_blank" rel="noopener" aria-label="Open the second photo large"><img src="/admin/thumbs/{{.ID}}.jpg" alt="" width="240" height="384" loading="lazy" decoding="async"></a>
+<figcaption class="meta"><span class="when">{{.When}}</span><strong class="who">{{if .Sender}}{{.Sender}}{{else}}(no sender){{end}}</strong><span class="grp">{{if .Group}}{{.Group}}{{else}}&nbsp;{{end}}</span><span class="tags"><span class="tag">{{.Sources}} source{{if ne .Sources 1}}s{{end}}</span>{{if .Hidden}}<span class="tag warn">hidden</span>{{end}}</span></figcaption></figure>{{end}}
+</div>
+<p class="dist">{{if le .Dist 6}}Very similar{{else}}Similar{{end}} (difference {{.Dist}} of 64)</p>
+<div class="pair-acts">
+<form class="js-pair" method="post" action="/admin/duplicates/keep" data-done="Kept both photos"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" class="mini sec">Keep both</button></form>
+<form class="js-pair" method="post" action="/admin/duplicates/merge" data-done="Merged - the right-hand copy is hidden"><input type="hidden" name="keep" value="{{.Left.ID}}"><input type="hidden" name="drop" value="{{.Right.ID}}"><button type="submit" class="mini">Merge, keep left</button></form>
+<form class="js-pair" method="post" action="/admin/duplicates/merge" data-done="Merged - the left-hand copy is hidden"><input type="hidden" name="keep" value="{{.Right.ID}}"><input type="hidden" name="drop" value="{{.Left.ID}}"><button type="submit" class="mini">Merge, keep right</button></form>
+</div>
+</article>
+{{end}}
+</div>
+<p id="empty" class="empty" {{if .Pairs}}hidden{{end}}>No possible duplicates. Exact copies are never stored twice; only look-alikes that need your eye appear here.</p>
+<div class="tail" aria-hidden="true"></div>
+{{end}}

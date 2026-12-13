@@ -1,0 +1,11 @@
+# build artifacts
+/bin/
+/galah
+/galah-linux-amd64
+*.test
+*.out
+# local data when running with GALAH_DATA_DIR=./data
+/data/
+*.db
+*.db-wal
+*.db-shm

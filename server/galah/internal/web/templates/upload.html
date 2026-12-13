@@ -1,0 +1,16 @@
+{{define "body"}}
+<form method="post" action="/admin/upload" enctype="multipart/form-data" class="stack">
+<label class="item"><span class="grow"><strong>Photos</strong><small>JPEG, PNG, WebP or HEIC. You can pick several.</small>
+<input type="file" name="photo" accept="image/jpeg,image/png,image/webp,image/heic" multiple required></span></label>
+<label class="item"><span class="grow"><strong>Sender</strong><small>Shown under the photo, e.g. Sarah</small>
+<input type="text" name="sender" maxlength="80" placeholder="optional"></span></label>
+<label class="item"><span class="grow"><strong>Caption</strong><small>Shown on the frame if set</small>
+<input type="text" name="caption" maxlength="300" placeholder="optional"></span></label>
+<div class="item col"><strong>Show on these frames</strong><small>Frames set to include manual uploads start ticked.</small>
+<input type="hidden" name="frames_set" value="1">
+<div class="picks">
+{{range .UploadFrames}}<label class="chk"><input type="checkbox" name="frame" value="{{.Value}}" {{if .Checked}}checked{{end}}><span class="grow"><b>{{.Label}}</b></span></label>{{end}}
+</div></div>
+<p><button type="submit">Upload</button> <a class="btn sec" href="/admin/photos">View photos</a></p>
+</form>
+{{end}}

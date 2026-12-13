@@ -1,0 +1,40 @@
+{{define "layout"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{{if .Refresh}}<meta http-equiv="refresh" content="6">{{end}}
+<link rel="icon" href="data:,">
+<title>{{.Title}} - galah admin</title>
+<link rel="stylesheet" href="/admin/static/admin.css?v={{.Ver}}">
+<script src="/admin/static/admin.js?v={{.Ver}}" defer></script>
+</head>
+<body>
+<div class="shell">
+<aside class="side">
+<div class="brand">galah</div>
+<nav aria-label="Admin sections">
+<ul class="menu">
+<li><a href="/admin/photos" class="{{if eq .Active "photos"}}on{{end}}" {{if eq .Active "photos"}}aria-current="page"{{end}}>Photos <span class="badge" data-count="visible">{{.Visible}}</span></a></li>
+<li><a href="/admin/frames" class="{{if eq .Active "frames"}}on{{end}}" {{if eq .Active "frames"}}aria-current="page"{{end}}>Frames</a></li>
+<li><a href="/admin/duplicates" class="{{if eq .Active "duplicates"}}on{{end}}" {{if eq .Active "duplicates"}}aria-current="page"{{end}}>Duplicates <span class="badge" data-count="dups">{{.Dups}}</span></a></li>
+<li><a href="/admin/whatsapp" class="{{if eq .Active "whatsapp"}}on{{end}}" {{if eq .Active "whatsapp"}}aria-current="page"{{end}}>WhatsApp</a></li>
+<li><a href="/admin/groups" class="{{if eq .Active "groups"}}on{{end}}" {{if eq .Active "groups"}}aria-current="page"{{end}}>Groups</a></li>
+<li><a href="/admin/upload" class="{{if eq .Active "upload"}}on{{end}}" {{if eq .Active "upload"}}aria-current="page"{{end}}>Upload</a></li>
+<li><a href="/admin/settings" class="{{if eq .Active "settings"}}on{{end}}" {{if eq .Active "settings"}}aria-current="page"{{end}}>Frame settings</a></li>
+<li><a href="/admin/hidden" class="{{if eq .Active "hidden"}}on{{end}}" {{if eq .Active "hidden"}}aria-current="page"{{end}}>Hidden photos <span class="badge" data-count="hidden">{{.Hidden}}</span></a></li>
+</ul>
+</nav>
+</aside>
+<main class="content">
+<h1>Admin</h1>
+<h2 id="page-title">{{.Title}}</h2>
+<p class="lede">{{.Lede}}</p>
+{{if .Msg}}<div class="msg" role="status">{{.Msg}}</div>{{end}}
+{{template "body" .}}
+</main>
+</div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>
+{{end}}

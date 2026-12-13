@@ -1,0 +1,213 @@
+# galah
+
+Backend for a family photo frame (10.1" Guition `JC8012P4A1`, ESP32-P4, 800x1280 portrait).
+
+* Listens (read-only) to the family WhatsApp group(s) you tick in `/admin` using your own WhatsApp account as a linked device.
+* Saves the originals, renders each photo to an **800x1280 baseline JPEG**, and serves a tiny bearer-token JSON API for the frame.
+* Lets you hide/restore photos, upload photos by hand, and tune the frame (night blackout, slide time) from a private `/admin` page.
+
+Runs as one static, pure-Go binary (`CGO_ENABLED=0`): `modernc.org/sqlite` for both its own database and WhatsApp's session store.
+Reference deployment: `galah.example.com` (a Debian 13 amd64 VM), data in `/var/lib/galah`, Caddy in front.
+
+## Architecture
+
+```
+WhatsApp group(s) ──► internal/whatsapp ──┐   (whatsmeow linked device, read-only)
+/admin manual upload ─────────────────────┼─► internal/photos (decode, EXIF orient, render 800x1280, thumb)
+                                          │         │
+                                          ▼         ▼
+                                  /var/lib/galah/{originals,rendered,thumbs}/<id>.*
+                                  /var/lib/galah/galah.db      (settings, watched_groups, photos)
+                                  /var/lib/galah/whatsapp.db   (whatsmeow session store)
+
+ESP32-P4 frame ──HTTPS──► Caddy ──► 127.0.0.1:8080 internal/web
+                           └─ /admin* only from home LAN / VPN (remote_ip)
+```
+
+| Package | Job |
+|---|---|
+| `cmd/galah` | wiring, signal handling |
+| `internal/config` | environment config |
+| `internal/store` | SQLite metadata (WAL, foreign keys) |
+| `internal/photos` | decode (JPEG/PNG/WebP, HEIC via `heif-convert`), EXIF 1-8, framing, JPEG encode, ingest + dedupe |
+| `internal/whatsapp` | whatsmeow client, QR pairing, group list, message filter, history backfill |
+| `internal/web` | frame API + `/admin` UI (embedded `html/template`, no CDN) |
+
+### Photo rendering
+
+* Stored: `originals/<id>.<ext>` (raw bytes untouched), `rendered/<id>.jpg` (800x1280, quality 88), `thumbs/<id>.jpg` (240x384, quality 80).
+* **Baseline JPEG only.** Go's encoder never writes progressive JPEGs, which is what the ESP32-P4 hardware decoder needs (tests assert SOF0 and no SOF2). Chroma is 4:2:0.
+* EXIF orientation 1-8 is applied first.
+* Upright portrait photos with aspect between 0.52 and 0.78 (e.g. 3:4, 9:16) fill the frame (CatmullRom); if height must be trimmed, 75% of the trim comes off the bottom so heads aren't clipped.
+* Everything else (landscape, square, panoramas) is drawn **uncropped** and centred over a heavily blurred, darkened copy of itself, with a soft shadow.
+* HEIC (only possible via manual upload from an iPhone): install `libheif-examples` (`apt install libheif-examples`) and galah shells out to `heif-convert`; otherwise the upload is rejected with that hint. WhatsApp always delivers JPEG.
+
+### WhatsApp: what "read-only" means here
+
+* galah never sends a message, never calls `MarkRead`, and never calls `SendPresence`, so it doesn't make the account appear online and whatsmeow keeps its "inactive" receipts. A unit test greps the package for those calls.
+* DMs, status, view-once media, edits, stickers, videos, and every group not ticked in `/admin` are dropped **before** any media is downloaded.
+* Forwarded images (`IsForwarded` or `ForwardingScore > 0`) are skipped unless "Skip forwarded" is turned off.
+* Dedupe: by (group, message id) before download and by SHA-256 of the original after.
+* New messages are ingested as they arrive. Photos posted *before* pairing come from WhatsApp's history sync, see [History backfill](#history-backfill).
+* Unavoidable protocol housekeeping still happens (delivery acks for received messages, history-sync receipt, keep-alives). A linked device is dropped by WhatsApp if the main phone is not online for ~14 days.
+* "Disconnect (unlink)" in `/admin` calls Logout, which removes galah from *Linked devices* and wipes the session. To just stop listening, stop the service.
+
+### History backfill
+
+When a device is linked, WhatsApp pushes some chat history to it (a `HistorySync` event). galah uses it to pick up photos that were posted before pairing:
+
+1. **Ask for as much as possible.** Before pairing, galah sets whatsmeow's device props to request a full sync (`RequireFullSync`, a 10-year / 10 GB full-sync limit, no per-chat message cap, desktop-class platform type). **WhatsApp decides how much it actually sends**: it is often only a few months, and it can be less than requested. Only history that arrives right after pairing is used; galah never asks the phone for more.
+2. **Capture, every sync type.** Each `HistorySync` (initial bootstrap, recent, full, on-demand, ...) is parsed with `ParseWebMessage`. Only **group** conversations are looked at, and only images pass the same filters as live ingest: no stickers, videos or text, no view-once, no edits, no forwards (unless "Skip forwarded" is off), nothing over 40 MB. No media is downloaded at this point.
+3. **Park it durably.** History arrives before any group is ticked, so each candidate is stored in the `pending_media` table of `galah.db` (group, message id, sender, original timestamp and the few fields needed to download the image: direct path, media key, file hashes, length, mimetype). Nothing is dropped for being in an unticked group.
+4. **Import when ticked.** When a group is saved ticked in `/admin`, and on startup and every reconnect for groups that are already ticked, its pending photos are downloaded **oldest first** through the normal ingest path (EXIF/orientation, render, thumbnails, dedupe by message id and by SHA-256 of the bytes, so nothing doubles up with photos that arrived live).
+5. **Expired media is skipped, not chased.** Old media is often gone from WhatsApp's servers. A 404/410 (also 403, or a missing URL/bad hash) is a permanent skip: the row is counted as *unavailable* and never retried. Other failures (network trouble) are retried on later runs, at most 5 attempts per photo; a dropped connection does not use up attempts. galah does **not** send media-retry receipts or any other message to get expired media re-uploaded, so it stays strictly read-only.
+6. **Purge.** Pending rows of groups that are still unticked 30 days after they were captured are deleted. Finished rows are kept (without their media key) so the counts stay visible.
+
+`/admin` shows `History backfill: N pending · N imported · N unavailable` under each group (plus *already had* for photos that were duplicates of ones ingested live). Groups that appear only in the history sync are listed too, so they can be ticked.
+
+**Re-pair procedure** (to get the history for the first time, or to try again, since WhatsApp only sends history when a device is linked):
+
+1. In `/admin` click **Disconnect (unlink)**. This removes galah from *Linked devices* and wipes the session. Photos already stored stay.
+2. Click **Start pairing** and scan the QR code (WhatsApp → Settings → Linked devices → Link a device). History starts arriving within a minute or two; the *pending* counts appear next to the groups.
+3. Tick the groups you want and **Save groups**. The backfill starts straight away and runs in the background, oldest photos first; refresh `/admin` to watch the counts move.
+
+Messages already in `pending_media` survive unlinking, so re-pairing does not lose parked photos (re-captured messages are ignored as duplicates).
+
+## Frames: one server, several photo frames
+
+Every frame has its **own bearer token** and its **own choice of photos**, set in **/admin -> Frames**:
+
+* **Token**: generated per frame, shown (and copyable) on the frame's page, regenerable at any time (the old token stops working at once). A frame only ever sees the photos its rule selects: `photos.json` lists only those, and `/api/v1/photos/{id}.jpg` answers `404` for any other photo.
+* **Rule**: *All ticked groups (including ones added later)* (default for the first frame) **or** a hand-picked list of chats, optionally narrowed to certain senders (the list offers the senders seen in ticked groups, with photo counts; no sender ticked = everyone), plus *Manual uploads* on/off.
+* **Per-photo overrides**: in the photo dialog, tick or untick a frame to force a photo *always shown* or *never shown* on it (stored only when it differs from what the rule gives). Uploads can be assigned to frames on the Upload page.
+* **Hide** is global: a hidden photo is on no frame. **Restore** brings it back to every frame whose rule matches.
+* A photo qualifies for a frame if **any** of its sources (see below) matches the rule, so the same picture posted in two groups reaches a frame that ticks either group.
+* **Upgrading is invisible to existing firmware.** On first start the single pre-existing device token becomes the first frame ("Main frame": all ticked groups + uploads, everyone), so it keeps working with exactly the photos it had. The token is also mirrored into `settings.device_token`, so an older galah binary pointed at the same database still works (you can roll back to an older binary without touching the data); the new tables and columns are ignored by it, and photos it ingests meanwhile get their source rebuilt and are fingerprinted the next time the new binary starts.
+
+## Sources and duplicates
+
+**Sources.** Every photo records where it came from in `photo_sources`: the source chat's JID and type (`group` today; `direct` is reserved), the chat name at the time, the sender's JID and push name, the WhatsApp message id, **which linked WhatsApp account received it**, WhatsApp's file hash, and the timestamps. Manual uploads have a source of type `upload`. Backfilled and live photos are recorded the same way, and photos from before this feature get one reconstructed source from the columns they already had. A photo can have several sources (the same picture posted in two groups, forwarded, or re-sent).
+
+**Exact duplicates** (never stored twice, whichever linked account saw them): the same chat + WhatsApp message id; the same WhatsApp `fileSHA256` (checked **before downloading**, so a forward costs nothing); the same SHA-256 of the original bytes. When the same picture arrives again from a different message or group, the new message is recorded as an *extra source* of the photo already held (and counts for every frame that selects that chat/sender).
+Pairing galah to a different WhatsApp account later (for example moving from your phone to your mother's) therefore does not re-import anything already held: the history of the new account is matched by chat + message id.
+
+**Near duplicates.** Each photo is fingerprinted with a 64-bit perceptual hash (pure Go, no CGO): the image is decoded, EXIF-orientated, averaged down to a 32x32 luma grid, and the 8x8 lowest DCT frequencies are thresholded at their median. A mean-colour check guards the one case the hash cannot tell apart (flat images of different colours). Hamming distance between hashes:
+
+| distance | meaning | what happens |
+|---|---|---|
+| 0-4 | the same picture (re-encoded, resized, WhatsApp recompression) | not stored again; recorded as an extra source of the existing photo |
+| 5-10 | looks alike (a burst, a retake) | imported and flagged **possible duplicate**; both kept until you decide |
+| >10 | different | imported normally |
+
+In tests, the same picture at JPEG quality 20-95 and widths 320-1600 stays within 2 bits, and unrelated photos are 22+ bits apart. The thresholds are the constants `DupDistance` and `PossibleDistance` in `internal/photos/phash.go`.
+**Duplicates** in /admin lists possible duplicates side by side: *Keep both*, or *Merge* (one is hidden, its sources are copied onto the one you keep, so frames that matched either still show it; Restore from Hidden photos undoes it). The photo dialog lists every source of a photo. Photos stored before this feature are fingerprinted once, in the background, at startup (oldest first, one at a time, never blocking requests) and any look-alikes among them are flagged for review; nothing is merged or hidden automatically.
+
+**Future work: direct chats.** The source model is already generic (chat JID + chat type, frames select by source chat), so direct chats could be ticked per frame later without a schema change. Ingest is **not** implemented: galah still reads only ticked **groups** and ignores DMs.
+
+## The admin UI
+
+Server-rendered pages with a fixed sidebar (a top menu on phones): **Photos** (landing page: thumbnail grid first, filter by frame / group / sender), **Frames**, **Duplicates**, **WhatsApp**, **Groups**, **Upload**, **Frame settings**, **Hidden photos**.
+Built so nothing jumps: thumbnails sit in fixed-aspect boxes (lazy-loaded), Hide/Restore are `fetch()` POSTs that fade the card out and let the others reflow with the scroll position held (a non-blocking toast offers Undo), and "Load more" appends without moving anything. Clicking a photo opens a native `<dialog>` lightbox over the grid (Esc / backdrop / X to close, arrow keys or buttons for previous/next, Hide/Restore, per-frame switches and the photo's sources); the grid is exactly where you left it. Everything also works without JavaScript (plain form posts redirect back to the same view; photo links open the image). All assets are embedded; the Content-Security-Policy allows no inline script or style and no external origin; every POST still has to pass the Origin / Sec-Fetch-Site check.
+
+## HTTP surface
+
+| Route | Auth | Notes |
+|---|---|---|
+| `GET /` and anything unknown | none | `404`, `text/plain` |
+| `GET /healthz` | none | `{"ok":true}` |
+| `GET /api/v1/photos.json` | bearer | frame contract below |
+| `GET /api/v1/photos/{id}.jpg` | bearer | rendered 800x1280 JPEG |
+| `/admin`, `/admin/*` | Caddy `remote_ip` | UI; POSTs also reject cross-site requests (Sec-Fetch-Site / Origin / Referer) |
+
+`/admin` has no login of its own: **Caddy's IP allowlist is the gate** (see `deploy/Caddyfile.snippet`), the app binds to loopback only.
+
+## API contract for the ESP32-P4 firmware
+
+All requests: `Authorization: Bearer <frame_token>` (64 hex chars; each frame has its own, copy it from **/admin -> Frames**; the first frame's token is the original device token). Wrong or missing token gives `401` with `WWW-Authenticate: Bearer`.
+
+`GET /api/v1/photos.json[?limit=N]` (default 200, max 1000). Sends an `ETag`; send `If-None-Match` to get a cheap `304`.
+
+```json
+{
+  "schema": 1,
+  "frame": {
+    "width": 800, "height": 1280,
+    "slide_seconds": 30,
+    "night_start": "21:00", "night_end": "06:00",
+    "timezone": "Australia/Adelaide"
+  },
+  "photos": [
+    {
+      "id": "138a5c90e8b8d74a",
+      "url": "/api/v1/photos/138a5c90e8b8d74a.jpg",
+      "sender": "Sarah",
+      "caption": "Lunch with Nan",
+      "group": "Family Chat",
+      "taken_at": "2026-12-12T09:15:00Z",
+      "sha256": "…of the rendered JPEG…",
+      "bytes": 182926
+    }
+  ]
+}
+```
+
+* `photos` is newest first, contains only the photos **this frame's** rule selects, and never contains hidden photos (an empty list is `[]`).
+* `GET <url>` returns `image/jpeg` (baseline, exactly 800x1280) with `ETag: "<sha256>"` and `Cache-Control: public, max-age=86400`. Photo ids are immutable; a changed picture always has a new id. Cache by id/sha256 on the SD card or PSRAM and only download what's new.
+* Hidden ids, ids that belong to another frame, and unknown ids return `404`; if a photo vanishes from the list, delete it locally.
+* `taken_at` is RFC 3339 in UTC. Night mode: screen off from `night_start` to `night_end` **local time** (`timezone`), the window wraps midnight. Poll `photos.json` every few minutes (or when waking at 06:00).
+
+## Local development
+
+Needs Go **1.26+** (whatsmeow and modernc.org/sqlite require it).
+
+```sh
+make test         # go vet + go test ./...
+make run          # data in ./data, http://127.0.0.1:8080/admin
+curl -s localhost:8080/healthz
+```
+
+Handy: `GALAH_WHATSAPP=off make run` skips the WhatsApp listener, then upload photos in `/admin` to test the frame against the API.
+
+### Configuration (environment)
+
+| Variable | Default |
+|---|---|
+| `GALAH_LISTEN` | `127.0.0.1:8080` |
+| `GALAH_DATA_DIR` | `/var/lib/galah` |
+| `GALAH_TIMEZONE` | `Australia/Adelaide` (reported to the frame; tzdata is embedded) |
+| `GALAH_WHATSAPP` | `on` (`off` disables the listener) |
+| `GALAH_WA_LOG_LEVEL` | `WARN` |
+
+Settings kept in SQLite (edit in `/admin`): frames and their tokens, night start/end, slide seconds, skip-forwarded, watched groups.
+
+## Build for Debian 13 amd64
+
+```sh
+make build-linux          # -> bin/galah-linux-amd64 (static, CGO_ENABLED=0, ~20 MB)
+# equivalent:
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o galah-linux-amd64 ./cmd/galah
+```
+
+## Deploy to galah.example.com
+
+```sh
+scp bin/galah-linux-amd64 deploy/{install.sh,galah.service,galah.env.example} admin@galah.example.com:/tmp/
+ssh admin@galah.example.com 'cd /tmp && sudo ./install.sh ./galah-linux-amd64'
+```
+
+`install.sh` creates the `galah` user, `/var/lib/galah` (0750), `/etc/galah/galah.env`, installs the binary to `/usr/local/bin/galah` and the hardened unit, then starts it and checks `/healthz`.
+Then:
+
+1. Merge `deploy/Caddyfile.snippet` into the existing Caddyfile (`caddy validate`, `systemctl reload caddy`). The app listens on `127.0.0.1:8080`.
+2. Open `https://galah.example.com/admin` from the home LAN/VPN.
+3. **Frames**: copy the frame's token into the frame firmware (add more frames, each with their own token and groups, as needed).
+4. **WhatsApp**: *Start pairing*, then WhatsApp > Settings > Linked devices > Link a device, scan the QR. After connecting, tick "Family Chat" and *Save groups*.
+5. (Optional) upload a test photo in *Manual upload* and fetch it with `curl -H "Authorization: Bearer …" https://galah.example.com/api/v1/photos.json`.
+
+Backups: back up `/var/lib/galah` (originals, the two SQLite databases, and the WhatsApp session). The databases are WAL-mode, so use a filesystem or VM snapshot rather than copying live files.
+Upgrades: re-run `install.sh` with the new binary; data is untouched.
+
+## Tests
+
+`go test ./...` covers rendering (portrait / landscape / EXIF / PNG / WebP / baseline JPEG), the store, ingest + dedupe, the WhatsApp message filter, history-sync capture and backfill (synthetic `HistorySync` data, stubbed downloader, 404/410, dedupe against live messages, 30-day purge) and session-store startup (no network), the frame model (selection rules, per-frame tokens, the legacy token, migration from a pre-frames database), source recording and dedupe (identical message via two accounts, recompressed and resized copies, look-alikes kept apart, the grey zone), and the HTTP server end to end (401s, per-frame feeds, hidden exclusion, upload, hide/restore via fetch and without JS, CSRF).
+Not covered by automated tests: a real paired WhatsApp session (needs a phone with a real WhatsApp account) and systemd hardening on the target VM.

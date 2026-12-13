@@ -1,0 +1,41 @@
+# Caddy site block for galah.example.com (Caddy already obtains the Let's Encrypt cert).
+# Caddy may listen on both a public and a private address, so the same cert works
+# on the LAN via split-horizon DNS.
+#
+# - /healthz and /api/*  : public, protected by the frame's bearer token inside the app
+# - /admin and /admin/*  : ONLY from the home LAN / VPN ranges (everyone else gets 403)
+# - everything else      : proxied too; the app answers 404 text/plain for /
+
+galah.example.com {
+	encode zstd gzip
+
+	@admin path /admin /admin/*
+	handle @admin {
+		@allowed remote_ip 192.168.1.0/24 # CHANGE ME: your LAN / VPN ranges (space separated, IPv4 or IPv6)
+		handle @allowed {
+			# Large manual uploads (phone photos) are fine; the app caps them at 60 MB.
+			request_body {
+				max_size 64MB
+			}
+			reverse_proxy 127.0.0.1:8080
+		}
+		respond "403 forbidden" 403
+	}
+
+	handle {
+		request_body {
+			max_size 1MB
+		}
+		reverse_proxy 127.0.0.1:8080
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+}
+
+# galah.lan.example.com just redirects to the real name:
+# http://galah.lan.example.com {
+#	redir https://galah.example.com/admin 302
+# }

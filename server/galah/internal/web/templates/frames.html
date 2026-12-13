@@ -1,0 +1,10 @@
+{{define "body"}}
+{{range .Frames}}
+<a class="item link" href="/admin/frames/{{.ID}}"><span class="grow"><strong>{{.Name}}</strong><small>{{.Summary}}</small></span><span class="pill">{{.Photos}} photo{{if ne .Photos 1}}s{{end}}</span></a>
+{{end}}
+<form method="post" action="/admin/frames" class="item">
+<span class="grow"><strong>Add a frame</strong><small>It starts empty; choose its groups on the next page.</small>
+<input type="text" name="name" maxlength="60" placeholder="Frame name, e.g. Grandma's frame" required></span>
+<button type="submit">Add frame</button>
+</form>
+{{end}}

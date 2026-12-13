@@ -1,0 +1,49 @@
+{{define "cards"}}{{range .Photos}}<article class="card{{if .Hidden}} is-hidden{{end}}" id="p-{{.ID}}" data-id="{{.ID}}" data-hidden="{{.Hidden}}" data-when="{{.When}}" data-sender="{{.Sender}}" data-group="{{.Group}}" data-caption="{{.Caption}}" data-source="{{.Source}}">
+<a class="thumb" href="/admin/photos/{{.ID}}.jpg" aria-label="View photo{{if .Sender}} from {{.Sender}}{{end}}, {{.When}}"><img src="/admin/thumbs/{{.ID}}.jpg" alt="" width="240" height="384" loading="lazy" decoding="async"></a>
+<div class="meta"><span class="when">{{.When}}</span><strong class="who">{{if .Sender}}{{.Sender}}{{else}}(no sender){{end}}</strong><span class="grp">{{if .Group}}{{.Group}}{{else}}&nbsp;{{end}}</span>
+<span class="tags">{{if .Possible}}<span class="tag warn">Possible duplicate</span>{{end}}{{if gt .Sources 1}}<span class="tag">{{.Sources}} sources</span>{{end}}</span></div>
+<form class="act js-act" method="post" action="/admin/photos/{{.ID}}/{{if .Hidden}}restore{{else}}hide{{end}}">
+<input type="hidden" name="view" value="{{$.View}}"><input type="hidden" name="next" value="{{.Next}}">
+<button type="submit" class="mini {{if .Hidden}}sec{{else}}bad{{end}}">{{if .Hidden}}Restore{{else}}Hide{{end}}</button>
+</form>
+</article>
+{{end}}{{end}}
+{{define "more"}}{{if .MoreURL}}<a class="more" data-more href="{{.MoreURL}}">Load more photos</a>{{end}}{{end}}
+{{define "fragment"}}{{template "cards" .}}{{template "more" .}}{{end}}
+{{define "body"}}
+{{if .Paged}}<p class="crumb"><a href="{{.ViewPath}}">&larr; Back to the newest photos</a></p>{{end}}
+<form class="filters" method="get" action="{{if eq .View "hidden"}}/admin/hidden{{else}}/admin/photos{{end}}" aria-label="Filter photos">
+<label>Frame <select name="frame" data-autosubmit><option value="">All frames</option>{{range .FilterFrames}}<option value="{{.ID}}" {{if eq .ID $.Filter.Frame}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+<label>Group <select name="group" data-autosubmit><option value="">All groups</option>{{range .FilterChats}}<option value="{{.JID}}" {{if eq .JID $.Filter.Chat}}selected{{end}}>{{if .Name}}{{.Name}}{{else}}{{.JID}}{{end}} ({{.Photos}})</option>{{end}}</select></label>
+<label>Sender <select name="sender" data-autosubmit><option value="">Everyone</option>{{range .FilterSenders}}<option value="{{.Key}}" {{if eq .Key $.Filter.Sender}}selected{{end}}>{{if .Name}}{{.Name}}{{else}}{{.Key}}{{end}} ({{.Photos}})</option>{{end}}</select></label>
+<button type="submit" class="mini sec">Filter</button>
+{{if .Filter.Active}}<a class="clear" href="{{if eq .View "hidden"}}/admin/hidden{{else}}/admin/photos{{end}}">Clear filter</a>{{end}}
+</form>
+<div id="grid" class="grid" tabindex="-1" aria-labelledby="page-title" data-frame="{{.Filter.Frame}}">
+{{template "cards" .}}</div>
+<p id="empty" class="empty" {{if .Photos}}hidden{{end}}>{{if .Filter.Active}}No photos match this filter.{{else if eq .View "hidden"}}Nothing is hidden.{{else}}No photos yet. Pair WhatsApp and tick a group, or use Upload.{{end}}</p>
+<div class="more-wrap" id="more-wrap">{{template "more" .}}</div>
+<div class="tail" aria-hidden="true"></div>
+
+<dialog id="viewer" aria-labelledby="v-title">
+<div class="v-box">
+<header class="v-head">
+<div class="v-titles"><h3 id="v-title"></h3><p id="v-sub"></p></div>
+<button type="button" class="v-x" id="v-close" aria-label="Close">&times;</button>
+</header>
+<div class="v-stage">
+<button type="button" class="v-nav v-prev" id="v-prev" aria-label="Previous photo">&lsaquo;</button>
+<img id="v-img" alt="">
+<button type="button" class="v-nav v-next" id="v-next" aria-label="Next photo">&rsaquo;</button>
+</div>
+<div class="v-info">
+<section class="v-col" aria-labelledby="v-frames-h"><h4 id="v-frames-h">Shown on</h4><div id="v-frames" class="v-frames"></div></section>
+<section class="v-col" aria-labelledby="v-src-h"><h4 id="v-src-h">Sources</h4><p id="v-dup" class="v-dup" hidden></p><ul id="v-sources" class="v-sources"></ul></section>
+</div>
+<footer class="v-foot">
+<p id="v-cap"></p>
+<button type="button" class="mini bad" id="v-act">Hide</button>
+</footer>
+</div>
+</dialog>
+{{end}}

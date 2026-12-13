@@ -1,0 +1,40 @@
+{{define "body"}}
+{{with .Frame}}
+<p class="crumb"><a href="/admin/frames">&larr; All frames</a> &middot; <a href="/admin/photos?frame={{.ID}}">See this frame's {{.Photos}} photo{{if ne .Photos 1}}s{{end}}</a></p>
+
+<form method="post" action="/admin/frames/{{.ID}}/rename" class="item">
+<span class="grow"><strong>Name</strong><input type="text" name="name" value="{{.Name}}" maxlength="60" required></span>
+<button type="submit" class="sec">Rename</button>
+</form>
+
+<div class="item"><div class="grow"><strong>Token</strong><small>The frame sends it as <code>Authorization: Bearer &lt;token&gt;</code> to <code>{{.Endpoint}}</code></small>
+<span class="tok" id="tok">{{.Token}}</span></div>
+<div class="row"><button class="sec" type="button" data-copy="#tok">Copy token</button>
+<form method="post" action="/admin/frames/{{.ID}}/token" data-confirm="This frame stops working until you give it the new token. Continue?"><button class="bad" type="submit">Regenerate</button></form></div></div>
+
+<form method="post" action="/admin/frames/{{.ID}}/rules" class="stack wide">
+<label class="item pick"><input type="checkbox" name="all_groups" value="1" {{if .AllGroups}}checked{{end}}>
+<span class="grow"><strong>All ticked groups (including ones added later)</strong><small>Show everything from every group galah watches, now and in future. When this is on, the group list below only adds extra chats.</small></span></label>
+<label class="item pick"><input type="checkbox" name="uploads" value="1" {{if .Uploads}}checked{{end}}>
+<span class="grow"><strong>Manual uploads</strong><small>Show photos added with Upload. You can still choose frames per upload.</small></span></label>
+
+<div class="item col"><strong>Groups</strong><small>Show photos that came from these chats.</small>
+<div class="picks">
+{{range .Chats}}<label class="chk"><input type="checkbox" name="chat" value="{{.Value}}" {{if .Checked}}checked{{end}}><span class="grow"><b>{{.Label}}</b><small>{{.Detail}}</small></span><span class="cnt">{{.Count}}</span></label>
+{{else}}<p class="note">No groups yet. Pair WhatsApp and tick a group.</p>{{end}}
+</div></div>
+
+<div class="item col"><strong>People</strong><small>Optional. Leave all unticked to show everyone; tick some to show only photos they sent.</small>
+<div class="picks">
+{{range .Senders}}<label class="chk"><input type="checkbox" name="sender" value="{{.Value}}" {{if .Checked}}checked{{end}}><span class="grow"><b>{{.Label}}</b>{{if .Detail}}<small>{{.Detail}}</small>{{end}}</span><span class="cnt">{{.Count}}</span></label>
+{{else}}<p class="note">No senders seen in ticked groups yet.</p>{{end}}
+</div></div>
+<p><button type="submit">Save</button></p>
+</form>
+
+<form method="post" action="/admin/frames/{{.ID}}/delete" class="item" data-confirm="Delete this frame? Photos stay; the frame's token stops working.">
+<span class="grow"><strong>Delete frame</strong><small>{{if .CanDelete}}Its token stops working. Photos are not deleted.{{else}}The last frame cannot be deleted.{{end}}</small></span>
+<button type="submit" class="bad" {{if not .CanDelete}}disabled{{end}}>Delete</button>
+</form>
+{{end}}
+{{end}}

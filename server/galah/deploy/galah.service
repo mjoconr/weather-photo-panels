@@ -1,0 +1,43 @@
+[Unit]
+Description=galah - family photo frame backend (WhatsApp listener + frame API)
+Documentation=https://github.com/mjoconr/WeatherESP32-43in-IPS-480x272/tree/main/galah
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=galah
+Group=galah
+EnvironmentFile=-/etc/galah/galah.env
+Environment=GALAH_DATA_DIR=/var/lib/galah
+Environment=GALAH_LISTEN=127.0.0.1:8080
+ExecStart=/usr/local/bin/galah
+Restart=on-failure
+RestartSec=5
+
+# Hardening
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/galah
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+AmbientCapabilities=
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target
