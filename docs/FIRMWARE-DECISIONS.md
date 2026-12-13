@@ -1,7 +1,7 @@
 # Firmware development decisions
 
 Recorded 2026-12-05. This is the working ADR for the device firmware that
-follows the Mac preview in `console/` and the `display.json` / `forecast.json`
+follows the Mac preview in `preview/console/` and the `display.json` / `forecast.json`
 contract.
 
 ## Decision
@@ -106,7 +106,7 @@ BME280 (local I²C) ────────────┘
   self-contained flash bundle under `~/build/artifacts/weather/<board>/`.
 - `firmware/scripts/flash.sh --board <board> --port /dev/cu.*` verifies the
   manifest/checksums and flashes with `esptool.py`.
-- `Docs/BUILD-MCP-HANDOFF.md` is **optional** for VM-based agents that need to
+- `docs/BUILD-MCP-HANDOFF.md` is **optional** for VM-based agents that need to
   ask the Mac-side `build-mcp` to expose `weather_build` / `weather_flash`.
 - No VM USB passthrough; no bin courier.
 - 4.3″: one factory app, **no OTA**. P4 boards: OTA later.

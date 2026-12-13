@@ -29,9 +29,21 @@
 
 static const char *TAG = "station";
 
-static const char *DISPLAY_URL = "http://weather.example.com/display.json";
-static const char *FORECAST_URL = "http://weather.example.com/forecast.json";
-static const char *RSS_URL = "http://weather.example.com/rss.xml";
+/* Where the weather JSON comes from. Override any of these in wifi_secret.h
+ * (see wifi_secret.example.h and weather-sources/README.md). */
+#ifndef WEATHER_DISPLAY_URL
+#define WEATHER_DISPLAY_URL "http://weather.example.com/display.json"
+#endif
+#ifndef WEATHER_FORECAST_URL
+#define WEATHER_FORECAST_URL "http://weather.example.com/forecast.json"
+#endif
+#ifndef WEATHER_RSS_URL
+#define WEATHER_RSS_URL "http://weather.example.com/rss.xml"
+#endif
+
+static const char *DISPLAY_URL = WEATHER_DISPLAY_URL;
+static const char *FORECAST_URL = WEATHER_FORECAST_URL;
+static const char *RSS_URL = WEATHER_RSS_URL;
 
 #define WIFI_CONNECTED_BIT BIT0
 #define BODY_CAP 16384

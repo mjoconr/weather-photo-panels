@@ -5,7 +5,7 @@ all work. The panel's black level is wrong: black renders as magenta.
 
 ## Board and panel identity
 
-The vendor specification for this board (`Docs/JC4827W543 Specifications-EN.pdf`,
+The vendor specification for this board (`docs/JC4827W543 Specifications-EN.pdf`,
 "Driver chip") names the controller as **ST3401A** — as do Guition's own product
 pages, Surenoo and Aptus. It is not an NV3041A.
 

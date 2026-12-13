@@ -5,3 +5,10 @@
  * them in the repository. */
 #define PINEVIEW_WIFI_SSID ""
 #define PINEVIEW_WIFI_PASSWORD ""
+
+/* Optional: point the panel at your own weather JSON (see
+ * weather-sources/README.md). Uncomment and edit. Leave all three unset to
+ * keep the built-in defaults. An empty RSS URL disables the RSS fallback. */
+/* #define WEATHER_DISPLAY_URL  "http://weather.example.lan/display.json" */
+/* #define WEATHER_FORECAST_URL "http://weather.example.lan/forecast.json" */
+/* #define WEATHER_RSS_URL      "" */

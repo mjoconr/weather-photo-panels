@@ -4,7 +4,7 @@
 `weather.example.com`.
 
 **Repository context:** this repository owns the display side only — the Mac
-preview (`serve.py`, `console/`) and the hardware notes. It does **not** own the
+preview (`preview/serve.py`, `preview/console/`) and the hardware notes. It does **not** own the
 WeeWX Docker image. This document is the contract for the server-side work.
 
 **Goal:** pull the official Australian Bureau of Meteorology (BOM) forecast for
@@ -255,14 +255,14 @@ Requirements:
 
 Once `http://weather.example.com/forecast.json` exists:
 
-1. **`serve.py`** — fetch `/forecast.json` (cached), expose it to the Mac
+1. **`preview/serve.py`** — fetch `/forecast.json` (cached), expose it to the Mac
    preview, and merge it into `/api/conditions` or add `/api/forecast`.
-2. **`console/app.js`** — add a **Forecast** page/tile and render
+2. **`preview/console/app.js`** — add a **Forecast** page/tile and render
    `days[]` (date, min/max, precis, rain chance, icon). Handle `min: null`
    and `rainRange: null`; keep the existing page rotation and units.
-3. **`console/style.css`** — forecast layout at the panel's 480×272 size.
+3. **`preview/console/style.css`** — forecast layout at the panel's 480×272 size.
 4. **10.1″ P4 photo frame** — optional compact forecast strip/overlay; see
-   `Docs/JC8012P4A1C_I_W_Y-NOTES.md`.
+   `docs/JC8012P4A1C_I_W_Y-NOTES.md`.
 
 Do not implement the UI in this hand-off; it depends on the feed being live.
 

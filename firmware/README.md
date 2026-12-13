@@ -1,41 +1,68 @@
-# Pineview weather firmware
+# Firmware
 
-ESP-IDF + LVGL firmware for the Weather consoles. The Mac preview in
-`console/` and `serve.py` remains the visual/behaviour reference; this tree is
-the device implementation.
+ESP-IDF + LVGL 9 firmware for the Guition weather consoles and photo frame. This
+is **one ESP-IDF project** (`firmware/`) with a per-board configuration folder, not
+one project per board. Today only the 4.3″ board has an application.
 
-The framework and development decisions are recorded in
-`Docs/FIRMWARE-DECISIONS.md`. The build/flash hand-off for the Mac build host is
-`Docs/BUILD-MCP-HANDOFF.md`.
+```text
+firmware/
+  CMakeLists.txt        ESP-IDF project (project name: weather_panel)
+  sdkconfig.defaults    settings shared by every board
+  boards/
+    jc4827w543/         4.3″ ESP32-S3: partition table + sdkconfig.defaults   (implemented)
+    jc1060p470/         7″ ESP32-P4: partition table + sdkconfig.defaults     (placeholder)
+    jc8012p4a1/         10.1″ ESP32-P4: partition table + sdkconfig.defaults  (placeholder)
+  main/                 application: app_main.c, station.c (weather client), ui.c (LVGL pages)
+  components/           esp_lcd_nv3041a, the 4.3″ panel's QSPI LCD driver
+  scripts/              build.sh and flash.sh
+  tools/                make_flash_bundle.py
+```
+
+`main/` is currently written for the 4.3″ panel (NV3041A QSPI display, GT911 touch).
+When the P4 boards get applications, display and board code is expected to move
+into per-board components and the weather client (`station.c`) and page logic
+into shared ones. Nothing has been split yet, so the layout above is honest about
+what exists.
 
 ## Boards
 
-| Board | Target | Display | Memory | Role |
-|---|---|---|---|---|
-| `jc4827w543` | ESP32-S3 | 480×272 | 4 MB flash / 8 MB PSRAM | 4.3″ weather console |
-| `jc1060p470` | ESP32-P4 + C6 | 1024×600 | 16 MB flash / 32 MB PSRAM | 7″ weather console |
-| `jc8012p4a1` | ESP32-P4 + C6 | 1280×800 | 16 MB flash / 32 MB PSRAM | 10.1″ photo frame |
+| Board folder | Guition model | Chip | Display | Memory | Role | Status |
+|---|---|---|---|---|---|---|
+| [`jc4827w543`](boards/jc4827w543/README.md) | JC4827W543 (listed as JC4827W543C/R_I) | ESP32-S3 | 4.3″ 480×272 | 4 MB flash / 8 MB PSRAM | weather console | firmware runs |
+| [`jc1060p470`](boards/jc1060p470/README.md) | JC1060P470C | ESP32-P4 + C6 | 7″ 1024×600 | 16 MB flash / 32 MB PSRAM | weather console | planned |
+| [`jc8012p4a1`](boards/jc8012p4a1/README.md) | JC8012P4A1C | ESP32-P4 + C6 | 10.1″ 800×1280 native | 16 MB flash / 32 MB PSRAM | photo frame + weather strip | planned |
 
-The 4.3″ tree is the first target. Its panel/touch configuration must be
-confirmed on hardware; the current `main/app_main.c` is only a boot/log
-skeleton. Do not assume GT911 vs XPT2046 or a particular RGB panel until the
-unit is in hand.
+Panel and touch details are in [../docs/DISPLAY-BRINGUP-NOTES.md](../docs/DISPLAY-BRINGUP-NOTES.md).
+Design decisions are in [../docs/FIRMWARE-DECISIONS.md](../docs/FIRMWARE-DECISIONS.md).
 
 ## Prerequisites
 
 - ESP-IDF **5.5.4** for the 4.3″ S3 (`~/esp/esp-idf-5.5.4`).
-- ESP-IDF **6.x** for the P4 v3.x boards (`~/esp/esp-idf-6.1.0`).
-- Python **3.12** (`~/.local/bin/python3.12`); ESP-IDF is not tested on 3.15.
-- CMake, Ninja and Xcode command-line tools.
+- ESP-IDF **6.x** for the P4 boards, when they get firmware (`~/esp/esp-idf-6.1.0`).
+- Python **3.12** (`~/.local/bin/python3.12`). ESP-IDF is not tested on 3.15.
+- CMake, Ninja and the Xcode command-line tools (macOS). The scripts are
+  written for a Mac host.
 - `esptool.py` from the ESP-IDF environment, or `python3 -m esptool`.
 
+## Configure
+
+```sh
+cp firmware/main/wifi_secret.example.h firmware/main/wifi_secret.h
+# edit wifi_secret.h: Wi-Fi name and password, and your weather URLs
+```
+
+`wifi_secret.h` is gitignored. See [../weather-sources/README.md](../weather-sources/README.md)
+for the URLs. The built-in defaults point at the author's weather station.
+The timezone is currently fixed in `start_clock()` in `main/station.c` (South Australia).
+Change it for your location.
+
 ## Build
+
+From the repository root:
 
 ```sh
 ./firmware/scripts/build.sh jc4827w543
 ```
-
-Environment overrides:
 
 | Variable | Default |
 |---|---|
@@ -45,67 +72,37 @@ Environment overrides:
 | `WEATHER_BUILD_DIR` | `firmware/build/<board>` |
 | `WEATHER_ARTIFACT_DIR` | `~/build/artifacts/weather` |
 
-The script uses a per-board `SDKCONFIG` and `SDKCONFIG_DEFAULTS` from
-`firmware/boards/<board>/`.
+The script passes a per-board `SDKCONFIG` and `SDKCONFIG_DEFAULTS`
+(`sdkconfig.defaults` plus `boards/<board>/sdkconfig.defaults`).
 
 ## Flash
 
-Connect the board to the Mac with a data cable, then find the port:
-
-```sh
-ls /dev/cu.*
-```
-
-Flash the newest bundle for the board:
+Connect the board with a data cable, find the port (`ls /dev/cu.*`), then:
 
 ```sh
 ./firmware/scripts/flash.sh --board jc4827w543 --port /dev/cu.usbmodemXXXX
 ```
 
-Add `--erase` for a full erase first. Use `--bundle PATH` to flash a specific
-bundle. The script validates the manifest and checksums before running
-`esptool.py`.
+Add `--erase` for a full erase first, or `--bundle PATH` to flash a specific
+bundle. The script verifies the bundle manifest and checksums before running
+`esptool.py`. If the board does not enter download mode, hold **BOOT**, tap
+**RESET**, release **BOOT**.
 
-If the board does not enter download mode, hold **BOOT**, tap **RESET**, release
-**BOOT**. If 460800 baud is unreliable, lower it in `scripts/flash.sh` (or use
-`idf.py monitor` after flashing).
-
-## Flash bundles
-
-`make_flash_bundle.py` turns an IDF build into:
-
-```text
-~/build/artifacts/weather/<board>/<git>-<utc>/
-  bootloader.bin
-  partition-table.bin
-  <app>.bin
-  flash_args
-  flasher_args.json
-  flash.sh
-  manifest.json
-```
-
-`manifest.json` records board, target, IDF version, git commit, dirty flag,
-build time, sizes and SHA-256. The bundle is self-contained; the build
-directory is not needed to flash it.
+`make_flash_bundle.py` turns each build into a self-contained folder under
+`~/build/artifacts/weather/<board>/<git>-<utc>/` with the bootloader,
+partition table, app, `flash_args` and a `manifest.json` (board, target, IDF
+version, git commit, dirty flag, sizes, SHA-256).
 
 ## Partitioning
 
-- `jc4827w543`: 4 MB flash, one factory app (~3 MB) + SPIFFS; **no OTA**.
-- `jc1060p470` / `jc8012p4a1`: 16 MB flash, 6 MB factory app + SPIFFS; OTA can be
-  added later, but is not configured yet.
+- `jc4827w543`: 4 MB flash, one factory app (about 3 MB) and SPIFFS. **No OTA.**
+- `jc1060p470` and `jc8012p4a1`: 16 MB flash, 6 MB factory app and SPIFFS.
+  OTA is not configured yet.
 
 Do not add OTA to the 4 MB board without confirming the app fits two slots.
 
-## Build host
+## Optional: build from a VM agent
 
-The **primary workflow is local on the Mac**, because the operator is at the
-Mac when the board is connected:
-
-```text
-build.sh ──► artifacts on the Mac ──► flash.sh ──► /dev/cu.*
-```
-
-`Docs/BUILD-MCP-HANDOFF.md` is **optional** for VM-based agents that need to ask
-the Mac to build/flash. It reuses the same scripts and keeps the USB port on the
-Mac; no VM USB passthrough and no bin-transfer service.
+[../docs/BUILD-MCP-HANDOFF.md](../docs/BUILD-MCP-HANDOFF.md) describes how an
+agent on another machine can ask the Mac to run these same scripts, so the USB
+port stays on the Mac. Normal use is just the two commands above.

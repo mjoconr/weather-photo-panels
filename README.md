@@ -1,141 +1,106 @@
-# Pineview indoor console
+# weather-photo-panels
 
-A 480×272 weather console for the Guition JC4827W543 4.3″ panel. The seller lists it as JC4827W543C/R_I. C is capacitive touch and R is resistive. AliExpress listings for this family often ship either one, so the touch chip is unconfirmed until the board arrives. The module is an ESP32-S3 with 8 MB PSRAM and 4 MB flash. This repository currently runs that screen on a Mac, at the panel’s real pixel size, using the WeeWX station at [weather.example.com](http://weather.example.com/).
+Open-source firmware and a photo server for **Guition ESP32 IPS touch panels**:
+a weather console for the 4.3″ **JC4827W543** (ESP32-S3), with the 7″
+**JC1060P470C** and 10.1″ **JC8012P4A1C** (ESP32-P4 + C6) planned as a larger
+weather console and a family photo frame. Built with ESP-IDF and LVGL 9.
 
-The station is WeeWX 5.5.2 with the Seasons skin, in Lyndoch, South Australia. Units on the site today are °C, km/h, and cm. The public pages include outside temperature, humidity, dew point, wind, wind chill, heat index, and rain. They do not include indoor temperature or barometric pressure. Those two lived in the old head unit, so the new panel has to measure them itself.
+Keywords people search for: Guition JC4827W543, JC1060P470C, JC8012P4A1C,
+ESP32-S3 4.3 inch 480x272 NV3041A GT911, ESP32-P4 MIPI-DSI, ESP-IDF LVGL weather
+station display, WeeWX display, ESP32 photo frame.
 
-## Run it on the Mac
+## What is in the box
 
-```bash
-python3 serve.py
+| Part | What it is | Status |
+|---|---|---|
+| [firmware/](firmware/README.md) | ESP-IDF + LVGL 9 firmware, one config folder per board | 4.3″ **JC4827W543** runs a live weather console. 7″ and 10.1″ are designed ([7″](docs/DESIGN-7IN-JC1060P470.md), [10.1″](docs/DESIGN-10IN-JC8012P4A1.md)), firmware not yet written |
+| [weather-sources/](weather-sources/README.md) | The JSON the panels read (`display.json`, `forecast.json`), plus WeeWX and Open-Meteo sources | working |
+| [server/galah/](server/galah/README.md) | A small Go server that collects family photos from WhatsApp groups or manual upload and serves them to a frame | builds and passes its tests. Not yet used by any panel firmware |
+| [preview/](preview/README.md) | Browser previews of all three panels (4.3″ console, 7″ console, 10.1″ photo frame) against live data, on your computer | working |
+| [hardware/](hardware/README.md) | 3D case files for the 4.3″ panel, supplier mechanical drawings, sensor datasheets | 4.3″ case only |
+| [docs/](docs/README.md) | Project notes: design decisions, display bring-up, board findings | notes, not a manual |
+
+## Supported boards
+
+| Guition model | Folder | Chip | Display | Planned role |
+|---|---|---|---|---|
+| JC4827W543 (C/R_I) | [`firmware/boards/jc4827w543`](firmware/boards/jc4827w543/README.md) | ESP32-S3, 4 MB flash, 8 MB PSRAM | 4.3″ IPS 480×272 | weather console (**works**) |
+| JC1060P470C | [`firmware/boards/jc1060p470`](firmware/boards/jc1060p470/README.md) | ESP32-P4 + C6 | 7″ IPS 1024×600 | weather console, landscape |
+| JC8012P4A1C | [`firmware/boards/jc8012p4a1`](firmware/boards/jc8012p4a1/README.md) | ESP32-P4 + C6 | 10.1″ IPS 800×1280 | photo frame + weather strip, portrait |
+
+The 4.3″ firmware drives the GT911 capacitive touch controller only. If your
+JC4827W543 is the resistive (R) variant it will not respond to touch yet.
+
+## What the 4.3″ console shows
+
+Pages (swipe sideways): **Now**, **Today**, **Forecast**, **Pressure**, plus **Wind**
+and **Rain**, which join the rotation only while the weather calls for them.
+Outside and inside temperature, humidity, dew point, wind chill or heat index,
+pressure with a 3-hour trend, wind, rain, today's high and low, and a 5-day forecast.
+
+## Quick start (4.3″ JC4827W543, on a Mac)
+
+1. Install ESP-IDF 5.5.4 and Python 3.12. See [firmware/README.md](firmware/README.md).
+2. Give the panel a weather source, which is the part everyone has to do themselves:
+   - **No station?** Run the [Open-Meteo script](weather-sources/open-meteo/open_meteo_to_json.py)
+     on any always-on machine and serve its output folder over HTTP.
+   - **WeeWX?** Install the [skin](weather-sources/weewx/README.md).
+   - **Something else?** Publish the [JSON contract](weather-sources/README.md).
+3. Configure and build:
+
+   ```sh
+   cp firmware/main/wifi_secret.example.h firmware/main/wifi_secret.h
+   # edit it: Wi-Fi name/password and WEATHER_DISPLAY_URL / WEATHER_FORECAST_URL
+   ./firmware/scripts/build.sh jc4827w543
+   ./firmware/scripts/flash.sh --board jc4827w543 --port /dev/cu.usbmodemXXXX
+   ```
+
+The default weather URLs in the firmware point at the author's own station
+(see [weather-sources/README.md](weather-sources/README.md)). **Override them**, or your panel will try
+to read someone else's weather.
+
+To see the layout without hardware:
+
+```sh
+python3 preview/serve.py        # http://127.0.0.1:8765/  (/43in/, /7in, /10in)
+WEATHER_UPSTREAM=http://your-host python3 preview/serve.py
+GALAH_URL=https://photos.example.com GALAH_TOKEN=... python3 preview/serve.py   # your photos on /10in
 ```
 
-Then open http://127.0.0.1:8765/. The window is the 4.3″ panel scaled up, with a bezel. Arrow keys or a sideways drag move between pages. The buttons under the bezel are only for this Mac preview.
+## Repository layout
 
-What you should see with the live station:
-
-- **Now** — outside temperature from WeeWX, a large inside temperature, pressure, wind, and rain today.
-- **Today** — high, low, today’s strongest gust, rain, and the humidity range.
-- **Pressure** — the big barometer reading.
-
-Inside temperature, inside humidity, and pressure are marked **simulated** until the panel has its own sensor, or until WeeWX starts publishing `inTemp` and `barometer`. Wind and Rain are always available from a tile. They join the automatic rotation only while the weather calls for them:
-
-- Wind joins when the sustained wind is at least 30 km/h, or a gust (now or the day’s max) is at least 40 km/h. That is the bottom of a strong breeze.
-- Rain joins when rain is falling, or the total since midnight is at least 0.01 cm.
-
-The **Strong wind**, **Rain**, and **Hot afternoon** buttons overwrite those fields so the rotation can be checked in calm weather. **Live** returns to the station.
-
-`python3 serve.py --check` parses a saved sample and prints one live reading.
-
-## What a fixed console shows
-
-The layout follows the current-conditions screen of a Davis Vantage Vue console, which is the usual replacement for a failed indoor head unit:
-
-- Time, and outside and inside temperature together, because that is the glance from across the room.
-- Humidity with each temperature, plus dew point. Heat index or wind chill appears when it differs from the air temperature by a degree or more.
-- Barometer with a three-hour trend. Davis uses a rising or falling arrow for the same reason: the trend matters more than the absolute number.
-- Wind speed and direction, and rain total since midnight with the current rate.
-- A second page for today’s high, low, and strongest gust.
-
-The WeatherLink Console does the same job on a larger touchscreen and lets you pick which of those readings stay on the home page. This panel is 480×272, so the home page keeps the glance values and the rest are one tap away, or one step of the rotation.
-
-## How the console gets WeeWX data
-
-Two files are already public and need no change:
-
-| URL | What it is | Used now? |
-| --- | --- | --- |
-| http://weather.example.com/rss.xml | Seasons RSS. Regenerated every archive interval (the feed says 5 minutes). | Yes. The Mac app reads this until the JSON file exists. |
-| http://weather.example.com/ | The HTML report. | No. It is for a browser, not a device. |
-
-RSS is text inside HTML, and it omits indoor temperature, pressure, a numeric wind direction when the wind is calm, and the current gust. The panel should poll one JSON file instead.
-
-### Add `display.json`
-
-On the WeeWX machine, copy this repository’s `weewx/` directory to a new skin folder. On a package install that is usually:
-
-```bash
-sudo mkdir -p /etc/weewx/skins/display
-sudo cp skin.conf display.json.tmpl /etc/weewx/skins/display/
+```text
+firmware/                ESP-IDF project (main/, components/, scripts/, tools/)
+  boards/<board>/        per-board sdkconfig.defaults + partitions.csv + README
+weather-sources/         JSON contract, WeeWX skin, Open-Meteo example
+server/galah/            Go photo-frame server (WhatsApp ingest, 800x1280 JPEG API)
+preview/                 browser previews: serve.py + console/ (4.3in), panel7/ (7in), panel10/ (10.1in)
+hardware/                cases/, mechanical/ (supplier files), sensors/
+docs/                    design notes and supplier material
 ```
 
-A pip install uses `~/weewx-data/skins/display/` instead of `/etc/weewx/skins/display/`. Copy both files either way. `display.json.tmpl` is a Cheetah template. WeeWX fills it in. Do not put the `.tmpl` file in the web root.
+## Photo frame server
 
-Find the directory that is already published as the site:
+[`galah`](server/galah/README.md) listens read-only to the WhatsApp groups you
+choose (as a linked device), saves the photos, renders each as an 800×1280
+baseline JPEG, and serves them from a small token-protected JSON API. It was
+written for the 10.1″ JC8012P4A1C, whose firmware does not exist yet. It has no weather
+code and runs on its own.
 
-```bash
-grep -n "HTML_ROOT" /etc/weewx/weewx.conf
-```
+## Status and caveats
 
-Add a report next to the existing Seasons report, with that same `HTML_ROOT`:
+- Only the 4.3″ firmware exists, and only on macOS build hosts so far. The
+  scripts are bash and expect ESP-IDF under `~/esp`.
+- The timezone is hard-coded to South Australia in the firmware, and a few labels
+  and the Wi-Fi setting names still say "Pineview" (the author's location).
+  These are known rough edges.
+- Indoor temperature, indoor humidity and pressure are replaced with labelled
+  placeholders when the weather source does not provide them. No indoor sensor
+  is wired or supported yet (see [hardware/sensors/](hardware/sensors/README.md)).
+- The supplier's own documentation is the authority for pinouts. Panel and touch
+  notes are in [docs/DISPLAY-BRINGUP-NOTES.md](docs/DISPLAY-BRINGUP-NOTES.md).
 
-```ini
-[StdReport]
-    [[Seasons]]
-        # leave this as it is
-    [[DisplayJSON]]
-        skin = display
-        HTML_ROOT = /var/www/html/weewx
-        enable = true
-```
+## Licence
 
-Use the real `HTML_ROOT` from the grep, not the example path. Restart WeeWX so it loads the new report, then generate the file once:
-
-```bash
-sudo systemctl restart weewx
-sudo weectl report run DisplayJSON
-```
-
-The file should then be at:
-
-http://weather.example.com/display.json
-
-Open that URL. It should be JSON with `"schema": 1`, not an HTML error page. After the next archive interval, WeeWX rewrites it on its own. The Mac app prefers this file and falls back to `rss.xml` while it is missing.
-
-The same URL is what the ESP32 will request. The file contains the same weather readings as the public site, and no credentials.
-
-If report generation fails, the usual cause is a tag the database does not have. `/var/log/syslog` or `journalctl -u weewx` names the line. The template already emits `null` for missing observations, including `inTemp`, `inHumidity`, `barometer`, and `windGust`.
-
-### Shape of `display.json`
-
-```json
-{
-  "schema": 1,
-  "station": {"location": "Lyndoch, South Australia, Australia", "latitude": -34.6, "longitude": 138.89, "altitude_m": 220},
-  "time": {"epoch": 1764593100, "iso": "2026-12-01T20:45:00+1030"},
-  "units": {"temp": "°C", "pressure": "mbar", "wind": "km/h", "rain": "cm", "rainRate": "cm/h"},
-  "current": {
-    "outTemp": 24.8, "inTemp": null, "outHumidity": 29, "inHumidity": null,
-    "dewpoint": 5.7, "windchill": 24.8, "heatindex": 24.1,
-    "barometer": null, "barometerTrend3h": null,
-    "windSpeed": 0, "windDir": null, "windGust": null,
-    "rainRate": 0.0, "rainToday": 0.0
-  },
-  "today": {
-    "outTempMax": 35.3, "outTempMaxTime": "16:26",
-    "outTempMin": 8.5, "outTempMinTime": "05:59",
-    "windGustMax": 28, "windGustMaxDir": 179, "windGustMaxTime": "17:38",
-    "rain": 0.0, "rainRateMax": 0.0,
-    "outHumidityMax": 86, "outHumidityMin": 19
-  },
-  "sun": {"rise": "05:54", "set": "20:12"}
-}
-```
-
-Numbers are in the station’s unit system, which is metric today (rain in centimetres, not millimetres). `barometerTrend3h` is the change over the skin’s trend window, 3 hours unless `[Trend] time_delta` was changed. A positive value is rising.
-
-Nothing has to be installed from a third party. MQTT (`weewx-mqtt`) can push each LOOP packet every few seconds later, if the archive interval feels slow for wind. The JSON file is enough for a wall display.
-
-## Indoor temperature and pressure
-
-The JC4827W543 is a display, Wi-Fi radio, and touch controller. It does not include a thermometer or a barometer. A BME280 covers indoor temperature, humidity, and pressure, which is what the failed head unit was contributing. Which pins it can use depends on the touch chip. A capacitive board has a GT911. A resistive board has an XPT2046. The silkscreen, or the chip next to the display flex, says which one arrived. The console only needs a single press and a sideways drag, so either chip can run this layout. The sensor is wired after that chip is known, so it does not share a pin with the touch controller.
-
-The reading people compare with the Bureau forecast is sea-level pressure. The sensor reports station pressure. At the station altitude of about 220 m that is roughly 26 hPa lower, so the firmware will reduce it to sea level before showing it. Until that sensor is fitted, this preview draws a stand-in and labels it simulated.
-
-Outside readings stay with WeeWX. If `display.json` later includes `inTemp` or `barometer`, the preview uses those real values and drops the stand-in.
-
-## When the panel arrives
-
-The Mac page is the layout source for an LVGL build at 480×272. Pages, the rotation rule, and the JSON document stay as they are here. The firmware work is a separate step: the JC4827W543 pinout, the touch controller, the BME280, and a poll of `http://weather.example.com/display.json`.
-
-Seller notes and the download link are in `Docs/model.txt` and `Docs/website`. The archive that came down from that link is named JC8048F543. That is a different module, 800×480, so its schematic and pin list do not apply to this panel. The pack to use is the one titled JC4827W543.
+[MIT](LICENSE). `firmware/components/esp_lcd_nv3041a` is adapted from MIT-licensed
+code (see its README); keep that attribution.

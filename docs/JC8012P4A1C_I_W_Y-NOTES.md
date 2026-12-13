@@ -10,8 +10,8 @@ Live weather for either device stays at `http://weather.example.com/display.json
 **Provenance:** all hardware and demo facts below were read from the vendor pack
 that was downloaded and extracted into this repository:
 
-- `Docs/JC8012P4A1C_I_W_Y.zip` (416 MB)
-- `Docs/JC8012P4A1C_I_W_Y/` (1.1 GB, 16,698 files)
+- `docs/JC8012P4A1C_I_W_Y.zip` (416 MB)
+- `docs/JC8012P4A1C_I_W_Y/` (1.1 GB, 16,698 files)
 - Source link: `https://pan.jczn1688.com/directlink/1/HM1%20display/JC8012P4A1C_I_W_Y.zip`
   (that URL serves a JS download page; the zip was reassembled from its
   `/api/manifest/HMI%20display/JC8012P4A1C_I_W_Y.zip` shard list — 9 shards,
@@ -133,9 +133,9 @@ always-on behaviour.
 
 ### Reusable from this repository (only if a weather overlay is wanted)
 
-- `weewx/display.json.tmpl` and `weewx/skin.conf` — same `schema: 1` contract:
+- `weather-sources/weewx/display.json.tmpl` and `weather-sources/weewx/skin.conf` — same `schema: 1` contract:
   `station`, `time`, `units`, `current`, `today`, `sun`.
-- Data behaviour in `console/app.js`:
+- Data behaviour in `preview/console/app.js`:
   - wind joins rotation at ≥30 km/h sustained or ≥40 km/h gust;
   - rain joins at any falling rain or ≥0.01 cm today;
   - 8 s page rotation, 20 s manual hold, 60 s poll;
@@ -143,7 +143,7 @@ always-on behaviour.
   - barometer trend thresholds (steady <0.7 hPa, fast ≥2.5);
   - unit conversions (km/h, mph, m/s, kt; cm, mm, in; hPa/inHg; °C/°F);
   - simulated indoor values and “simulated” labels.
-- `serve.py` `/api/conditions` normalisation and display.json → rss.xml fallback.
+- `preview/serve.py` `/api/conditions` normalisation and display.json → rss.xml fallback.
 - README’s indoor-sensor plan: BME280, sea-level reduction (~26 hPa at 220 m).
 
 ### New work required
@@ -191,7 +191,7 @@ don't maintain two full UIs.
 
 ### Forecast gap (the real open issue)
 
-**Hand-off spec for the Docker/WeeWX agent:** `Docs/BOM-FORECAST-HANDOFF.md`.
+**Hand-off spec for the Docker/WeeWX agent:** `docs/BOM-FORECAST-HANDOFF.md`.
 
 Checked live on 2026-12-02:
 
@@ -211,7 +211,7 @@ So forecast data has to be added somewhere. Options, cheapest first:
    WeeWX extension and no template risk.
 2. **Fold into `display.json`** (single-file purist). Either post-process after
    each WeeWX report (race-prone) or use a Cheetah `#include` of a generated
-   fragment (fails if the fragment is missing). More moving parts; `serve.py`
+   fragment (fails if the fragment is missing). More moving parts; `preview/serve.py`
    would need updating if the schema version changes.
 3. **Panel-side** — the 10.1″ fetches Open-Meteo directly (HTTPS + certificate
    bundle, SNTP). No server work, but a second source and duplicate logic if the
@@ -296,7 +296,7 @@ HTML_ROOT/forecast.json   (atomic write)
 ```
 
 `forecast.json` is the transport. Making it *visible* is separate UI work:
-`console/app.js` has no forecast page yet, and the 10.1″ LVGL app would need a
+`preview/console/app.js` has no forecast page yet, and the 10.1″ LVGL app would need a
 forecast strip/page. Keeping it out of `display.json` avoids racing WeeWX's
 5-minute report generator; if a single file is ever required, the WeeWX skin can
 include the forecast later via a search-list extension.
@@ -399,10 +399,10 @@ Map WMO codes to text/icons (0 clear, 1–3 cloud, 45 fog, 51–67 drizzle/rain,
 ### Repository hygiene
 
 - [ ] The 416 MB zip + 1.1 GB extracted tree are **untracked**. Do not commit
-      them. Add `Docs/JC8012P4A1C_I_W_Y/` and `Docs/JC8012P4A1C_I_W_Y.zip` to
+      them. Add `docs/JC8012P4A1C_I_W_Y/` and `docs/JC8012P4A1C_I_W_Y.zip` to
       `.gitignore`, or move the pack outside the repo.
 - [ ] `README.md` has pre-existing uncommitted changes; leave them alone.
-- [ ] Keep this note at `Docs/JC8012P4A1C_I_W_Y-NOTES.md` (outside the extracted
+- [ ] Keep this note at `docs/JC8012P4A1C_I_W_Y-NOTES.md` (outside the extracted
       tree) so it survives if the vendor pack is moved.
 
 ---
@@ -419,7 +419,7 @@ Map WMO codes to text/icons (0 clear, 1–3 cloud, 45 fog, 51–67 drizzle/rain,
 4. **Forecast feed (hours–days, if wanted)** — timer script writes
    `forecast.json` next to `display.json`; source **BOM `IDS10044.xml`**
    (official, Nuriootpa) or Open-Meteo; validate units (BOM gives °C and often
-   no rain amount, only probability) and attribution; add it to `serve.py` for
+   no rain amount, only probability) and attribution; add it to `preview/serve.py` for
    Mac preview.
 5. **Optional weather overlay (days)** — C6 Wi-Fi, GET
    `http://weather.example.com/display.json` and `forecast.json`, draw a compact
@@ -452,12 +452,12 @@ polish/enclosure **1–2 weeks**. These are estimates, not commitments.
 
 ## 7. Quick reference paths
 
-- Spec: `Docs/JC8012P4A1C_I_W_Y/2-Specification/JC8012P4A1C_I_W Specifications-EN-v1.1(2).pdf`
-- Schematic: `Docs/JC8012P4A1C_I_W_Y/5-Schematic/JC8012P4A1.pdf`
-- Pin map: `Docs/JC8012P4A1C_I_W_Y/1-Demo/IDF_5.5.4/JC8012P4A1C_I_W_Y_New_Panel/common_components/esp32_p4_function_ev_board/include/bsp/esp32_p4_function_ev_board.h`
-- Rotation demo: `Docs/JC8012P4A1C_I_W_Y/1-Demo/IDF_5.5.4/JC8012P4A1C_I_W_Y_New_Panel/lvgl_sw_rotation/main/main.c`
-- Photo app: `Docs/JC8012P4A1C_I_W_Y/1-Demo/IDF_5.5.4/JC8012P4A1C_I_W_Y_New_Panel/esp_brookesia_phone/components/apps/image_display/ImageDisplay.cpp`
-- Video app: `Docs/JC8012P4A1C_I_W_Y/1-Demo/IDF_5.5.4/JC8012P4A1C_I_W_Y_New_Panel/esp_brookesia_phone/components/apps/video_player/`
-- Camera demo: `Docs/JC8012P4A1C_I_W_Y/1-Demo/IDF_5.5.4/JC8012P4A1C_I_W_Y_New_Panel/video_lcd_display/`
-- Xiaozhi board config: `Docs/JC8012P4A1C_I_W_Y/1-Demo/IDF_5.5.4/JC8012P4A1C_I_W_Y_New_Panel/xiaozhi-esp32-main/main/boards/guition-jc8012p4a1/config.h`
-- Existing console data contract: `weewx/display.json.tmpl`, `serve.py`, `console/app.js`
+- Spec: `docs/JC8012P4A1C_I_W_Y/2-Specification/JC8012P4A1C_I_W Specifications-EN-v1.1(2).pdf`
+- Schematic: `docs/JC8012P4A1C_I_W_Y/5-Schematic/JC8012P4A1.pdf`
+- Pin map: `docs/JC8012P4A1C_I_W_Y/1-Demo/IDF_5.5.4/JC8012P4A1C_I_W_Y_New_Panel/common_components/esp32_p4_function_ev_board/include/bsp/esp32_p4_function_ev_board.h`
+- Rotation demo: `docs/JC8012P4A1C_I_W_Y/1-Demo/IDF_5.5.4/JC8012P4A1C_I_W_Y_New_Panel/lvgl_sw_rotation/main/main.c`
+- Photo app: `docs/JC8012P4A1C_I_W_Y/1-Demo/IDF_5.5.4/JC8012P4A1C_I_W_Y_New_Panel/esp_brookesia_phone/components/apps/image_display/ImageDisplay.cpp`
+- Video app: `docs/JC8012P4A1C_I_W_Y/1-Demo/IDF_5.5.4/JC8012P4A1C_I_W_Y_New_Panel/esp_brookesia_phone/components/apps/video_player/`
+- Camera demo: `docs/JC8012P4A1C_I_W_Y/1-Demo/IDF_5.5.4/JC8012P4A1C_I_W_Y_New_Panel/video_lcd_display/`
+- Xiaozhi board config: `docs/JC8012P4A1C_I_W_Y/1-Demo/IDF_5.5.4/JC8012P4A1C_I_W_Y_New_Panel/xiaozhi-esp32-main/main/boards/guition-jc8012p4a1/config.h`
+- Existing console data contract: `weather-sources/weewx/display.json.tmpl`, `preview/serve.py`, `preview/console/app.js`
