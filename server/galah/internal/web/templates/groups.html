@@ -6,17 +6,24 @@
 {{if .Groups}}
 <form method="post" action="/admin/groups">
 {{range .Groups}}
-<label class="item pick">
+<div class="item pick grp">
+<label class="pickrow">
 <input type="checkbox" name="enabled" value="{{.JID}}" {{if .Enabled}}checked{{end}}>
 <span class="grow"><strong>{{if .Name}}{{.Name}}{{else}}(unnamed group){{end}}</strong>
 <small>{{.JID}}{{if not .Joined}} &middot; not in the current list{{end}}</small>
-{{if .Videos.Any}}<small class="bf">Video archive: {{.Videos.Archived}} saved{{if .Videos.Pending}} &middot; {{.Videos.Pending}} waiting{{end}}{{if .Videos.Duplicate}} &middot; {{.Videos.Duplicate}} repeats{{end}}{{if .Videos.Oversize}} &middot; {{.Videos.Oversize}} too big{{end}}{{if .Videos.Unavailable}} &middot; {{.Videos.Unavailable}} expired{{end}}{{if and .Videos.Pending (not .Enabled)}} (tick and save to fetch){{end}}</small>{{end}}
-{{if .Backfill.Any}}<small class="bf">History backfill: {{.Backfill.Pending}} pending &middot; {{.Backfill.Imported}} imported &middot; {{.Backfill.Unavailable}} unavailable{{if .Backfill.Duplicate}} &middot; {{.Backfill.Duplicate}} already had{{end}}{{if and .Backfill.Pending (not .Enabled)}} (tick and save to import){{end}}</small>{{end}}
 </span>
 <input type="hidden" name="known" value="{{.JID}}">
 </label>
+<div class="gstats">
+<small class="bf">Photos: {{.Stats.Photos}} stored{{if .Stats.Hidden}} ({{.Stats.Hidden}} hidden){{end}}{{if not .Stats.Hidden}} &middot; {{.Stats.Hidden}} hidden{{end}} &middot; {{.Stats.Duplicates}} duplicates &middot; last photo {{if .LastPhoto}}{{.LastPhoto}}{{else}}none yet{{end}}</small>
+<small class="bf">Video archive: {{.Videos.Archived}} saved &middot; {{.Videos.Pending}} waiting{{if .Videos.Duplicate}} &middot; {{.Videos.Duplicate}} repeats{{end}} &middot; {{.Videos.Oversize}} too big &middot; {{.Videos.Unavailable}} expired{{if and .Videos.Pending (not .Enabled)}} (tick and save to fetch){{end}}</small>
+<small class="bf">Live photos: {{.Live.Saved}} motion part(s) saved &middot; {{.Live.Waiting}} waiting &middot; {{.Live.NotStored}} not stored (the still is kept as a normal photo)</small>
+<small class="bf">History backfill: {{.Backfill.Pending}} pending &middot; {{.Backfill.Imported}} imported &middot; {{.Backfill.Unavailable}} unavailable &middot; {{.Backfill.Duplicate}} already had{{if and .Backfill.Pending (not .Enabled)}} (tick and save to import){{end}}</small>
+<small class="bf"><a href="/admin/not-downloaded?{{.NotStoredQS}}">{{.NotStored}} not downloaded</a></small>
+</div>
+</div>
 {{end}}
-<p><button type="submit">Save groups</button></p>
+<p><button type="submit">Save groups</button> <a class="btn sec" href="/admin/not-downloaded">All not downloaded</a></p>
 </form>
 {{else}}
 <div class="item"><div><strong>No groups yet</strong><small>Pair WhatsApp and this list will fill in.</small></div><a class="btn sec" href="/admin/whatsapp">WhatsApp</a></div>

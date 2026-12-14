@@ -269,18 +269,22 @@ func (s *Service) handleMessage(ctx context.Context, dl downloader, e *events.Me
 	if !s.st.GroupEnabled(ctx, chat) {
 		return OutUnwatched, nil
 	}
+	live := unwrapAssociated(e) // the motion part of a live photo arrives wrapped
 	if e.Message.GetVideoMessage() != nil {
 		v, why := s.filterVideo(ctx, e)
 		if v == nil {
+			s.recordFiltered(ctx, e, why, "live", live)
 			return why, nil
 		}
-		return s.captureVideo(ctx, e, v)
+		return s.captureVideo(ctx, e, v, live)
 	}
 	img, why := s.filterImage(ctx, e)
 	if img == nil {
+		s.recordFiltered(ctx, e, why, "live", live)
 		return why, nil
 	}
 	if s.st.HasMessage(ctx, chat, e.Info.ID) {
+		_ = s.st.MarkSkippedRecovered(ctx, chat, e.Info.ID)
 		return OutDuplicate, nil
 	}
 	meta := photos.Meta{
@@ -301,14 +305,20 @@ func (s *Service) handleMessage(ctx context.Context, dl downloader, e *events.Me
 	}
 	data, err := dl.Download(ctx, img)
 	if err != nil {
-		return "", fmt.Errorf("download: %w", err)
+		err = fmt.Errorf("download: %w", err)
+		s.recordSkip(ctx, e, store.MediaImage, skipReasonForError(err), "live", marshalOrNil(slimImage(img)), 1, err.Error())
+		return "", err
 	}
 	if _, err := s.ing.Ingest(ctx, data, meta); err != nil {
 		if errors.Is(err, store.ErrDuplicate) {
+			_ = s.st.MarkSkippedRecovered(ctx, chat, e.Info.ID)
 			return OutDuplicate, nil
 		}
-		return "", fmt.Errorf("ingest: %w", err)
+		err = fmt.Errorf("ingest: %w", err)
+		s.recordSkip(ctx, e, store.MediaImage, store.SkipIngest, "live", marshalOrNil(slimImage(img)), 1, err.Error())
+		return "", err
 	}
+	_ = s.st.MarkSkippedRecovered(ctx, chat, e.Info.ID)
 	return OutIngested, nil
 }
 

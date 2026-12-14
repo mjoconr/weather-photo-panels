@@ -149,6 +149,18 @@ func (s *Store) migrate(ctx context.Context) error {
 	if _, err := s.db.ExecContext(ctx, schemaVideos); err != nil {
 		return fmt.Errorf("migrate videos: %w", err)
 	}
+	if _, err := s.db.ExecContext(ctx, schemaSkipped); err != nil {
+		return fmt.Errorf("migrate skipped: %w", err)
+	}
+	// live photos (motion photos): the motion part is archived as a video linked to its still
+	for _, c := range [][3]string{{"video_archive", "live_photo", "INTEGER NOT NULL DEFAULT 0"}, {"video_archive", "parent_msg_id", "TEXT NOT NULL DEFAULT ''"}, {"skipped_media", "live_photo", "INTEGER NOT NULL DEFAULT 0"}} {
+		if err := s.addColumn(ctx, c[0], c[1], c[2]); err != nil {
+			return fmt.Errorf("migrate %s.%s: %w", c[0], c[1], err)
+		}
+	}
+	if err := s.backfillSkipped(ctx); err != nil {
+		return fmt.Errorf("migrate skipped records: %w", err)
+	}
 	return s.migrateFrames(ctx)
 }
 

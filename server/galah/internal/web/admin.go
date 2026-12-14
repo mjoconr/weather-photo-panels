@@ -30,6 +30,12 @@ type groupRow struct {
 
 	Backfill store.BackfillCounts // history photos found at pairing time
 	Videos   store.VideoCounts    // archived videos (kept on disk, not shown on frames)
+
+	Stats       store.ChatStats // photos held from this chat
+	NotStored   int             // media messages from this chat recorded as not downloaded
+	LastPhoto   string
+	NotStoredQS string
+	Live        store.LivePhotoCounts
 }
 
 type photoRow struct {
@@ -87,6 +93,17 @@ type adminData struct {
 	SkipForwarded bool
 	Timezone      string
 
+	// not downloaded
+	Skipped     []skipRow
+	SkipChats   []pick
+	SkipReasons []reasonPick
+	SkipChat    string
+	SkipReason  string
+	SkipState   string
+	SkipExport  string
+	SkipRetryOn bool
+	SkipTotal   int
+
 	// photos
 	View     string // "photos" or "hidden"
 	ViewPath string
@@ -95,7 +112,7 @@ type adminData struct {
 	Paged    bool   // showing an older page (?after=...)
 }
 
-var pageFiles = []string{"photos.html", "whatsapp.html", "groups.html", "upload.html", "settings.html", "frames.html", "frame.html", "duplicates.html"}
+var pageFiles = []string{"photos.html", "whatsapp.html", "groups.html", "skipped.html", "upload.html", "settings.html", "frames.html", "frame.html", "duplicates.html"}
 
 // parseTemplates builds one template set per page (each = layout.html + the page).
 func parseTemplates() (map[string]*template.Template, error) {
@@ -280,6 +297,9 @@ func (s *Server) adminGroupsPage(w http.ResponseWriter, r *http.Request) {
 	}
 	backfill, _ := s.Store.BackfillCounts(ctx)
 	videos, _ := s.Store.VideoCountsByChat(ctx)
+	stats, _ := s.Store.ChatPhotoStats(ctx)
+	skipped, _ := s.Store.SkippedCounts(ctx)
+	livePhotos, _ := s.Store.LivePhotoCountsByChat(ctx)
 	for jid, c := range backfill { // groups seen only in history sync still need a tick box
 		if _, ok := rows[jid]; !ok && c.Any() {
 			rows[jid] = &groupRow{JID: jid}
@@ -317,6 +337,13 @@ func (s *Server) adminGroupsPage(w http.ResponseWriter, r *http.Request) {
 		row := *rows[jid]
 		row.Backfill = backfill[jid]
 		row.Videos = videos[jid]
+		row.Stats = stats[jid]
+		row.NotStored = skipped[jid]
+		row.Live = livePhotos[jid]
+		if !row.Stats.LastPhoto.IsZero() {
+			row.LastPhoto = row.Stats.LastPhoto.In(s.loc).Format("2 Jan 2006 3:04 PM")
+		}
+		row.NotStoredQS = url.Values{"chat": {jid}}.Encode()
 		d.Groups = append(d.Groups, row)
 	}
 	sortGroups(d.Groups)

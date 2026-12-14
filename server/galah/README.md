@@ -86,6 +86,23 @@ Videos posted in ticked groups are **kept on disk as originals** (not shown on f
 
 `/admin` shows `Video archive: N saved · N waiting · N too big · N expired` under each group.
 
+### Groups page counts
+
+Every group on `/admin/groups` shows, with zeros rather than blanks: photos stored from that chat (live and backfilled), how many of them are hidden, duplicates (extra messages from the chat that matched a photo already held), the time of the last photo, the video archive line, the live photo line, the history backfill line, and a link "N not downloaded". Earlier versions only printed the backfill and video lines, and only when that chat had rows there, so a group whose photos all arrived live showed nothing.
+
+### Not downloaded
+
+Every image, video or sticker message in a ticked chat that galah saw but did not store is recorded in the `skipped_media` table: chat, message id, sender, time, media type, reason (view-once, forwarded, oversize, sticker, expired 404/410/403, download error, could not be stored, gave up after retries, unavailable), attempt count, last error, where it was seen (live, history, backfill, archive) and, except for view-once media, the slim message with the download fields (direct path, media key, file hashes, size). View-once media is recorded as metadata only and is never downloaded.
+
+* **View.** `/admin/not-downloaded` lists them, filterable by group, reason and state, and is linked from each group and from the bottom of the groups page.
+* **Export.** CSV or JSON (`/admin/not-downloaded/export`), including the download fields as hex.
+* **Retry.** Select rows and press "Retry download of selected". galah tries the normal download from WhatsApp's media servers again, using the stored download fields. Recovered images become photos, recovered videos go to the video archive, and the record is marked recovered. Stickers, view-once media, records without download fields and chats that are not ticked are not retried. It never asks the phone to re-upload media, so media that WhatsApp has expired usually fails again.
+* **Older records.** On the first start, rows that earlier versions had marked unavailable or skipped in the history backfill, and unavailable or oversize videos, are copied into this list. Those versions deleted the download fields when a row finished, so the copies have metadata only and cannot be retried. Messages that were skipped before this version and never recorded anywhere (for example forwarded or view-once messages, stickers, and live download errors) cannot be reconstructed.
+
+### Live photos (motion photos)
+
+A WhatsApp live photo arrives as two messages: the still, an ordinary image message, and the motion part, a separate message wrapped in `associatedChildMessage` whose association type is `MOTION_PHOTO` and whose parent key is the still's message id. The still is stored as a normal photo. galah unwraps the motion part and archives it like a video, marked as a live photo and linked to the still's message id (`video_archive.live_photo`, `parent_msg_id`). It is not played on frames. The groups page shows "Live photos: N motion part(s) saved ...", and motion parts that were not stored appear in "Not downloaded" with type "live photo". Other uses of the same wrapper, such as HD dual-upload copies, are ignored as before.
+
 ## Frames: one server, several photo frames
 
 Every frame has its **own bearer token** and its **own choice of photos**, set in **/admin -> Frames**:

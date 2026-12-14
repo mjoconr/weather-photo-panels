@@ -176,3 +176,21 @@ dialog#viewer::backdrop{background:rgba(12,20,15,.78)}
   .v-info{grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);height:6.4rem;gap:2px 12px;padding:6px 14px 2px;font-size:.8rem}
 }
 @media (prefers-reduced-motion:reduce){.pair{transition:none}}
+
+/* ---- groups: stats under each group ---- */
+.item.pick.grp{display:block;cursor:default;padding:0}
+.item.pick.grp .pickrow{display:flex;align-items:center;gap:14px;cursor:pointer;padding:14px 18px 6px}
+.item.pick.grp .gstats{padding:0 18px 12px 48px}
+.item.pick.grp .gstats small{margin-top:2px}
+.item.pick.grp .gstats a{color:var(--green)}
+
+/* ---- not downloaded ---- */
+.filters{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 12px}
+.filters label{display:flex;gap:6px;align-items:center}
+.filters select{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:10px;max-width:260px}
+.skwrap{overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:#fff}
+table.sk{border-collapse:collapse;width:100%;font-size:.88rem}
+table.sk th,table.sk td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+table.sk th{color:var(--mute);font-weight:600}
+table.sk td.err{max-width:260px;word-break:break-word;color:var(--mute)}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}

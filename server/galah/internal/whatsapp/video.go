@@ -122,20 +122,23 @@ func (s *Service) videoRow(ctx context.Context, e *events.Message, v *waE2E.Vide
 		Seconds: int(v.GetSeconds()), Width: int(v.GetWidth()), Height: int(v.GetHeight()), Thumbnail: v.GetJPEGThumbnail(), Media: blob,
 	}
 	if row.Size > maxVideoBytes {
-		row.Status, row.Media = store.VideoOversize, nil
+		row.Status = store.VideoOversize // keep the download fields so a later manual retry is possible
 		row.LastError = fmt.Sprintf("%d MB is over the %d MB cap", row.Size>>20, maxVideoBytes>>20)
 	}
 	return row, nil
 }
 
 // captureVideo parks a live video message for the worker.
-func (s *Service) captureVideo(ctx context.Context, e *events.Message, v *waE2E.VideoMessage) (string, error) {
+func (s *Service) captureVideo(ctx context.Context, e *events.Message, v *waE2E.VideoMessage, live bool) (string, error) {
 	if s.videoDir == "" {
 		return OutNoVideo, nil
 	}
 	row, err := s.videoRow(ctx, e, v)
 	if err != nil {
 		return "", err
+	}
+	if isLiveMotion(e, live) {
+		row.LivePhoto, row.ParentMsgID = true, motionParentID(e)
 	}
 	added, err := s.st.AddVideo(ctx, row)
 	if err != nil {
@@ -146,6 +149,9 @@ func (s *Service) captureVideo(ctx context.Context, e *events.Message, v *waE2E.
 	}
 	if row.Status == store.VideoOversize {
 		s.logf("whatsapp: video %s in %s skipped: %s", e.Info.ID, e.Info.Chat, row.LastError)
+		if v, err := s.st.VideoByMessage(ctx, row.ChatJID, row.MsgID); err == nil {
+			s.recordVideoSkip(ctx, v, store.SkipOversize, row.LastError)
+		}
 		return OutTooBig, nil
 	}
 	s.KickVideos()
@@ -264,6 +270,7 @@ func (s *Service) processVideo(ctx context.Context, row store.Video, res *VideoR
 	}
 	if row.Size > maxVideoBytes {
 		s.logf("whatsapp: %s skipped: %d MB is over the %d MB cap", label, row.Size>>20, maxVideoBytes>>20)
+		s.recordVideoSkip(ctx, row, store.SkipOversize, fmt.Sprintf("%d MB is over the %d MB cap", row.Size>>20, maxVideoBytes>>20))
 		finish(store.VideoOversize, "", "", 0, fmt.Sprintf("%d MB is over the %d MB cap", row.Size>>20, maxVideoBytes>>20))
 		res.Oversize++
 		return
@@ -286,12 +293,14 @@ func (s *Service) processVideo(ctx context.Context, row store.Video, res *VideoR
 	}
 	vm := &waE2E.VideoMessage{}
 	if err := proto.Unmarshal(row.Media, vm); err != nil {
+		s.recordVideoSkip(ctx, row, store.SkipUnavailable, "corrupt stored media: "+err.Error())
 		finish(store.VideoUnavailable, "", "", 0, "corrupt stored media: "+err.Error())
 		res.Unavailable++
 		return
 	}
 	name, sum, n, err := s.fetchVideo(ctx, dl, vm, row)
 	if err == nil {
+		_ = s.st.MarkSkippedRecovered(ctx, row.ChatJID, row.MsgID)
 		finish(store.VideoArchived, name, sum, n, "")
 		res.Archived++
 		s.logf("whatsapp: archived %s (%d MB) as %s", label, n>>20, name)
@@ -302,6 +311,7 @@ func (s *Service) processVideo(ctx context.Context, row store.Video, res *VideoR
 		return
 	case permanentMediaError(err):
 		s.logf("whatsapp: %s: media expired or no longer available (%v); it cannot be recovered", label, err)
+		s.recordVideoSkip(ctx, row, skipReasonForError(err), "media expired: "+err.Error())
 		finish(store.VideoUnavailable, "", "", 0, "media expired: "+err.Error())
 		res.Unavailable++
 	case errors.Is(err, whatsmeow.ErrNotConnected) || errors.Is(err, whatsmeow.ErrNotLoggedIn) || strings.Contains(err.Error(), "refresh media connections"):
@@ -310,6 +320,8 @@ func (s *Service) processVideo(ctx context.Context, row store.Video, res *VideoR
 		n, _ := s.st.RetryVideoLater(ctx, row.ID, err.Error(), time.Now().Add(videoBackoff(row.Attempts+1)))
 		if n >= maxVideoAttempts {
 			s.logf("whatsapp: %s: giving up after %d attempts: %v", label, n, err)
+			row.Attempts = n
+			s.recordVideoSkip(ctx, row, store.SkipGaveUp, fmt.Sprintf("gave up after %d attempts: %v", n, err))
 			finish(store.VideoUnavailable, "", "", 0, fmt.Sprintf("gave up after %d attempts: %v", n, err))
 			res.Unavailable++
 		} else {

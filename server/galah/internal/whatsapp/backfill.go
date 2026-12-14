@@ -147,13 +147,15 @@ func (s *Service) CaptureHistory(ctx context.Context, parse ParseFunc, h *waHist
 				st.Skipped["unparsable"]++
 				continue
 			}
+			live := unwrapAssociated(e) // the motion part of a live photo arrives wrapped
 			if e.Message.GetVideoMessage() != nil && s.videoDir != "" {
-				s.captureHistoryVideo(ctx, e, &st)
+				s.captureHistoryVideo(ctx, e, &st, live)
 				continue
 			}
 			img, why := s.filterImage(ctx, e)
 			if img == nil {
 				st.Skipped[why]++
+				s.recordFiltered(ctx, e, why, "history", live)
 				continue
 			}
 			if s.st.HasMessage(ctx, jid.String(), e.Info.ID) {
@@ -200,16 +202,20 @@ func (s *Service) handleHistory(c *whatsmeow.Client, e *events.HistorySync) {
 }
 
 // captureHistoryVideo parks a video from a history sync (no download here).
-func (s *Service) captureHistoryVideo(ctx context.Context, e *events.Message, st *CaptureStats) {
+func (s *Service) captureHistoryVideo(ctx context.Context, e *events.Message, st *CaptureStats, live bool) {
 	v, why := s.filterVideo(ctx, e)
 	if v == nil {
 		st.Skipped[why]++
+		s.recordFiltered(ctx, e, why, "history", live)
 		return
 	}
 	row, err := s.videoRow(ctx, e, v)
 	if err != nil {
 		st.Skipped["unserialisable"]++
 		return
+	}
+	if isLiveMotion(e, live) {
+		row.LivePhoto, row.ParentMsgID = true, motionParentID(e)
 	}
 	switch added, err := s.st.AddVideo(ctx, row); {
 	case err != nil:
@@ -220,6 +226,7 @@ func (s *Service) captureHistoryVideo(ctx context.Context, e *events.Message, st
 		st.VideoStored++
 		if row.Status == store.VideoOversize {
 			s.logf("whatsapp: video %s in %s skipped: %s", e.Info.ID, e.Info.Chat, row.LastError)
+			s.recordVideoSkip(ctx, row, store.SkipOversize, row.LastError)
 		}
 	}
 }
@@ -359,17 +366,20 @@ func (s *Service) processGroup(ctx context.Context, groupJID string) BackfillRes
 			}
 		}
 		if s.st.HasMessage(ctx, groupJID, row.MsgID) { // ingested live meanwhile
+			_ = s.st.MarkSkippedRecovered(ctx, groupJID, row.MsgID)
 			finish(store.BackfillDuplicate, "")
 			res.Duplicate++
 			continue
 		}
 		img := &waE2E.ImageMessage{}
 		if err := proto.Unmarshal(row.Media, img); err != nil {
+			s.recordPendingSkip(ctx, row, store.SkipUnavailable, "corrupt stored media: "+err.Error())
 			finish(store.BackfillUnavailable, "corrupt stored media: "+err.Error())
 			res.Unavailable++
 			continue
 		}
 		if isForwarded(img) && s.st.SkipForwarded(ctx) {
+			s.recordPendingSkip(ctx, row, store.SkipForwarded, OutForwarded)
 			finish(store.BackfillSkipped, OutForwarded)
 			res.Skipped++
 			continue
@@ -385,6 +395,7 @@ func (s *Service) processGroup(ctx context.Context, groupJID string) BackfillRes
 			AccountJID: s.accountJID(), FileSHA256: fileSHAHex(img), TakenAt: row.TakenAt,
 		}
 		if s.knownFile(ctx, meta) { // same picture already held: just remember this source
+			_ = s.st.MarkSkippedRecovered(ctx, groupJID, row.MsgID)
 			finish(store.BackfillDuplicate, "")
 			res.Duplicate++
 			continue
@@ -395,12 +406,14 @@ func (s *Service) processGroup(ctx context.Context, groupJID string) BackfillRes
 		if err == nil {
 			_, err = s.ing.Ingest(ctx, data, meta)
 			if err == nil {
+				_ = s.st.MarkSkippedRecovered(ctx, groupJID, row.MsgID)
 				finish(store.BackfillImported, "")
 				res.Imported++
 				s.pause(ctx)
 				continue
 			}
 			if errors.Is(err, store.ErrDuplicate) {
+				_ = s.st.MarkSkippedRecovered(ctx, groupJID, row.MsgID)
 				finish(store.BackfillDuplicate, "")
 				res.Duplicate++
 				continue
@@ -411,6 +424,7 @@ func (s *Service) processGroup(ctx context.Context, groupJID string) BackfillRes
 		case ctx.Err() != nil:
 			return res
 		case permanentMediaError(err):
+			s.recordPendingSkip(ctx, row, skipReasonForError(err), err.Error())
 			finish(store.BackfillUnavailable, err.Error())
 			res.Unavailable++
 		case errors.Is(err, whatsmeow.ErrNotConnected) || errors.Is(err, whatsmeow.ErrNotLoggedIn) ||
@@ -420,6 +434,12 @@ func (s *Service) processGroup(ctx context.Context, groupJID string) BackfillRes
 		default:
 			n, _ := s.st.BumpPending(ctx, groupJID, row.MsgID, err.Error())
 			if n >= maxPendingAttempts {
+				row.Attempts = n
+				reason := store.SkipGaveUp
+				if strings.HasPrefix(err.Error(), "ingest:") {
+					reason = store.SkipIngest
+				}
+				s.recordPendingSkip(ctx, row, reason, fmt.Sprintf("gave up after %d attempts: %v", n, err))
 				finish(store.BackfillUnavailable, fmt.Sprintf("gave up after %d attempts: %v", n, err))
 				res.Unavailable++
 			} else {

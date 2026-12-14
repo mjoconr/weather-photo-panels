@@ -46,6 +46,11 @@ type WhatsApp interface {
 	KickBackfill() // process pending history photos of ticked groups in the background
 }
 
+// skippedRetrier is implemented by *whatsapp.Service: manual retry of not-downloaded media.
+type skippedRetrier interface {
+	RetrySkipped(ctx context.Context, ids []string) whatsapp.RetryResult
+}
+
 // Server wires the HTTP handlers.
 type Server struct {
 	Store    *store.Store
@@ -115,6 +120,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST "+pathDuplicates+"/merge", s.admin(s.adminDupMerge))
 	mux.HandleFunc("GET "+pathWhatsApp, s.admin(s.adminWhatsApp))
 	mux.HandleFunc("GET "+pathGroups, s.admin(s.adminGroupsPage))
+	mux.HandleFunc("GET "+pathSkipped, s.admin(s.adminSkippedPage))
+	mux.HandleFunc("GET "+pathSkipped+"/export", s.admin(s.adminSkippedExport))
+	mux.HandleFunc("POST "+pathSkipped+"/retry", s.admin(s.adminSkippedRetry))
 	mux.HandleFunc("GET "+pathUpload, s.admin(s.adminUploadPage))
 	mux.HandleFunc("GET "+pathSettings, s.admin(s.adminSettingsPage))
 	mux.HandleFunc("GET /admin/thumbs/{file}", s.admin(s.adminThumb))

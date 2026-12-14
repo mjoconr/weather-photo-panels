@@ -80,17 +80,20 @@ type Video struct {
 	StoredSHA   string // SHA-256 of the stored bytes
 	StoredBytes int64
 	CreatedAt   time.Time
+	LivePhoto   bool   // the motion part of a live photo
+	ParentMsgID string // message id of the still it belongs to
 }
 
 const videoCols = `id, chat_jid, msg_id, sender_jid, sender_name, from_me, account_jid, caption, taken_at, file_sha256, mimetype, size, seconds, width, height,
-COALESCE(thumbnail, x''), COALESCE(media, x''), status, attempts, next_attempt, last_error, path, stored_sha256, stored_bytes, created_at`
+COALESCE(thumbnail, x''), COALESCE(media, x''), status, attempts, next_attempt, last_error, path, stored_sha256, stored_bytes, created_at, live_photo, parent_msg_id`
 
 func scanVideo(sc interface{ Scan(...any) error }) (Video, error) {
 	var v Video
-	var from int
+	var from, live int
 	var taken, next, created int64
 	err := sc.Scan(&v.ID, &v.ChatJID, &v.MsgID, &v.SenderJID, &v.SenderName, &from, &v.AccountJID, &v.Caption, &taken, &v.FileSHA256, &v.Mimetype,
-		&v.Size, &v.Seconds, &v.Width, &v.Height, &v.Thumbnail, &v.Media, &v.Status, &v.Attempts, &next, &v.LastError, &v.Path, &v.StoredSHA, &v.StoredBytes, &created)
+		&v.Size, &v.Seconds, &v.Width, &v.Height, &v.Thumbnail, &v.Media, &v.Status, &v.Attempts, &next, &v.LastError, &v.Path, &v.StoredSHA, &v.StoredBytes, &created, &live, &v.ParentMsgID)
+	v.LivePhoto = live != 0
 	v.FromMe = from != 0
 	v.TakenAt, v.NextAttempt, v.CreatedAt = time.Unix(taken, 0).UTC(), time.Unix(next, 0).UTC(), time.Unix(created, 0).UTC()
 	return v, err
@@ -113,10 +116,10 @@ func (s *Store) AddVideo(ctx context.Context, v Video) (bool, error) {
 		v.TakenAt = v.CreatedAt
 	}
 	res, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO video_archive
-(id, chat_jid, msg_id, sender_jid, sender_name, from_me, account_jid, caption, taken_at, file_sha256, mimetype, size, seconds, width, height, thumbnail, media, status, attempts, next_attempt, last_error, created_at, updated_at)
-VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,0,?,?,?)`,
+(id, chat_jid, msg_id, sender_jid, sender_name, from_me, account_jid, caption, taken_at, file_sha256, mimetype, size, seconds, width, height, thumbnail, media, status, attempts, next_attempt, last_error, created_at, updated_at, live_photo, parent_msg_id)
+VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,0,?,?,?,?,?)`,
 		v.ID, v.ChatJID, v.MsgID, v.SenderJID, v.SenderName, b2i(v.FromMe), v.AccountJID, v.Caption, v.TakenAt.Unix(), strings.ToLower(v.FileSHA256), v.Mimetype,
-		v.Size, v.Seconds, v.Width, v.Height, v.Thumbnail, v.Media, v.Status, v.LastError, v.CreatedAt.Unix(), now.Unix())
+		v.Size, v.Seconds, v.Width, v.Height, v.Thumbnail, v.Media, v.Status, v.LastError, v.CreatedAt.Unix(), now.Unix(), b2i(v.LivePhoto), v.ParentMsgID)
 	if err != nil {
 		return false, err
 	}
@@ -285,6 +288,41 @@ func (s *Store) VideoCountsByChat(ctx context.Context) (map[string]VideoCounts, 
 			c.Oversize = n
 		case VideoUnavailable:
 			c.Unavailable = n
+		}
+		out[jid] = c
+	}
+	return out, rows.Err()
+}
+
+// LivePhotoCounts summarises the motion parts of live photos in one chat.
+type LivePhotoCounts struct {
+	Saved     int // archived (or a repeat of an archived one)
+	Waiting   int // queued or waiting for a retry
+	NotStored int // oversize or unavailable
+}
+
+// LivePhotoCountsByChat counts live-photo motion parts per chat and state.
+func (s *Store) LivePhotoCountsByChat(ctx context.Context) (map[string]LivePhotoCounts, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT chat_jid, status, COUNT(*) FROM video_archive WHERE live_photo = 1 GROUP BY chat_jid, status")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]LivePhotoCounts{}
+	for rows.Next() {
+		var jid, status string
+		var n int
+		if err := rows.Scan(&jid, &status, &n); err != nil {
+			return nil, err
+		}
+		c := out[jid]
+		switch status {
+		case VideoArchived, VideoDuplicate:
+			c.Saved += n
+		case VideoPending:
+			c.Waiting += n
+		default:
+			c.NotStored += n
 		}
 		out[jid] = c
 	}

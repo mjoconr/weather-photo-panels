@@ -1,0 +1,39 @@
+{{define "body"}}
+<form class="filters" method="get" action="/admin/not-downloaded">
+<label>Group <select name="chat"><option value="">All groups</option>{{range .SkipChats}}<option value="{{.Value}}" {{if .Checked}}selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+<label>Reason <select name="reason"><option value="">All reasons</option>{{range .SkipReasons}}<option value="{{.Value}}" {{if .Selected}}selected{{end}}>{{.Label}} ({{.Count}})</option>{{end}}</select></label>
+<label>Show <select name="state"><option value="">Not downloaded</option><option value="recovered" {{if eq .SkipState "recovered"}}selected{{end}}>Recovered later</option><option value="all" {{if eq .SkipState "all"}}selected{{end}}>Everything</option></select></label>
+<button type="submit" class="mini sec">Filter</button>
+<a class="btn sec" href="/admin/not-downloaded/export?{{.SkipExport}}">Export CSV</a>
+<a class="btn sec" href="/admin/not-downloaded/export?format=json{{if .SkipExport}}&amp;{{.SkipExport}}{{end}}">Export JSON</a>
+</form>
+<p class="note">{{len .Skipped}} message(s). <a href="/admin/groups">Back to groups</a></p>
+{{if .Skipped}}
+<form method="post" action="/admin/not-downloaded/retry">
+<input type="hidden" name="back" value="{{.SkipExport}}">
+<div class="skwrap"><table class="sk">
+<thead><tr><th><span class="vh">Select</span></th><th>When</th><th>Group</th><th>Sender</th><th>Type</th><th>Reason</th><th>Tries</th><th>Message ID</th><th>Download keys</th><th>Last error</th></tr></thead>
+<tbody>
+{{range .Skipped}}
+<tr>
+<td>{{if and .Retryable $.SkipRetryOn}}<input type="checkbox" name="id" value="{{.ID}}" aria-label="Select {{.MsgID}}">{{end}}</td>
+<td>{{.When}}</td>
+<td>{{if .ChatName}}{{.ChatName}}{{else}}{{.Chat}}{{end}}</td>
+<td>{{if .Sender}}{{.Sender}}{{else}}&ndash;{{end}}</td>
+<td>{{.Type}}</td>
+<td>{{.Reason}}{{if eq .State "recovered"}} <span class="tag">recovered</span>{{end}}</td>
+<td>{{.Attempts}}</td>
+<td><code>{{.MsgID}}</code></td>
+<td>{{.Keys}}</td>
+<td class="err">{{.LastError}}</td>
+</tr>
+{{end}}
+</tbody>
+</table></div>
+{{if .SkipRetryOn}}<p><button type="submit">Retry download of selected</button></p>
+<p class="note">Retry only downloads again from WhatsApp's media servers, using the keys kept with the message. It cannot bring back media that WhatsApp has expired, and it never asks anyone's phone to re-upload. View-once media is never downloaded. Recovered images become photos; recovered videos go to the video archive.</p>{{end}}
+</form>
+{{else}}
+<div class="item"><div><strong>Nothing here</strong><small>No matching messages.</small></div></div>
+{{end}}
+{{end}}

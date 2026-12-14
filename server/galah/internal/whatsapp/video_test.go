@@ -132,7 +132,12 @@ func TestVideoDedupe(t *testing.T) {
 	}
 	a, _ := st.VideoByMessage(ctx, groupJID.String(), "A")
 	b, _ := st.VideoByMessage(ctx, groupJID.String(), "B")
-	if b.Status != store.VideoDuplicate || b.Path != a.Path || a.Path == "" {
+	// both were sent at the same time, so either one may be processed first
+	archived, dup := a, b
+	if a.Status == store.VideoDuplicate {
+		archived, dup = b, a
+	}
+	if archived.Status != store.VideoArchived || dup.Status != store.VideoDuplicate || dup.Path != archived.Path || archived.Path == "" {
 		t.Errorf("a=%+v b=%+v", a, b)
 	}
 	if ents, _ := os.ReadDir(s.videoDir); len(ents) != 1 {
