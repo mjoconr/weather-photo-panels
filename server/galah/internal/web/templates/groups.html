@@ -5,6 +5,8 @@
 {{if .GroupsNote}}<p class="note">{{.GroupsNote}}</p>{{end}}
 {{if .Groups}}
 <form method="post" action="/admin/groups">
+<input type="hidden" name="fwd_form" value="1">
+<p class="note">Tick <strong>Include forwarded</strong> for a group that receives forwarded photos on purpose (for example a group you forward photos into). Saving with it switched on also re-queues forwarded items skipped earlier in that group, if their download details were kept.</p>
 {{range .Groups}}
 <div class="item pick grp">
 <label class="pickrow">
@@ -13,6 +15,10 @@
 <small>{{.JID}}{{if not .Joined}} &middot; not in the current list{{end}}</small>
 </span>
 <input type="hidden" name="known" value="{{.JID}}">
+</label>
+<label class="pickrow fwdrow">
+<input type="checkbox" name="include_forwarded" value="{{.JID}}" {{if .IncludeForwarded}}checked{{end}}>
+<span class="grow"><strong>Include forwarded</strong> <small>keep photos and videos that were forwarded into this group{{if not .IncludeForwarded}} (currently skipped){{end}}</small></span>
 </label>
 <div class="gstats">
 <small class="bf">Photos: {{.Stats.Photos}} stored{{if .Stats.Hidden}} ({{.Stats.Hidden}} hidden){{end}}{{if not .Stats.Hidden}} &middot; {{.Stats.Hidden}} hidden{{end}} &middot; {{.Stats.Duplicates}} duplicates &middot; last photo {{if .LastPhoto}}{{.LastPhoto}}{{else}}none yet{{end}}</small>

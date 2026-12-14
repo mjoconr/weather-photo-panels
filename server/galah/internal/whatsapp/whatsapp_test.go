@@ -157,7 +157,7 @@ func TestForwardedAllowedWhenSettingOff(t *testing.T) {
 	s, st, ing, dl := setup(t)
 	ctx := context.Background()
 	_ = st.UpsertGroup(ctx, store.WatchedGroup{JID: groupJID.String(), Name: "G", Enabled: true})
-	_ = st.SetSetting(ctx, store.SettingSkipForwarded, "false")
+	_ = st.SetIncludeForwarded(ctx, groupJID.String(), true) // per-group flag
 	ev := imgEvent("fw", func(im *waE2E.ImageMessage) {
 		im.ContextInfo = &waE2E.ContextInfo{IsForwarded: proto.Bool(true)}
 	}, nil)

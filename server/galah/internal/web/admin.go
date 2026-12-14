@@ -31,11 +31,12 @@ type groupRow struct {
 	Backfill store.BackfillCounts // history photos found at pairing time
 	Videos   store.VideoCounts    // archived videos (kept on disk, not shown on frames)
 
-	Stats       store.ChatStats // photos held from this chat
-	NotStored   int             // media messages from this chat recorded as not downloaded
-	LastPhoto   string
-	NotStoredQS string
-	Live        store.LivePhotoCounts
+	Stats            store.ChatStats // photos held from this chat
+	NotStored        int             // media messages from this chat recorded as not downloaded
+	LastPhoto        string
+	NotStoredQS      string
+	Live             store.LivePhotoCounts
+	IncludeForwarded bool // keep forwarded photos and videos of this group
 }
 
 type photoRow struct {
@@ -292,7 +293,7 @@ func (s *Server) adminGroupsPage(w http.ResponseWriter, r *http.Request) {
 	rows := map[string]*groupRow{}
 	var order []string
 	for _, g := range known {
-		rows[g.JID] = &groupRow{JID: g.JID, Name: g.Name, Enabled: g.Enabled}
+		rows[g.JID] = &groupRow{JID: g.JID, Name: g.Name, Enabled: g.Enabled, IncludeForwarded: g.IncludeForwarded}
 		order = append(order, g.JID)
 	}
 	backfill, _ := s.Store.BackfillCounts(ctx)
@@ -333,8 +334,16 @@ func (s *Server) adminGroupsPage(w http.ResponseWriter, r *http.Request) {
 			d.GroupsNote = "Connect WhatsApp to refresh the group list."
 		}
 	}
+	defInclude := !s.Store.SkipForwarded(ctx) // groups without a row yet follow the default
+	knownJIDs := map[string]bool{}
+	for _, g := range known {
+		knownJIDs[g.JID] = true
+	}
 	for _, jid := range order {
 		row := *rows[jid]
+		if !knownJIDs[jid] {
+			row.IncludeForwarded = defInclude
+		}
 		row.Backfill = backfill[jid]
 		row.Videos = videos[jid]
 		row.Stats = stats[jid]

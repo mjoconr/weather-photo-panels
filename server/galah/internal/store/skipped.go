@@ -353,3 +353,45 @@ func (s *Store) backfillSkipped(ctx context.Context) error {
 	}
 	return nil
 }
+
+// ForwardedSkipped lists a group's open "forwarded" not-downloaded records that still
+// hold their download fields.
+func (s *Store) ForwardedSkipped(ctx context.Context, chat string) ([]Skipped, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT "+skippedCols+" FROM skipped_media WHERE chat_jid = ? AND state = ? AND reason = ? AND COALESCE(length(media), 0) > 0 ORDER BY taken_at",
+		chat, SkippedOpen, SkipForwarded)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Skipped
+	for rows.Next() {
+		k, err := scanSkipped(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, k)
+	}
+	return out, rows.Err()
+}
+
+// RequeuePendingImage puts a skipped image's download fields back into pending_media as
+// pending. It reports whether a row was added or reset.
+func (s *Store) RequeuePendingImage(ctx context.Context, k Skipped) (bool, error) {
+	now := time.Now().Unix()
+	res, err := s.db.ExecContext(ctx, "INSERT OR IGNORE INTO pending_media (group_jid, msg_id, sender_jid, push_name, taken_at, media, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)",
+		k.ChatJID, k.MsgID, k.SenderJID, k.SenderName, k.TakenAt.Unix(), k.Media, BackfillPending, now, now)
+	if err != nil {
+		return false, err
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		return true, nil
+	}
+	// a row finished as skipped earlier: put it back with its download fields
+	res, err = s.db.ExecContext(ctx, "UPDATE pending_media SET status = ?, media = ?, attempts = 0, last_error = '', updated_at = ? WHERE group_jid = ? AND msg_id = ? AND status = ?",
+		BackfillPending, k.Media, now, k.ChatJID, k.MsgID, BackfillSkipped)
+	if err != nil {
+		return false, err
+	}
+	n, _ := res.RowsAffected()
+	return n > 0, nil
+}

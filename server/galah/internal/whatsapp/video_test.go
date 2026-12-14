@@ -121,7 +121,7 @@ func TestVideoDedupe(t *testing.T) {
 		t.Errorf("same message again: %q", out)
 	}
 	// the same file forwarded as another message (forward flag off for this test)
-	_ = st.SetSetting(ctx, store.SettingSkipForwarded, "false")
+	_ = st.SetIncludeForwarded(ctx, groupJID.String(), true) // per-group flag
 	fwd := func(vm *waE2E.VideoMessage) { vm.ContextInfo = &waE2E.ContextInfo{IsForwarded: proto.Bool(true)} }
 	if out, _ := s.handleMessage(ctx, dl, vidEvent("B", "/v/a", fwd, nil)); out != OutVideoQueued {
 		t.Fatalf("forward: %q", out)

@@ -194,3 +194,7 @@ table.sk th,table.sk td{text-align:left;padding:8px 10px;border-bottom:1px solid
 table.sk th{color:var(--mute);font-weight:600}
 table.sk td.err{max-width:260px;word-break:break-word;color:var(--mute)}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.item.pick.grp .fwdrow{padding:2px 18px 8px 48px;gap:12px;font-size:.92rem}
+.item.pick.grp .fwdrow small{display:inline}
+.item.pick.grp .fwdrow input{width:20px;height:20px}
+@media (max-width:600px){.item.pick.grp .fwdrow{padding-left:18px}.item.pick.grp .gstats{padding-left:18px}}

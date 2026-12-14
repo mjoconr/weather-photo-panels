@@ -89,7 +89,7 @@ func (s *Service) filterImage(ctx context.Context, e *events.Message) (*waE2E.Im
 	if e.IsViewOnce || e.IsViewOnceV2 || e.IsViewOnceV2Extension || img.GetViewOnce() {
 		return nil, OutViewOnce
 	}
-	if isForwarded(img) && s.st.SkipForwarded(ctx) {
+	if isForwarded(img) && !s.st.IncludeForwarded(ctx, e.Info.Chat.String()) {
 		return nil, OutForwarded
 	}
 	if img.GetFileLength() > maxMediaBytes {
@@ -378,7 +378,7 @@ func (s *Service) processGroup(ctx context.Context, groupJID string) BackfillRes
 			res.Unavailable++
 			continue
 		}
-		if isForwarded(img) && s.st.SkipForwarded(ctx) {
+		if isForwarded(img) && !s.st.IncludeForwarded(ctx, row.GroupJID) {
 			s.recordPendingSkip(ctx, row, store.SkipForwarded, OutForwarded)
 			finish(store.BackfillSkipped, OutForwarded)
 			res.Skipped++

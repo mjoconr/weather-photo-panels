@@ -370,12 +370,12 @@ func TestAdminSettingsTokenAndCSRF(t *testing.T) {
 	if r.Frame.NightStart != "22:30" || r.Frame.NightEnd != "05:45" || r.Frame.SlideSeconds != 12 {
 		t.Errorf("frame after save: %+v", r.Frame)
 	}
-	if e.st.SkipForwarded(context.Background()) {
-		t.Error("unchecked skip_forwarded should store false")
-	}
-	e.post("/admin/settings", url.Values{"night_start": {"21:00"}, "night_end": {"06:00"}, "slide_seconds": {"30"}, "skip_forwarded": {"1"}})
 	if !e.st.SkipForwarded(context.Background()) {
-		t.Error("checked skip_forwarded should store true")
+		t.Error("unchecked include-forwarded default should mean new groups skip forwarded")
+	}
+	e.post("/admin/settings", url.Values{"night_start": {"21:00"}, "night_end": {"06:00"}, "slide_seconds": {"30"}, "include_forwarded_default": {"1"}})
+	if e.st.SkipForwarded(context.Background()) {
+		t.Error("checked include-forwarded default should mean new groups include forwarded")
 	}
 
 	// token shown on page, regenerate invalidates the old one

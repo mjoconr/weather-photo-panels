@@ -292,3 +292,56 @@ func (s *Service) retryOne(ctx context.Context, dl downloader, k store.Skipped) 
 	}
 	return false, "not retryable"
 }
+
+// RecoverForwarded re-queues a group's forwarded photos and videos that were skipped while
+// "include forwarded" was off and still have download fields, so they download without
+// being forwarded again. It only queues rows; the normal backfill and video workers do the
+// CDN downloads (nothing is sent to WhatsApp). Safe to call again.
+func (s *Service) RecoverForwarded(ctx context.Context, chat string) (images, videos int) {
+	list, err := s.st.ForwardedSkipped(ctx, chat)
+	if err != nil {
+		s.logf("whatsapp: listing forwarded skips for %s: %v", chat, err)
+		return 0, 0
+	}
+	for _, k := range list {
+		switch k.MediaType {
+		case store.MediaImage:
+			ok, err := s.st.RequeuePendingImage(ctx, k)
+			if err != nil {
+				s.logf("whatsapp: re-queueing forwarded image %s: %v", k.MsgID, err)
+			} else if ok {
+				images++
+			}
+		case store.MediaVideo:
+			if s.videoDir == "" {
+				continue
+			}
+			if _, err := s.st.VideoByMessage(ctx, k.ChatJID, k.MsgID); err == nil {
+				continue // already queued or archived
+			}
+			vm := &waE2E.VideoMessage{}
+			if proto.Unmarshal(k.Media, vm) != nil {
+				continue
+			}
+			row := store.Video{
+				ChatJID: k.ChatJID, MsgID: k.MsgID, SenderJID: k.SenderJID, SenderName: k.SenderName, Caption: strings.TrimSpace(vm.GetCaption()),
+				TakenAt: k.TakenAt, FileSHA256: hexLower(vm.GetFileSHA256()), Mimetype: vm.GetMimetype(), Size: int64(vm.GetFileLength()),
+				Seconds: int(vm.GetSeconds()), Width: int(vm.GetWidth()), Height: int(vm.GetHeight()), Media: k.Media, LivePhoto: k.LivePhoto,
+			}
+			if row.Size > maxVideoBytes {
+				row.Status = store.VideoOversize
+				row.LastError = fmt.Sprintf("%d MB is over the %d MB cap", row.Size>>20, maxVideoBytes>>20)
+			}
+			if added, err := s.st.AddVideo(ctx, row); err != nil {
+				s.logf("whatsapp: re-queueing forwarded video %s: %v", k.MsgID, err)
+			} else if added && row.Status != store.VideoOversize {
+				videos++
+			}
+		}
+	}
+	if images+videos > 0 {
+		s.logf("whatsapp: include forwarded switched on for %s: re-queued %d photo(s) and %d video(s)", chat, images, videos)
+		s.KickBackfill()
+	}
+	return images, videos
+}

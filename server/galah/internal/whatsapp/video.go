@@ -96,7 +96,7 @@ func (s *Service) filterVideo(ctx context.Context, e *events.Message) (*waE2E.Vi
 	if e.IsViewOnce || e.IsViewOnceV2 || e.IsViewOnceV2Extension || v.GetViewOnce() {
 		return nil, OutViewOnce
 	}
-	if videoForwarded(v) && s.st.SkipForwarded(ctx) {
+	if videoForwarded(v) && !s.st.IncludeForwarded(ctx, e.Info.Chat.String()) {
 		return nil, OutForwarded
 	}
 	return v, ""

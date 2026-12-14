@@ -74,9 +74,10 @@ type Photo struct {
 
 // WatchedGroup is a WhatsApp group the listener may ingest from.
 type WatchedGroup struct {
-	JID     string
-	Name    string
-	Enabled bool
+	JID              string
+	Name             string
+	Enabled          bool
+	IncludeForwarded bool // keep forwarded photos and videos of this group
 }
 
 // PhotoFilter selects photos for listing.
@@ -160,6 +161,9 @@ func (s *Store) migrate(ctx context.Context) error {
 	}
 	if err := s.backfillSkipped(ctx); err != nil {
 		return fmt.Errorf("migrate skipped records: %w", err)
+	}
+	if err := s.migrateForwarded(ctx); err != nil {
+		return fmt.Errorf("migrate forwarded: %w", err)
 	}
 	return s.migrateFrames(ctx)
 }
@@ -262,9 +266,9 @@ func (s *Store) SlideSeconds(ctx context.Context) int {
 // UpsertGroup inserts or updates a watched group.
 func (s *Store) UpsertGroup(ctx context.Context, g WatchedGroup) error {
 	_, err := s.db.ExecContext(ctx, `
-INSERT INTO watched_groups (jid, name, enabled) VALUES (?, ?, ?)
+INSERT INTO watched_groups (jid, name, enabled, include_forwarded) VALUES (?, ?, ?, ?)
 ON CONFLICT(jid) DO UPDATE SET name = CASE WHEN excluded.name <> '' THEN excluded.name ELSE watched_groups.name END,
-                               enabled = excluded.enabled`, g.JID, g.Name, b2i(g.Enabled))
+                               enabled = excluded.enabled`, g.JID, g.Name, b2i(g.Enabled), b2i(!s.SkipForwarded(ctx)))
 	return err
 }
 
@@ -276,7 +280,7 @@ func (s *Store) SetGroupName(ctx context.Context, jid, name string) error {
 
 // Groups lists every known group, sorted by name.
 func (s *Store) Groups(ctx context.Context) ([]WatchedGroup, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT jid, name, enabled FROM watched_groups ORDER BY lower(name), jid`)
+	rows, err := s.db.QueryContext(ctx, `SELECT jid, name, enabled, include_forwarded FROM watched_groups ORDER BY lower(name), jid`)
 	if err != nil {
 		return nil, err
 	}
@@ -284,11 +288,12 @@ func (s *Store) Groups(ctx context.Context) ([]WatchedGroup, error) {
 	var out []WatchedGroup
 	for rows.Next() {
 		var g WatchedGroup
-		var en int
-		if err := rows.Scan(&g.JID, &g.Name, &en); err != nil {
+		var en, inc int
+		if err := rows.Scan(&g.JID, &g.Name, &en, &inc); err != nil {
 			return nil, err
 		}
 		g.Enabled = en != 0
+		g.IncludeForwarded = inc != 0
 		out = append(out, g)
 	}
 	return out, rows.Err()
@@ -296,8 +301,9 @@ func (s *Store) Groups(ctx context.Context) ([]WatchedGroup, error) {
 
 // Group returns one group, or ok=false if it has never been seen.
 func (s *Store) Group(ctx context.Context, jid string) (g WatchedGroup, ok bool, err error) {
-	var en int
-	err = s.db.QueryRowContext(ctx, `SELECT jid, name, enabled FROM watched_groups WHERE jid = ?`, jid).Scan(&g.JID, &g.Name, &en)
+	var en, inc int
+	err = s.db.QueryRowContext(ctx, `SELECT jid, name, enabled, include_forwarded FROM watched_groups WHERE jid = ?`, jid).Scan(&g.JID, &g.Name, &en, &inc)
+	g.IncludeForwarded = inc != 0
 	if errors.Is(err, sql.ErrNoRows) {
 		return g, false, nil
 	}
@@ -457,4 +463,77 @@ func b2i(b bool) int {
 		return 1
 	}
 	return 0
+}
+
+// ---- per-group "include forwarded" ----
+
+// hasColumn reports whether a table has a column.
+func (s *Store) hasColumn(ctx context.Context, table, col string) (bool, error) {
+	rows, err := s.db.QueryContext(ctx, "PRAGMA table_info("+table+")")
+	if err != nil {
+		return false, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var cid int
+		var name, typ string
+		var notnull, pk int
+		var dflt any
+		if err := rows.Scan(&cid, &name, &typ, &notnull, &dflt, &pk); err != nil {
+			return false, err
+		}
+		if name == col {
+			return true, nil
+		}
+	}
+	return false, rows.Err()
+}
+
+// migrateForwarded adds watched_groups.include_forwarded once and seeds every existing
+// group from the old global skip_forwarded setting, so behaviour does not change.
+func (s *Store) migrateForwarded(ctx context.Context) error {
+	has, err := s.hasColumn(ctx, "watched_groups", "include_forwarded")
+	if err != nil || has {
+		return err
+	}
+	if err := s.addColumn(ctx, "watched_groups", "include_forwarded", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
+	include := 0
+	if !s.SkipForwarded(ctx) {
+		include = 1
+	}
+	_, err = s.db.ExecContext(ctx, "UPDATE watched_groups SET include_forwarded = ?", include)
+	return err
+}
+
+// IncludeForwarded reports whether forwarded photos and videos of a chat are kept. A chat
+// without a row yet follows the default for new groups (the old global setting).
+func (s *Store) IncludeForwarded(ctx context.Context, jid string) bool {
+	var v int
+	err := s.db.QueryRowContext(ctx, "SELECT include_forwarded FROM watched_groups WHERE jid = ?", jid).Scan(&v)
+	if err != nil {
+		return !s.SkipForwarded(ctx)
+	}
+	return v != 0
+}
+
+// SetIncludeForwarded sets the per-group flag. The group row is created if needed, taking
+// the default for its forwarded flag first.
+func (s *Store) SetIncludeForwarded(ctx context.Context, jid string, include bool) error {
+	if err := s.ensureGroupRow(ctx, jid); err != nil {
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, "UPDATE watched_groups SET include_forwarded = ? WHERE jid = ?", b2i(include), jid)
+	return err
+}
+
+// ensureGroupRow creates an unticked group row with the default forwarded flag if missing.
+func (s *Store) ensureGroupRow(ctx context.Context, jid string) error {
+	include := 0
+	if !s.SkipForwarded(ctx) {
+		include = 1
+	}
+	_, err := s.db.ExecContext(ctx, "INSERT OR IGNORE INTO watched_groups (jid, name, enabled, include_forwarded) VALUES (?, '', 0, ?)", jid, include)
+	return err
 }

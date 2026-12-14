@@ -79,14 +79,32 @@ func (s *Server) adminGroups(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	n := 0
+	include := map[string]bool{}
+	for _, j := range r.PostForm["include_forwarded"] {
+		include[j] = true
+	}
+	fwdForm := r.PostForm.Get("fwd_form") != "" // the page sent the per-group forwarded toggles
+	n, requeued := 0, 0
 	for _, jid := range r.PostForm["known"] {
 		if !strings.HasSuffix(jid, "@g.us") { // only groups, never DMs
 			continue
 		}
+		was := s.Store.IncludeForwarded(ctx, jid)
 		if err := s.Store.UpsertGroup(ctx, store.WatchedGroup{JID: jid, Name: names[jid], Enabled: enabled[jid]}); err != nil {
 			redirectTo(w, r, pathGroups, "Saving groups failed: "+err.Error(), "")
 			return
+		}
+		if fwdForm && include[jid] != was {
+			if err := s.Store.SetIncludeForwarded(ctx, jid, include[jid]); err != nil {
+				redirectTo(w, r, pathGroups, "Saving groups failed: "+err.Error(), "")
+				return
+			}
+			if include[jid] {
+				if rec, ok := s.WA.(forwardedRecoverer); ok {
+					i, v := rec.RecoverForwarded(ctx, jid)
+					requeued += i + v
+				}
+			}
 		}
 		if enabled[jid] {
 			n++
@@ -95,7 +113,11 @@ func (s *Server) adminGroups(w http.ResponseWriter, r *http.Request) {
 	if n > 0 && s.WA != nil {
 		s.WA.KickBackfill() // history captured at pairing time is processed now that groups are ticked
 	}
-	redirectTo(w, r, pathGroups, fmt.Sprintf("Saved. Watching %d group(s).", n), "")
+	msg := fmt.Sprintf("Saved. Watching %d group(s).", n)
+	if requeued > 0 {
+		msg += fmt.Sprintf(" Re-queued %d forwarded item(s) that were skipped earlier; they download in the background.", requeued)
+	}
+	redirectTo(w, r, pathGroups, msg, "")
 }
 
 var hhmm = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
@@ -116,9 +138,10 @@ func (s *Server) adminSettings(w http.ResponseWriter, r *http.Request) {
 		redirectTo(w, r, pathSettings, "Slide interval must be between 3 and 3600 seconds.", "")
 		return
 	}
-	skip := "false"
-	if r.PostForm.Get("skip_forwarded") != "" {
-		skip = "true"
+	// The checkbox now means "include forwarded by default for newly ticked groups".
+	skip := "true"
+	if r.PostForm.Get("include_forwarded_default") != "" {
+		skip = "false"
 	}
 	for k, v := range map[string]string{
 		store.SettingNightStart: ns, store.SettingNightEnd: ne,

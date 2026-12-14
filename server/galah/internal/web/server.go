@@ -51,6 +51,12 @@ type skippedRetrier interface {
 	RetrySkipped(ctx context.Context, ids []string) whatsapp.RetryResult
 }
 
+// forwardedRecoverer is implemented by *whatsapp.Service: re-queue a group's skipped
+// forwarded media after "include forwarded" is switched on.
+type forwardedRecoverer interface {
+	RecoverForwarded(ctx context.Context, chat string) (images, videos int)
+}
+
 // Server wires the HTTP handlers.
 type Server struct {
 	Store    *store.Store
