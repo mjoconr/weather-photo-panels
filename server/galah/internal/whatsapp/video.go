@@ -277,6 +277,7 @@ func (s *Service) processVideo(ctx context.Context, row store.Video, res *VideoR
 	}
 	if prev, ok := s.st.ArchivedVideoByFileSHA(ctx, row.FileSHA256); ok { // a forward of one we already hold
 		finish(store.VideoDuplicate, prev.Path, prev.StoredSHA, prev.StoredBytes, "same WhatsApp file hash as message "+prev.MsgID)
+		_ = s.st.MarkSkippedDuplicate(ctx, row.ChatJID, row.MsgID) // already held: resolve its not-downloaded record
 		res.Duplicate++
 		return
 	}

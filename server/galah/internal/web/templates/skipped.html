@@ -2,7 +2,7 @@
 <form class="filters" method="get" action="/admin/not-downloaded">
 <label>Group <select name="chat"><option value="">All groups</option>{{range .SkipChats}}<option value="{{.Value}}" {{if .Checked}}selected{{end}}>{{.Label}}</option>{{end}}</select></label>
 <label>Reason <select name="reason"><option value="">All reasons</option>{{range .SkipReasons}}<option value="{{.Value}}" {{if .Selected}}selected{{end}}>{{.Label}} ({{.Count}})</option>{{end}}</select></label>
-<label>Show <select name="state"><option value="">Not downloaded</option><option value="recovered" {{if eq .SkipState "recovered"}}selected{{end}}>Recovered later</option><option value="all" {{if eq .SkipState "all"}}selected{{end}}>Everything</option></select></label>
+<label>Show <select name="state"><option value="">Not downloaded</option><option value="recovered" {{if eq .SkipState "recovered"}}selected{{end}}>Recovered later</option><option value="duplicate" {{if eq .SkipState "duplicate"}}selected{{end}}>Already saved (duplicate)</option><option value="all" {{if eq .SkipState "all"}}selected{{end}}>Everything</option></select></label>
 <button type="submit" class="mini sec">Filter</button>
 <a class="btn sec" href="/admin/not-downloaded/export?{{.SkipExport}}">Export CSV</a>
 <a class="btn sec" href="/admin/not-downloaded/export?format=json{{if .SkipExport}}&amp;{{.SkipExport}}{{end}}">Export JSON</a>
@@ -21,7 +21,7 @@
 <td>{{if .ChatName}}{{.ChatName}}{{else}}{{.Chat}}{{end}}</td>
 <td>{{if .Sender}}{{.Sender}}{{else}}&ndash;{{end}}</td>
 <td>{{.Type}}</td>
-<td>{{.Reason}}{{if eq .State "recovered"}} <span class="tag">recovered</span>{{end}}</td>
+<td>{{.Reason}}{{if .StateTag}} <span class="tag">{{.StateTag}}</span>{{end}}</td>
 <td>{{.Attempts}}</td>
 <td><code>{{.MsgID}}</code></td>
 <td>{{.Keys}}</td>

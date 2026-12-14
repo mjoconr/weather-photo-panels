@@ -32,6 +32,7 @@ type skipRow struct {
 	Retryable bool
 	State     string
 	SeenVia   string
+	StateTag  string // readable label for a resolved record
 }
 
 type reasonPick struct {
@@ -72,7 +73,7 @@ func (s *Server) chatNames() map[string]string {
 func (s *Server) skipFilter(r *http.Request) store.SkippedFilter {
 	q := r.URL.Query()
 	f := store.SkippedFilter{Chat: q.Get("chat"), Reason: q.Get("reason"), State: q.Get("state")}
-	if f.State != "all" && f.State != store.SkippedRecovered {
+	if f.State != "all" && f.State != store.SkippedRecovered && f.State != store.SkippedDuplicate {
 		f.State = ""
 	}
 	return f
@@ -91,6 +92,12 @@ func (s *Server) skipRows(r *http.Request, f store.SkippedFilter) ([]skipRow, er
 			When: k.TakenAt.In(s.loc).Format("2 Jan 2006 3:04 PM"), Type: k.MediaType, Reason: reasonLabel(k.Reason),
 			Attempts: k.Attempts, LastError: k.LastError, State: k.State, SeenVia: k.SeenVia,
 			Retryable: k.Retryable() && k.MediaType != store.MediaSticker,
+		}
+		switch k.State {
+		case store.SkippedRecovered:
+			row.StateTag = "saved later"
+		case store.SkippedDuplicate:
+			row.StateTag = "Already saved (duplicate)"
 		}
 		if k.LivePhoto {
 			row.Type = "live photo"

@@ -83,6 +83,8 @@ Whether forwarded photos and videos are kept is set **per group**: each group on
 
 When a group's switch is turned on, that group's open "forwarded" records in the not-downloaded list that still have download fields are queued again: photos go back to the history backfill queue and videos to the archive queue, and the normal workers download them. The save message says how many were queued. Forwarded messages skipped before the not-downloaded log existed were not recorded, so they cannot be recovered this way.
 
+A re-queued or retried item that turns out to be a copy of a file galah already holds (a duplicate photo, or a video with the same WhatsApp file hash, live photo motion parts included) is resolved as **Already saved (duplicate)** instead of staying in the not-downloaded list. On every start galah also resolves open records whose message has since been stored or found to be a duplicate. The not-downloaded page shows only unresolved items by default; the *Show* filter can list the resolved ones.
+
 ## Video archive
 
 Videos posted in ticked groups are **kept on disk as originals** (not shown on frames yet). They are captured the same two ways as photos (live, and from history sync, where unticked groups' videos are parked until the group is ticked) and downloaded once from WhatsApp's media servers: nothing is sent, nothing is marked read, and no media-retry request is ever made. No ffmpeg is needed.

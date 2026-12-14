@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log"
 	"net/url"
 	"strconv"
 	"strings"
@@ -165,7 +166,15 @@ func (s *Store) migrate(ctx context.Context) error {
 	if err := s.migrateForwarded(ctx); err != nil {
 		return fmt.Errorf("migrate forwarded: %w", err)
 	}
-	return s.migrateFrames(ctx)
+	if err := s.migrateFrames(ctx); err != nil {
+		return err
+	}
+	if rec, dup, err := s.ReconcileSkipped(ctx); err != nil {
+		return fmt.Errorf("reconcile skipped records: %w", err)
+	} else if rec+dup > 0 {
+		log.Printf("store: resolved %d not-downloaded record(s) that were already stored and %d that were duplicates", rec, dup)
+	}
+	return nil
 }
 
 // NewID returns a random 16-hex-char photo id.

@@ -395,7 +395,7 @@ func (s *Service) processGroup(ctx context.Context, groupJID string) BackfillRes
 			AccountJID: s.accountJID(), FileSHA256: fileSHAHex(img), TakenAt: row.TakenAt,
 		}
 		if s.knownFile(ctx, meta) { // same picture already held: just remember this source
-			_ = s.st.MarkSkippedRecovered(ctx, groupJID, row.MsgID)
+			_ = s.st.MarkSkippedDuplicate(ctx, groupJID, row.MsgID)
 			finish(store.BackfillDuplicate, "")
 			res.Duplicate++
 			continue
@@ -413,7 +413,7 @@ func (s *Service) processGroup(ctx context.Context, groupJID string) BackfillRes
 				continue
 			}
 			if errors.Is(err, store.ErrDuplicate) {
-				_ = s.st.MarkSkippedRecovered(ctx, groupJID, row.MsgID)
+				_ = s.st.MarkSkippedDuplicate(ctx, groupJID, row.MsgID)
 				finish(store.BackfillDuplicate, "")
 				res.Duplicate++
 				continue

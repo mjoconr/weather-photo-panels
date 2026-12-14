@@ -395,3 +395,35 @@ func (s *Store) RequeuePendingImage(ctx context.Context, k Skipped) (bool, error
 	n, _ := res.RowsAffected()
 	return n > 0, nil
 }
+
+// SkippedDuplicate is the state of a skipped record whose message turned out to be a copy
+// of a file galah already holds (same photo, or same WhatsApp video file hash).
+const SkippedDuplicate = "duplicate"
+
+// MarkSkippedDuplicate resolves an open skipped record as "already saved (duplicate)".
+func (s *Store) MarkSkippedDuplicate(ctx context.Context, chatJID, msgID string) error {
+	_, err := s.db.ExecContext(ctx, "UPDATE skipped_media SET state = ?, resolved_at = ?, media = NULL, updated_at = ? WHERE chat_jid = ? AND msg_id = ? AND state = ?",
+		SkippedDuplicate, time.Now().Unix(), time.Now().Unix(), chatJID, msgID, SkippedOpen)
+	return err
+}
+
+// ReconcileSkipped resolves open skipped records whose message has since been handled:
+// a photo exists for it (stored, or recorded as another source of a photo already held),
+// or its video_archive row is archived or a duplicate. Videos that are duplicates get the
+// "duplicate" state, everything else "recovered". Idempotent, so it can run at every start.
+func (s *Store) ReconcileSkipped(ctx context.Context) (recovered, duplicate int64, err error) {
+	now := time.Now().Unix()
+	res, err := s.db.ExecContext(ctx, "UPDATE skipped_media SET state = ?, resolved_at = ?, media = NULL, updated_at = ? WHERE state = ? AND media_type = ? AND EXISTS (SELECT 1 FROM video_archive v WHERE v.chat_jid = skipped_media.chat_jid AND v.msg_id = skipped_media.msg_id AND v.status = ?)",
+		SkippedDuplicate, now, now, SkippedOpen, MediaVideo, VideoDuplicate)
+	if err != nil {
+		return 0, 0, err
+	}
+	duplicate, _ = res.RowsAffected()
+	res, err = s.db.ExecContext(ctx, "UPDATE skipped_media SET state = ?, resolved_at = ?, media = NULL, updated_at = ? WHERE state = ? AND (EXISTS (SELECT 1 FROM photo_sources p WHERE p.chat_jid = skipped_media.chat_jid AND p.msg_id = skipped_media.msg_id) OR EXISTS (SELECT 1 FROM video_archive v WHERE v.chat_jid = skipped_media.chat_jid AND v.msg_id = skipped_media.msg_id AND v.status = ?))",
+		SkippedRecovered, now, now, SkippedOpen, VideoArchived)
+	if err != nil {
+		return 0, duplicate, err
+	}
+	recovered, _ = res.RowsAffected()
+	return recovered, duplicate, nil
+}

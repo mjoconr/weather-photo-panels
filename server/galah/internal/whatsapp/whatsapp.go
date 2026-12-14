@@ -315,6 +315,7 @@ func (s *Service) handleMessage(ctx context.Context, dl downloader, e *events.Me
 		TakenAt:    e.Info.Timestamp,
 	}
 	if s.knownFile(ctx, meta) {
+		_ = s.st.MarkSkippedDuplicate(ctx, chat, e.Info.ID)
 		return OutDuplicate, nil
 	}
 	data, err := dl.Download(ctx, img)
@@ -325,7 +326,7 @@ func (s *Service) handleMessage(ctx context.Context, dl downloader, e *events.Me
 	}
 	if _, err := s.ing.Ingest(ctx, data, meta); err != nil {
 		if errors.Is(err, store.ErrDuplicate) {
-			_ = s.st.MarkSkippedRecovered(ctx, chat, e.Info.ID)
+			_ = s.st.MarkSkippedDuplicate(ctx, chat, e.Info.ID)
 			return OutDuplicate, nil
 		}
 		err = fmt.Errorf("ingest: %w", err)

@@ -224,8 +224,12 @@ func (s *Service) retryOne(ctx context.Context, dl downloader, k store.Skipped) 
 			Caption: img.GetCaption(), GroupJID: k.ChatJID, GroupName: s.resolveGroup(ctx, chat), ChatType: store.ChatGroup,
 			AccountJID: s.accountJID(), FileSHA256: fileSHAHex(img), TakenAt: k.TakenAt,
 		}
-		if s.st.HasMessage(ctx, k.ChatJID, k.MsgID) || s.knownFile(ctx, meta) {
+		if s.st.HasMessage(ctx, k.ChatJID, k.MsgID) {
 			_ = s.st.MarkSkippedRecovered(ctx, k.ChatJID, k.MsgID)
+			return true, ""
+		}
+		if s.knownFile(ctx, meta) {
+			_ = s.st.MarkSkippedDuplicate(ctx, k.ChatJID, k.MsgID)
 			return true, ""
 		}
 		dctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
@@ -234,8 +238,12 @@ func (s *Service) retryOne(ctx context.Context, dl downloader, k store.Skipped) 
 		if err != nil {
 			return fail(fmt.Errorf("download: %w", err))
 		}
-		if _, err := s.ing.Ingest(ctx, data, meta); err != nil && !errors.Is(err, store.ErrDuplicate) {
-			return fail(fmt.Errorf("ingest: %w", err))
+		if _, err := s.ing.Ingest(ctx, data, meta); err != nil {
+			if !errors.Is(err, store.ErrDuplicate) {
+				return fail(fmt.Errorf("ingest: %w", err))
+			}
+			_ = s.st.MarkSkippedDuplicate(ctx, k.ChatJID, k.MsgID)
+			return true, ""
 		}
 		_ = s.st.MarkSkippedRecovered(ctx, k.ChatJID, k.MsgID)
 		return true, ""
@@ -265,8 +273,17 @@ func (s *Service) retryOne(ctx context.Context, dl downloader, k store.Skipped) 
 				return false, err.Error()
 			}
 		}
-		if row.Status == store.VideoArchived || row.Status == store.VideoDuplicate {
+		if row.Status == store.VideoDuplicate {
+			_ = s.st.MarkSkippedDuplicate(ctx, k.ChatJID, k.MsgID)
+			return true, ""
+		}
+		if row.Status == store.VideoArchived {
 			_ = s.st.MarkSkippedRecovered(ctx, k.ChatJID, k.MsgID)
+			return true, ""
+		}
+		if prev, ok := s.st.ArchivedVideoByFileSHA(ctx, row.FileSHA256); ok && prev.MsgID != row.MsgID { // already held under another message
+			_ = s.st.FinishVideo(ctx, row.ID, store.VideoDuplicate, prev.Path, prev.StoredSHA, prev.StoredBytes, "same WhatsApp file hash as message "+prev.MsgID)
+			_ = s.st.MarkSkippedDuplicate(ctx, k.ChatJID, k.MsgID)
 			return true, ""
 		}
 		if row.Size > maxVideoBytes {
