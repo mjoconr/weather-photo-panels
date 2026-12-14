@@ -172,6 +172,9 @@ func (s *Store) migrate(ctx context.Context) error {
 			return fmt.Errorf("migrate %s.%s: %w", c[0], c[1], err)
 		}
 	}
+	if err := s.migrateFirstFailed(ctx); err != nil {
+		return fmt.Errorf("migrate first_failed_at: %w", err)
+	}
 	if rec, dup, err := s.ReconcileSkipped(ctx); err != nil {
 		return fmt.Errorf("reconcile skipped records: %w", err)
 	} else if rec+dup > 0 {

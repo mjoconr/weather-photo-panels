@@ -187,11 +187,14 @@ func (s *Store) LastIngestAt(ctx context.Context) time.Time {
 	return time.Unix(t.Int64, 0).UTC()
 }
 
-// FailedDownloadsSince counts not-downloaded records with a download failure (expired,
-// download error, gave up, could not be stored, unavailable) updated since t.
+// FailedDownloadsSince counts not-downloaded records whose download first failed (expired,
+// download error, gave up, could not be stored, unavailable) since t. It uses
+// first_failed_at, which is set once, so an old record that is touched again (history
+// sync, requeue, migration, reconciliation) or fails again after a requeue is not counted
+// again.
 func (s *Store) FailedDownloadsSince(ctx context.Context, t time.Time) int {
 	var n int
-	_ = s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM skipped_media WHERE updated_at >= ? AND reason IN (?, ?, ?, ?, ?)",
+	_ = s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM skipped_media WHERE first_failed_at >= ? AND reason IN (?, ?, ?, ?, ?)",
 		t.Unix(), SkipExpired, SkipDownload, SkipGaveUp, SkipIngest, SkipUnavailable).Scan(&n)
 	return n
 }

@@ -122,8 +122,25 @@ func (s *Store) RecordSkipped(ctx context.Context, k Skipped) error {
 			_, _ = s.db.ExecContext(ctx, "UPDATE skipped_media SET live_photo = 1 WHERE chat_jid = ? AND msg_id = ?", k.ChatJID, k.MsgID)
 		}
 	}()
-	_, err := s.db.ExecContext(ctx, "INSERT INTO skipped_media (id, chat_jid, msg_id, sender_jid, sender_name, taken_at, media_type, reason, attempts, last_error, media, seen_via, state, created_at, updated_at, account_jid)VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'open', ?, ?, ?)ON CONFLICT (chat_jid, msg_id) DO UPDATE SET  reason = CASE WHEN skipped_media.state = 'recovered' THEN skipped_media.reason ELSE excluded.reason END,  attempts = MAX(skipped_media.attempts, excluded.attempts),  last_error = CASE WHEN excluded.last_error <> '' THEN excluded.last_error ELSE skipped_media.last_error END,  media = CASE WHEN skipped_media.reason = 'view_once' OR excluded.reason = 'view_once' THEN NULL ELSE COALESCE(skipped_media.media, excluded.media) END,  sender_name = CASE WHEN skipped_media.sender_name = '' THEN excluded.sender_name ELSE skipped_media.sender_name END,  account_jid = CASE WHEN skipped_media.account_jid = '' THEN excluded.account_jid ELSE skipped_media.account_jid END,  updated_at = excluded.updated_at",
-		k.ID, k.ChatJID, k.MsgID, k.SenderJID, k.SenderName, k.TakenAt.Unix(), k.MediaType, k.Reason, k.Attempts, k.LastError, media, k.SeenVia, now, now, k.Account)
+	_, err := s.db.ExecContext(ctx, "INSERT INTO skipped_media (id, chat_jid, msg_id, sender_jid, sender_name, taken_at, media_type, reason, attempts, last_error, media, seen_via, state, created_at, updated_at, account_jid, first_failed_at)VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'open', ?, ?, ?, CASE WHEN ? IN ('expired', 'download_error', 'gave_up', 'ingest_error', 'unavailable') THEN ? ELSE 0 END)ON CONFLICT (chat_jid, msg_id) DO UPDATE SET  reason = CASE WHEN skipped_media.state = 'recovered' THEN skipped_media.reason ELSE excluded.reason END,  attempts = MAX(skipped_media.attempts, excluded.attempts),  last_error = CASE WHEN excluded.last_error <> '' THEN excluded.last_error ELSE skipped_media.last_error END,  media = CASE WHEN skipped_media.reason = 'view_once' OR excluded.reason = 'view_once' THEN NULL ELSE COALESCE(skipped_media.media, excluded.media) END,  sender_name = CASE WHEN skipped_media.sender_name = '' THEN excluded.sender_name ELSE skipped_media.sender_name END,  account_jid = CASE WHEN skipped_media.account_jid = '' THEN excluded.account_jid ELSE skipped_media.account_jid END,  first_failed_at = CASE WHEN skipped_media.first_failed_at = 0 AND excluded.reason IN ('expired', 'download_error', 'gave_up', 'ingest_error', 'unavailable') AND skipped_media.state <> 'recovered' THEN excluded.created_at ELSE skipped_media.first_failed_at END,  updated_at = excluded.updated_at",
+		k.ID, k.ChatJID, k.MsgID, k.SenderJID, k.SenderName, k.TakenAt.Unix(), k.MediaType, k.Reason, k.Attempts, k.LastError, media, k.SeenVia, now, now, k.Account, k.Reason, now)
+	return err
+}
+
+// migrateFirstFailed adds skipped_media.first_failed_at once and backfills it for records
+// that are download failures with created_at, the time the record was first written.
+// Later writes never move it: a new record gets it when it is first recorded as a failure,
+// and a record first written for another reason (forwarded, say) gets it the first time it
+// turns into a failure.
+func (s *Store) migrateFirstFailed(ctx context.Context) error {
+	has, err := s.hasColumn(ctx, "skipped_media", "first_failed_at")
+	if err != nil || has {
+		return err
+	}
+	if err := s.addColumn(ctx, "skipped_media", "first_failed_at", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, "UPDATE skipped_media SET first_failed_at = created_at WHERE first_failed_at = 0 AND reason IN ('expired', 'download_error', 'gave_up', 'ingest_error', 'unavailable')")
 	return err
 }
 
@@ -137,8 +154,8 @@ func (s *Store) MarkSkippedRecovered(ctx context.Context, chatJID, msgID string)
 
 // SkippedAttempt records a failed retry.
 func (s *Store) SkippedAttempt(ctx context.Context, id, reason, lastErr string) error {
-	_, err := s.db.ExecContext(ctx, "UPDATE skipped_media SET attempts = attempts + 1, reason = ?, last_error = ?, updated_at = ? WHERE id = ?",
-		reason, lastErr, time.Now().Unix(), id)
+	_, err := s.db.ExecContext(ctx, "UPDATE skipped_media SET attempts = attempts + 1, reason = ?, last_error = ?, first_failed_at = CASE WHEN first_failed_at = 0 AND ? IN ('expired', 'download_error', 'gave_up', 'ingest_error', 'unavailable') THEN ? ELSE first_failed_at END, updated_at = ? WHERE id = ?",
+		reason, lastErr, reason, time.Now().Unix(), time.Now().Unix(), id)
 	return err
 }
 

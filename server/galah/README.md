@@ -112,7 +112,7 @@ curl -fsS -H "Authorization: Bearer $GALAH_HEALTH_TOKEN" http://127.0.0.1:8080/h
 }
 ```
 
-`ok` is false when any account has a warning (logged out, or more than 10 days without connecting) or the data directory has less than 1 GiB free. `failed_downloads_24h` counts not-downloaded records whose reason is a download failure (expired, download error, gave up, could not be stored, unavailable) and that changed in the last 24 hours. Times are RFC 3339 in UTC. The HTTP status is 200 whenever the report is returned; use `ok`. `GET /livez` always answers `{"ok":true}`.
+`ok` is false when any account has a warning (logged out, or more than 10 days without connecting) or the data directory has less than 1 GiB free. `failed_downloads_24h` counts not-downloaded records whose reason is a download failure (expired, download error, gave up, could not be stored, unavailable) whose download first failed in the last 24 hours. The time of the first failure is kept, so old records that are touched again (history syncs, requeues, migrations) or fail again after a requeue are not counted again. Times are RFC 3339 in UTC. The HTTP status is 200 whenever the report is returned; use `ok`. `GET /livez` always answers `{"ok":true}`.
 
 ## Forwarded photos and videos per group
 
