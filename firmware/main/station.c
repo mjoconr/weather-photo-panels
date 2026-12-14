@@ -6,37 +6,19 @@
 #include <time.h>
 
 #include "cJSON.h"
-#include "esp_event.h"
 #include "esp_http_client.h"
 #include "esp_log.h"
-#include "esp_netif.h"
 #include "esp_sntp.h"
 #include "esp_timer.h"
-#include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
-#include "freertos/event_groups.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
-#include "nvs.h"
-#include "nvs_flash.h"
+#include "wifi_setup.h"
 
+/* wifi_secret.h is optional. It can set the weather URLs below and seed the
+ * Wi-Fi credentials (wifi_setup.c). */
 #if __has_include("wifi_secret.h")
 #include "wifi_secret.h"
-#endif
-
-/* Compatibility: older private wifi_secret.h files used the PINEVIEW_WIFI_*
- * names. Honour them when the new names are not defined. */
-#if !defined(WEATHER_PANEL_WIFI_SSID) && defined(PINEVIEW_WIFI_SSID)
-#define WEATHER_PANEL_WIFI_SSID PINEVIEW_WIFI_SSID
-#endif
-#if !defined(WEATHER_PANEL_WIFI_PASSWORD) && defined(PINEVIEW_WIFI_PASSWORD)
-#define WEATHER_PANEL_WIFI_PASSWORD PINEVIEW_WIFI_PASSWORD
-#endif
-#ifndef WEATHER_PANEL_WIFI_SSID
-#define WEATHER_PANEL_WIFI_SSID ""
-#endif
-#ifndef WEATHER_PANEL_WIFI_PASSWORD
-#define WEATHER_PANEL_WIFI_PASSWORD ""
 #endif
 
 static const char *TAG = "station";
@@ -58,13 +40,10 @@ static const char *DISPLAY_URL = WEATHER_DISPLAY_URL;
 static const char *FORECAST_URL = WEATHER_FORECAST_URL;
 static const char *RSS_URL = WEATHER_RSS_URL;
 
-#define WIFI_CONNECTED_BIT BIT0
 #define BODY_CAP 16384
 #define FORECAST_MS (30 * 60 * 1000)
 #define CONDITIONS_MS (60 * 1000)
 
-static EventGroupHandle_t s_wifi;
-static esp_netif_t *s_netif;
 static SemaphoreHandle_t s_lock;
 static uint32_t s_seq;
 static weather_t s_wx;
@@ -74,7 +53,7 @@ static bool s_clock_started;
 static void publish_status(const char *status)
 {
     xSemaphoreTake(s_lock, portMAX_DELAY);
-    if (!s_wx.valid) {
+    if (!s_wx.valid && strcmp(s_wx.status, status) != 0) {
         snprintf(s_wx.status, sizeof(s_wx.status), "%s", status);
         s_seq++;
     }
@@ -113,78 +92,6 @@ uint32_t station_copy(weather_t *out)
     return seq;
 }
 
-static void wifi_event(void *arg, esp_event_base_t base, int32_t id, void *data)
-{
-    (void)arg;
-    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_CONNECTED) {
-        esp_wifi_set_ps(WIFI_PS_NONE);
-    } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
-        const wifi_event_sta_disconnected_t *disc = data;
-        ESP_LOGW(TAG, "disconnected reason %u", disc ? disc->reason : 0);
-        xEventGroupClearBits(s_wifi, WIFI_CONNECTED_BIT);
-        esp_wifi_connect();
-    } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
-        xEventGroupSetBits(s_wifi, WIFI_CONNECTED_BIT);
-    }
-}
-
-/* NVS namespace holding the saved Wi-Fi credentials (keys "ssid", "pass").
- * Earlier builds used "pineview"; credentials stored there are copied to
- * "wxpanel" once, so an already-provisioned panel keeps its Wi-Fi. */
-#define WIFI_NVS_NAMESPACE "wxpanel"
-#define WIFI_NVS_NAMESPACE_LEGACY "pineview"
-
-static void save_credentials(const char *ssid, const char *pass)
-{
-    nvs_handle_t handle;
-    if (nvs_open(WIFI_NVS_NAMESPACE, NVS_READWRITE, &handle) == ESP_OK) {
-        nvs_set_str(handle, "ssid", ssid);
-        nvs_set_str(handle, "pass", pass);
-        nvs_commit(handle);
-        nvs_close(handle);
-    }
-}
-
-static bool read_credentials(const char *ns, char *ssid, size_t ssid_len, char *pass, size_t pass_len)
-{
-    ssid[0] = '\0';
-    pass[0] = '\0';
-    nvs_handle_t handle;
-    if (nvs_open(ns, NVS_READONLY, &handle) != ESP_OK) {
-        return false;
-    }
-    size_t n = ssid_len;
-    esp_err_t err = nvs_get_str(handle, "ssid", ssid, &n);
-    n = pass_len;
-    if (err == ESP_OK && nvs_get_str(handle, "pass", pass, &n) != ESP_OK) {
-        pass[0] = '\0';
-    }
-    nvs_close(handle);
-    return err == ESP_OK && ssid[0] != '\0';
-}
-
-static bool load_credentials(char *ssid, size_t ssid_len, char *pass, size_t pass_len)
-{
-    ssid[0] = '\0';
-    pass[0] = '\0';
-    if (WEATHER_PANEL_WIFI_SSID[0] != '\0') {
-        save_credentials(WEATHER_PANEL_WIFI_SSID, WEATHER_PANEL_WIFI_PASSWORD);
-        snprintf(ssid, ssid_len, "%s", WEATHER_PANEL_WIFI_SSID);
-        snprintf(pass, pass_len, "%s", WEATHER_PANEL_WIFI_PASSWORD);
-        return true;
-    }
-
-    if (read_credentials(WIFI_NVS_NAMESPACE, ssid, ssid_len, pass, pass_len)) {
-        return true;
-    }
-    if (read_credentials(WIFI_NVS_NAMESPACE_LEGACY, ssid, ssid_len, pass, pass_len)) {
-        save_credentials(ssid, pass);
-        ESP_LOGI(TAG, "migrated saved Wi-Fi credentials to NVS namespace %s", WIFI_NVS_NAMESPACE);
-        return true;
-    }
-    return false;
-}
-
 static void start_clock(void)
 {
     if (s_clock_started) {
@@ -196,39 +103,6 @@ static void start_clock(void)
     esp_sntp_setservername(0, "pool.ntp.org");
     esp_sntp_init();
     s_clock_started = true;
-}
-
-static bool join_wifi(const char *ssid, const char *pass)
-{
-    s_wifi = xEventGroupCreate();
-    esp_netif_init();
-    ESP_ERROR_CHECK(esp_event_loop_create_default());
-    s_netif = esp_netif_create_default_wifi_sta();
-
-    wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
-    ESP_ERROR_CHECK(esp_wifi_init(&init));
-    ESP_ERROR_CHECK(esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID, wifi_event, NULL, NULL));
-    ESP_ERROR_CHECK(esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP, wifi_event, NULL, NULL));
-
-    wifi_config_t cfg = {0};
-    snprintf((char *)cfg.sta.ssid, sizeof(cfg.sta.ssid), "%s", ssid);
-    snprintf((char *)cfg.sta.password, sizeof(cfg.sta.password), "%s", pass);
-    cfg.sta.threshold.authmode = pass[0] ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
-    cfg.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;
-    cfg.sta.pmf_cfg.capable = true;
-
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
-    ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
-    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &cfg));
-    ESP_ERROR_CHECK(esp_wifi_start());
-    ESP_ERROR_CHECK(esp_wifi_set_ps(WIFI_PS_NONE));
-    ESP_ERROR_CHECK(esp_wifi_connect());
-
-    EventBits_t bits = xEventGroupWaitBits(s_wifi, WIFI_CONNECTED_BIT, pdFALSE, pdTRUE, pdMS_TO_TICKS(20000));
-    if ((bits & WIFI_CONNECTED_BIT) != 0) {
-        start_clock();
-    }
-    return (bits & WIFI_CONNECTED_BIT) != 0;
 }
 
 static int http_get(const char *url)
@@ -690,39 +564,32 @@ static bool fetch_conditions(void)
     return false;
 }
 
+static void publish_link_status(void)
+{
+    wifi_setup_status_t st;
+    wifi_setup_status(&st);
+    if (st.portal) {
+        publish_status("Wi-Fi setup");
+    } else if (st.has_credentials) {
+        publish_status("Joining Wi-Fi");
+    } else {
+        publish_status("Wi-Fi not set");
+    }
+}
+
 static void station_task(void *arg)
 {
     (void)arg;
-    esp_err_t err = nvs_flash_init();
-    if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_ERROR_CHECK(nvs_flash_erase());
-        ESP_ERROR_CHECK(nvs_flash_init());
-    }
-
-    char ssid[33];
-    char pass[65];
-    if (!load_credentials(ssid, sizeof(ssid), pass, sizeof(pass))) {
-        ESP_LOGW(TAG, "no Wi-Fi credentials");
-        publish_status("Wi-Fi not set");
-        vTaskDelete(NULL);
-        return;
-    }
-
-    publish_status("Joining Wi-Fi");
-    ESP_LOGI(TAG, "joining %s", ssid);
-    if (!join_wifi(ssid, pass)) {
-        publish_status("Wi-Fi failed");
-    }
+    /* NVS, credentials, joining and the phone setup live in wifi_setup.c. */
+    wifi_setup_start();
 
     bool have = false;
     int64_t next_forecast = 0;
     while (true) {
-        EventBits_t bits = xEventGroupWaitBits(s_wifi, WIFI_CONNECTED_BIT, pdFALSE, pdTRUE, 0);
-        if ((bits & WIFI_CONNECTED_BIT) == 0) {
+        if (!wifi_setup_wait_connected(have ? 5000 : 1000)) {
             if (!have) {
-                publish_status("Joining Wi-Fi");
+                publish_link_status();
             }
-            vTaskDelay(pdMS_TO_TICKS(5000));
             continue;
         }
         start_clock();

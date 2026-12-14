@@ -12,7 +12,8 @@ firmware/
     jc4827w543/         4.3″ ESP32-S3: partition table + sdkconfig.defaults   (implemented)
     jc1060p470/         7″ ESP32-P4: partition table + sdkconfig.defaults     (placeholder)
     jc8012p4a1/         10.1″ ESP32-P4: partition table + sdkconfig.defaults  (placeholder)
-  main/                 application: app_main.c, station.c (weather client), ui.c (LVGL pages)
+  main/                 application: app_main.c, station.c (weather client), ui.c (LVGL pages),
+                        wifi_setup.c / wifi_portal.c / ui_wifi.c (Wi-Fi and phone setup, shared)
   components/           esp_lcd_nv3041a, the 4.3″ panel's QSPI LCD driver
   scripts/              build.sh and flash.sh
   tools/                make_flash_bundle.py
@@ -48,13 +49,106 @@ Design decisions are in [../docs/FIRMWARE-DECISIONS.md](../docs/FIRMWARE-DECISIO
 
 ```sh
 cp firmware/main/wifi_secret.example.h firmware/main/wifi_secret.h
-# edit wifi_secret.h: Wi-Fi name and password, and your weather URLs
+# edit wifi_secret.h: your weather URLs, and optionally the Wi-Fi name and password
 ```
 
-`wifi_secret.h` is gitignored. See [../weather-sources/README.md](../weather-sources/README.md)
+`wifi_secret.h` is gitignored. The Wi-Fi lines are optional: you can set Wi-Fi
+from a phone instead (see [Wi-Fi setup from a phone](#wi-fi-setup-from-a-phone)). See [../weather-sources/README.md](../weather-sources/README.md)
 for the URLs. The built-in defaults are `weather.example.com` placeholders, so set your own URLs.
 The timezone is currently fixed in `start_clock()` in `main/station.c` (South Australia).
 Change it for your location.
+
+## Wi-Fi setup from a phone
+
+The panel can be put on Wi-Fi without editing `wifi_secret.h`. The code is in
+`main/wifi_setup.c` (credentials, joining, the hotspot), `main/wifi_portal.c`
+(setup page and DNS) and `main/ui_wifi.c` (the on-screen view), shared by every board.
+
+**When it starts**
+
+- No saved network (a fresh panel with no Wi-Fi in `wifi_secret.h`): at once,
+  and it stays up until a network works.
+- The saved network has not connected 60 s after boot. The panel keeps
+  retrying that network in the background, so after a router outage it
+  rejoins by itself and the hotspot closes.
+- On request: hold a finger on the screen for 5 s and choose **Set up** in the
+  "Wi-Fi setup?" dialog. That setup closes after 10 minutes, with **Close**, or
+  once a new network works. The same dialog has **Forget Wi-Fi**, which erases
+  the saved network and starts setup.
+
+**Using it**
+
+1. The screen shows **Wi-Fi setup**, a hotspot name `WeatherPanel-XXXX` (the last
+   MAC bytes), its password, and a QR code.
+2. Scan the QR code with the phone camera, or join the hotspot by hand and type
+   the password.
+3. The phone opens the setup page by itself (captive portal). If it does not,
+   browse to `http://192.168.4.1`.
+4. Pick your network from the list (or type its name), enter the password and
+   tap **Save and connect**. The panel tries it and reports on the page and on
+   screen. A wrong password is reported and nothing is saved. On success the
+   network is saved and the hotspot closes after a few seconds.
+
+When the panel joins your router it moves to the router's channel, and the
+phone may drop off the hotspot before the page shows the result. The panel's
+screen always shows the result.
+
+**Security**
+
+- The hotspot is WPA2 with a random 8-character password, new for each setup
+  and shown only on the panel's screen, so your home Wi-Fi password never
+  crosses the air unencrypted and only someone who can see the screen can join.
+- The setup page and its DNS answer only on the hotspot address. While setup is
+  open on a panel that is also on your home network, the page is not reachable
+  from the home network.
+- Nothing runs when setup is closed.
+
+**Where the credentials come from**
+
+Saved credentials live in NVS (namespace `wxpanel`, keys `ssid`/`pass`; the namespace
+used by earlier builds is migrated once). `wifi_secret.h` is optional. Its
+`WEATHER_PANEL_WIFI_*` values are a **seed, not an override**: they are copied
+into NVS only when this build's values differ from the ones seeded before (NVS
+key `seed` keeps a hash). So:
+
+- first boot with `wifi_secret.h` values: they are saved and used;
+- reboot: the saved network is used, including one set from the phone;
+- reflash with the **same** `wifi_secret.h`: the saved (phone) network is kept;
+- reflash with **changed** `wifi_secret.h` values: they are seeded once again;
+- **Forget Wi-Fi** stays forgotten across reboots. To start from scratch, use
+  `flash.sh --erase`.
+
+The weather URLs are still set at build time in `wifi_secret.h`; the phone page only sets Wi-Fi.
+
+**Settings** (`idf.py menuconfig`, "Weather panel Wi-Fi setup"):
+`CONFIG_WEATHER_WIFI_SETUP` (on; turn off for a station-only build),
+`..._BOOT_TIMEOUT_S` (60), `..._IDLE_TIMEOUT_S` (600), `..._LONG_PRESS_MS` (5000).
+The QR code needs `CONFIG_LV_USE_QRCODE`, which `sdkconfig.defaults` turns on.
+
+**ESP32-P4 boards (7″, 10.1″)**: their Wi-Fi is the ESP32-C6 through
+`esp_wifi_remote` + `esp_hosted`, which expose the same `esp_wifi` API including
+SoftAP and STA+SoftAP (esp_hosted ships a SoftAP example for P4 hosts), so this
+module should run there unchanged. It has not been built or tried on them yet,
+because those boards have no application. If SoftAP turns out not to work over
+the C6 link, build them with `CONFIG_WEATHER_WIFI_SETUP=n`.
+
+**Manual test checklist**
+
+1. First boot, no credentials: `flash.sh --erase` with an empty `wifi_secret.h`
+   (or none). The setup screen appears; join with the QR code; the page lists
+   networks; save the right password. Expect "Connected to ..." on the page and screen,
+   the hotspot gone after about 8 s, then weather. Reboot: it rejoins with no setup.
+2. Wrong password: in setup, enter a wrong password. Expect "Wrong password for
+   ...?" on the page and screen, nothing saved, and the form ready to try again.
+3. Router down: power the router off, reboot the panel. After about 60 s the
+   setup screen appears and says it is still trying. Power the router on. The panel
+   rejoins within about 20 s and the setup screen closes by itself.
+4. Long-press: hold the screen for 5 s, choose **Set up**, then **Close**; the
+   weather is back and Wi-Fi was never dropped. Repeat and choose **Forget Wi-Fi**:
+   the setup screen appears with no **Close** button and survives a reboot.
+5. iPhone: join the hotspot from the camera QR code. The sign-in sheet should pop up
+   on its own. Android: the "Sign in to network" notification should open the
+   same page.
 
 ## Build
 

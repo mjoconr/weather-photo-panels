@@ -9,6 +9,7 @@
 #include "esp_timer.h"
 #include "lvgl.h"
 #include "station.h"
+#include "ui_wifi.h"
 
 #define COL_BG 0x0c1014
 #define COL_BAR 0x10161c
@@ -86,6 +87,12 @@ static void show_page(int page)
 
 void ui_pointer(int x, int y, bool down)
 {
+    /* Long-press for Wi-Fi setup, and the setup view, own the touch. */
+    if (ui_wifi_pointer(x, y, down)) {
+        s_down = false;
+        s_dragged = true;
+        return;
+    }
     if (down) {
         if (!s_down) {
             s_down = true;
@@ -1030,6 +1037,7 @@ void ui_init(void)
 
 void ui_tick(void)
 {
+    ui_wifi_tick();
     weather_t latest;
     uint32_t seq = station_copy(&latest);
     if (seq != s_seq) {

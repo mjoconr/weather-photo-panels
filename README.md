@@ -50,7 +50,7 @@ pressure with a 3-hour trend, wind, rain, today's high and low, and a 5-day fore
 
    ```sh
    cp firmware/main/wifi_secret.example.h firmware/main/wifi_secret.h
-   # edit it: Wi-Fi name/password and WEATHER_DISPLAY_URL / WEATHER_FORECAST_URL
+   # edit it: WEATHER_DISPLAY_URL / WEATHER_FORECAST_URL (Wi-Fi name/password optional)
    ./firmware/scripts/build.sh jc4827w543
    ./firmware/scripts/flash.sh --board jc4827w543 --port /dev/cu.usbmodemXXXX
    ```
@@ -58,6 +58,13 @@ pressure with a 3-hour trend, wind, rain, today's high and low, and a 5-day fore
 The default weather URLs in the firmware are `weather.example.com` placeholders
 (see [weather-sources/README.md](weather-sources/README.md)). **Set your own** in `wifi_secret.h`,
 or the panel will have no weather to show.
+
+**First-time Wi-Fi from your phone.** You don't have to put Wi-Fi in `wifi_secret.h`.
+A panel with no saved Wi-Fi shows **Wi-Fi setup** with a hotspot name
+(`WeatherPanel-XXXX`), a password and a QR code. Scan the code with your phone camera,
+and a setup page opens where you pick your network and type its password. To change
+networks later, hold the screen for 5 seconds. Details are in
+[firmware/README.md](firmware/README.md#wi-fi-setup-from-a-phone).
 
 To see the layout without hardware:
 

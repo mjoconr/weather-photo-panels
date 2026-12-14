@@ -2,3 +2,8 @@
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_COMPILER_OPTIMIZATION_PERF=y
 CONFIG_FREERTOS_HZ=1000
+
+# Wi-Fi setup from a phone (firmware/main/wifi_setup.c): the setup view draws
+# the hotspot's QR code, and phones send long headers to the captive portal.
+CONFIG_LV_USE_QRCODE=y
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=2048

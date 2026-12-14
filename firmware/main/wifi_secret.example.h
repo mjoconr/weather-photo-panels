@@ -1,10 +1,16 @@
 #pragma once
 
 /* Copy this file to wifi_secret.h in the same directory. wifi_secret.h is
- * gitignored. The firmware copies these into NVS on boot and does not keep
- * them in the repository.
- * Older copies of this file used different names for these two settings;
- * those old names still work. */
+ * gitignored. Everything in it is optional.
+ *
+ * Wi-Fi: you can leave these empty and set the Wi-Fi from your phone instead
+ * (the panel starts a "WeatherPanel-XXXX" hotspot; see firmware/README.md).
+ * If you fill them in, they are only a first-boot seed: the firmware copies
+ * them into flash (NVS) the first time it boots with these values, and after
+ * that the saved network wins. A network chosen on the phone therefore
+ * survives reboots. Changing these values and reflashing seeds them again
+ * once. Older copies of this file used different names for these two
+ * settings; those old names still work. */
 #define WEATHER_PANEL_WIFI_SSID ""
 #define WEATHER_PANEL_WIFI_PASSWORD ""
 

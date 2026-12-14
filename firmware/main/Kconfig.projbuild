@@ -1,0 +1,38 @@
+menu "Weather panel Wi-Fi setup"
+
+    config WEATHER_WIFI_SETUP
+        bool "Wi-Fi setup from a phone (hotspot + captive portal)"
+        default y
+        help
+            When the panel has no saved Wi-Fi, cannot join its saved network
+            for WEATHER_WIFI_SETUP_BOOT_TIMEOUT_S seconds after boot, or the
+            screen is long-pressed, it starts a WPA2 hotspot called
+            WeatherPanel-XXXX with a password shown on screen (and as a QR
+            code). Joining it from a phone opens a page that sets the Wi-Fi.
+            Needs SoftAP/APSTA support in the Wi-Fi driver (native on the
+            ESP32-S3; on the ESP32-P4 boards it goes through esp_wifi_remote /
+            esp_hosted to the ESP32-C6). Turn off to build a station-only image
+            that uses only wifi_secret.h / saved credentials.
+
+    config WEATHER_WIFI_SETUP_BOOT_TIMEOUT_S
+        int "Seconds after boot before setup opens if Wi-Fi has not connected"
+        depends on WEATHER_WIFI_SETUP
+        range 15 3600
+        default 60
+
+    config WEATHER_WIFI_SETUP_IDLE_TIMEOUT_S
+        int "Seconds a setup opened from the screen stays up"
+        depends on WEATHER_WIFI_SETUP
+        range 60 7200
+        default 600
+        help
+            Only applies when the panel already has a saved network. With no
+            saved network, setup stays up until it succeeds.
+
+    config WEATHER_WIFI_SETUP_LONG_PRESS_MS
+        int "Long-press time to ask for Wi-Fi setup (ms)"
+        depends on WEATHER_WIFI_SETUP
+        range 1000 15000
+        default 5000
+
+endmenu
