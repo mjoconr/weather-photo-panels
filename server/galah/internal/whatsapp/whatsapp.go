@@ -1,5 +1,5 @@
-// Package whatsapp links the owner's own WhatsApp account as a companion device and
-// harvests photos from explicitly enabled groups.
+// Package whatsapp links one or more of the family's own WhatsApp accounts as companion
+// devices and harvests photos from groups explicitly enabled per account.
 //
 // The listener is strictly read-only:
 //   - it never sends messages and never calls MarkRead;
@@ -8,8 +8,9 @@
 //   - DMs, status updates, view-once media, and every group not enabled in
 //     watched_groups are ignored before any media is downloaded.
 //
-// The only outbound traffic besides the encrypted socket is media download from
-// WhatsApp's CDN and, if the admin clicks "Unlink", a Logout. History sync (see
+// The only outbound traffic besides the encrypted sockets is media download from
+// WhatsApp's CDN, pairing a new device when the admin asks for it, and, if the admin
+// clicks "Unlink" on an account, a Logout of that account's device. History sync (see
 // backfill.go) is received, never requested: galah does not ask the phone for older
 // messages or for re-uploads of expired media.
 package whatsapp
@@ -70,10 +71,11 @@ type Status struct {
 	LastError string
 }
 
-// Group is a joined WhatsApp group.
+// Group is a joined WhatsApp group, as seen by one linked account.
 type Group struct {
-	JID  string
-	Name string
+	Account string // account JID (user JID, no device part)
+	JID     string
+	Name    string
 }
 
 // Ingester is the part of photos.Ingestor the listener needs.
@@ -94,7 +96,7 @@ type downloader interface {
 // Logf is used for human-readable log lines.
 type Logf func(format string, args ...any)
 
-// Service owns the whatsmeow client.
+// Service owns one whatsmeow client per linked account.
 type Service struct {
 	st        *store.Store
 	ing       Ingester
@@ -105,27 +107,35 @@ type Service struct {
 	stopLoop  context.CancelFunc
 
 	mu         sync.Mutex
-	client     *whatsmeow.Client
+	accts      map[string]*acct // running clients by account JID (user JID, no device part)
+	pairClient *whatsmeow.Client
 	qr         []byte
 	pairing    bool
-	connecting bool
-	connected  bool
-	lastErr    string
+	pairErr    string
 	sem        chan struct{}
 
 	bfRun sync.Mutex    // serialises backfill runs
 	pace  time.Duration // pause between backfill downloads
 
 	// overridable for tests
-	dl            downloader // nil = the connected whatsmeow client
+	dl            downloader // nil = a connected whatsmeow client
 	resolveSender func(ctx context.Context, info types.MessageInfo) string
 	resolveGroup  func(ctx context.Context, jid types.JID) string
-	account       func() string // linked account JID; nil = from the connected client
+	account       func() string // linked account JID when the context carries none; nil = the primary client
 
 	videoDir  string // where archived videos live; "" disables the video archive
 	vidRun    sync.Mutex
 	vidAgain  atomic.Bool
 	freeBytes func(dir string) uint64 // free disk space; nil = ask the OS (tests override)
+}
+
+// acct is the running state of one linked account.
+type acct struct {
+	jid        string
+	client     *whatsmeow.Client // nil once WhatsApp logged the device out
+	connected  bool
+	connecting bool
+	lastErr    string
 }
 
 // Options configure New.
@@ -137,7 +147,7 @@ type Options struct {
 }
 
 // New opens the session store. rootCtx bounds background work. Call Start to
-// reconnect an already-paired device.
+// reconnect the already-paired accounts.
 func New(rootCtx context.Context, opt Options, st *store.Store, ing Ingester) (*Service, error) {
 	if opt.LogLevel == "" {
 		opt.LogLevel = "WARN"
@@ -162,34 +172,19 @@ func New(rootCtx context.Context, opt Options, st *store.Store, ing Ingester) (*
 	return s, nil
 }
 
-// Start reconnects if a device is already paired; otherwise it does nothing.
-func (s *Service) Start(ctx context.Context) error {
-	dev, err := s.container.GetFirstDevice(ctx)
-	if err != nil {
-		return err
-	}
-	if dev.ID == nil {
-		return nil
-	}
-	// connect as the newest stored pairing, not whatsmeow's "first" (oldest) row
-	if devs, err := s.devicesNewestFirst(ctx, types.EmptyJID); err == nil && len(devs) > 0 {
-		s.logf("whatsapp: %d stored device(s) %v: connecting as the newest, %s", len(devs), deviceIDs(devs), devs[0].ID)
-		dev = devs[0]
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.client = s.buildClient(dev)
-	return s.connectLocked()
-}
-
-// Close drops the socket (without unlinking the device) and closes the session store.
+// Close drops every socket (without unlinking any device) and closes the session store.
 func (s *Service) Close() error {
 	if s.stopLoop != nil {
 		s.stopLoop()
 	}
 	s.mu.Lock()
-	if s.client != nil {
-		s.client.Disconnect()
+	for _, a := range s.accts {
+		if a.client != nil {
+			a.client.Disconnect()
+		}
+	}
+	if s.pairClient != nil {
+		s.pairClient.Disconnect()
 	}
 	s.mu.Unlock()
 	return s.container.Close()
@@ -202,69 +197,98 @@ func (s *Service) buildClient(dev *wastore.Device) *whatsmeow.Client {
 		id = *dev.ID
 	}
 	c.AddEventHandler(func(evt any) {
-		s.handleEvent(c, evt)
-		if lo, ok := evt.(*events.LoggedOut); ok {
-			go s.onLoggedOut(c, id, lo)
+		switch e := evt.(type) {
+		case *events.PairSuccess:
+			id = e.ID
+			s.onPaired(c, e)
+		case *events.LoggedOut:
+			s.onLoggedOut(c, id, e)
+		default:
+			s.handleEvent(c, evt)
 		}
 	})
 	return c
 }
 
-func (s *Service) connectLocked() error {
-	s.connecting = true
-	s.lastErr = ""
-	if err := s.client.Connect(); err != nil {
-		s.connecting = false
-		s.lastErr = err.Error()
-		return err
-	}
-	return nil
-}
-
 func (s *Service) handleEvent(c *whatsmeow.Client, evt any) {
+	acc := s.accountOf(c)
+	ctx := s.rootContext()
 	switch e := evt.(type) {
 	case *events.Connected:
-		s.mu.Lock()
-		s.connected, s.connecting, s.pairing, s.qr, s.lastErr = true, false, false, nil, ""
-		s.mu.Unlock()
-		s.logf("whatsapp: connected")
-		go s.RunBackfill(s.rootContext()) // groups already ticked: pick up pending history
+		s.updateAcct(acc, c, func(a *acct) { a.connected, a.connecting, a.lastErr = true, false, "" })
+		if acc != "" {
+			_ = s.st.SetAccountStatus(ctx, acc, store.AccountConnected, "")
+			if c.Store != nil {
+				_ = s.st.SetAccountPushName(ctx, acc, c.Store.PushName)
+			}
+		}
+		s.logf("whatsapp: %s connected", logAcct(acc))
+		go s.RunBackfill(ctx) // groups already ticked: pick up pending history
 	case *events.Disconnected:
-		s.mu.Lock()
-		s.connected = false
-		s.mu.Unlock()
-		s.logf("whatsapp: disconnected")
-	case *events.PairSuccess:
-		s.mu.Lock()
-		s.pairing, s.qr = false, nil
-		s.mu.Unlock()
-		s.logf("whatsapp: paired as %s", e.ID)
-	case *events.LoggedOut:
-		s.mu.Lock()
-		s.connected, s.connecting, s.pairing, s.qr = false, false, false, nil
-		s.lastErr = "logged out from the phone (relink needed)"
-		s.mu.Unlock()
-		s.logf("whatsapp: logged out (reason %v)", e.Reason)
+		s.updateAcct(acc, c, func(a *acct) { a.connected = false })
+		if acc != "" {
+			_ = s.st.SetAccountStatus(ctx, acc, store.AccountDisconnected, "connection lost")
+		}
+		s.logf("whatsapp: %s disconnected", logAcct(acc))
+	case *events.StreamReplaced:
+		s.updateAcct(acc, c, func(a *acct) { a.connected, a.lastErr = false, "replaced by another connection of the same device" })
+		if acc != "" {
+			_ = s.st.SetAccountStatus(ctx, acc, store.AccountDisconnected, "stream replaced")
+		}
 	case *events.ConnectFailure:
-		s.mu.Lock()
-		s.lastErr = fmt.Sprintf("connect failure: %v", e.Reason)
-		s.mu.Unlock()
+		why := fmt.Sprintf("connect failure: %v", e.Reason)
+		s.updateAcct(acc, c, func(a *acct) { a.lastErr = why })
+		if acc != "" {
+			_ = s.st.SetAccountStatus(ctx, acc, store.AccountDisconnected, why)
+		}
+		s.logf("whatsapp: %s %s", logAcct(acc), why)
 	case *events.Message:
-		go s.process(c, e)
+		go s.process(c, acc, e)
 	case *events.HistorySync:
-		go s.handleHistory(c, e)
+		go s.handleHistory(c, acc, e)
 	}
 }
 
-func (s *Service) process(c *whatsmeow.Client, e *events.Message) {
-	// Cheap pre-filter so we never even queue work for DMs or unwatched groups.
-	if !e.Info.IsGroup || !s.st.GroupEnabled(s.rootCtx, e.Info.Chat.String()) {
+func logAcct(acc string) string {
+	if acc == "" {
+		return "pairing device"
+	}
+	return "account " + acc
+}
+
+// updateAcct changes the running state of acc if c is still its client.
+func (s *Service) updateAcct(acc string, c *whatsmeow.Client, f func(*acct)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if a := s.accts[acc]; a != nil && a.client == c {
+		f(a)
+	}
+}
+
+// accountOf names the account a client belongs to ("" = an unfinished pairing).
+func (s *Service) accountOf(c *whatsmeow.Client) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for jid, a := range s.accts {
+		if a.client == c {
+			return jid
+		}
+	}
+	if c != nil && c != s.pairClient && c.Store != nil && c.Store.ID != nil {
+		return c.Store.ID.ToNonAD().String()
+	}
+	return ""
+}
+
+func (s *Service) process(c *whatsmeow.Client, acc string, e *events.Message) {
+	ctx, cancel := context.WithTimeout(withAccount(s.rootContext(), acc), 2*time.Minute)
+	defer cancel()
+	// Cheap pre-filter so we never even queue work for DMs or chats this account did not tick.
+	if !e.Info.IsGroup || !s.chatEnabled(ctx, e.Info.Chat.String()) {
 		return
 	}
 	s.sem <- struct{}{}
 	defer func() { <-s.sem }()
-	ctx, cancel := context.WithTimeout(s.rootCtx, 2*time.Minute)
-	defer cancel()
 	out, err := s.handleMessage(ctx, c, e)
 	switch {
 	case err != nil:
@@ -274,13 +298,27 @@ func (s *Service) process(c *whatsmeow.Client, e *events.Message) {
 	}
 }
 
+// chatEnabled reports whether the account handling ctx ticked the chat (any account
+// when ctx carries none).
+func (s *Service) chatEnabled(ctx context.Context, chat string) bool {
+	if acc := s.accountJID(ctx); acc != "" {
+		return s.st.GroupEnabledFor(ctx, acc, chat)
+	}
+	return s.st.GroupEnabled(ctx, chat)
+}
+
+// includeForwarded is the forwarded setting of the chat for the account handling ctx.
+func (s *Service) includeForwarded(ctx context.Context, chat string) bool {
+	return s.st.IncludeForwardedFor(ctx, s.accountJID(ctx), chat)
+}
+
 // handleMessage decides whether a message is an image worth keeping and ingests it.
 func (s *Service) handleMessage(ctx context.Context, dl downloader, e *events.Message) (string, error) {
 	if !e.Info.IsGroup {
 		return OutNotGroup, nil
 	}
 	chat := e.Info.Chat.String()
-	if !s.st.GroupEnabled(ctx, chat) {
+	if !s.chatEnabled(ctx, chat) {
 		return OutUnwatched, nil
 	}
 	live := unwrapAssociated(e) // the motion part of a live photo arrives wrapped
@@ -310,7 +348,7 @@ func (s *Service) handleMessage(ctx context.Context, dl downloader, e *events.Me
 		GroupJID:   chat,
 		GroupName:  s.resolveGroup(ctx, e.Info.Chat),
 		ChatType:   store.ChatGroup,
-		AccountJID: s.accountJID(),
+		AccountJID: s.accountJID(ctx),
 		FileSHA256: fileSHAHex(img),
 		TakenAt:    e.Info.Timestamp,
 	}
@@ -337,13 +375,36 @@ func (s *Service) handleMessage(ctx context.Context, dl downloader, e *events.Me
 	return OutIngested, nil
 }
 
-// accountJID is the linked WhatsApp account that received a message ("" when unknown).
-func (s *Service) accountJID() string {
+type accountKey struct{}
+
+// withAccount marks ctx as work for one linked account.
+func withAccount(ctx context.Context, acc string) context.Context {
+	if acc == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, accountKey{}, acc)
+}
+
+// accountJID is the linked WhatsApp account that received a message ("" when unknown):
+// the account carried by ctx, else the test hook, else the primary account.
+func (s *Service) accountJID(ctx context.Context) string {
+	if acc, _ := ctx.Value(accountKey{}).(string); acc != "" {
+		return acc
+	}
 	if s.account != nil {
 		return s.account()
 	}
-	if c := s.currentClient(); c != nil && c.Store != nil && c.Store.ID != nil {
+	if c := s.primaryClient(); c != nil && c.Store != nil && c.Store.ID != nil {
 		return c.Store.ID.ToNonAD().String()
+	}
+	return ""
+}
+
+func firstNonEmpty(v ...string) string {
+	for _, x := range v {
+		if x != "" {
+			return x
+		}
 	}
 	return ""
 }
@@ -370,14 +431,45 @@ func (s *Service) knownFile(ctx context.Context, m photos.Meta) bool {
 	return ok && k.KnownFile(ctx, m)
 }
 
-func (s *Service) currentClient() *whatsmeow.Client {
+// primaryClient is a connected client (the account with the lowest JID first), else any
+// running client, else nil.
+func (s *Service) primaryClient() *whatsmeow.Client {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.client
+	keys := make([]string, 0, len(s.accts))
+	for k := range s.accts {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var fallback *whatsmeow.Client
+	for _, k := range keys {
+		a := s.accts[k]
+		if a.client == nil {
+			continue
+		}
+		if a.connected && a.client.IsConnected() {
+			return a.client
+		}
+		if fallback == nil {
+			fallback = a.client
+		}
+	}
+	return fallback
+}
+
+// clientFor is the account's client if it is running, else the primary client.
+func (s *Service) clientFor(acc string) *whatsmeow.Client {
+	s.mu.Lock()
+	a := s.accts[acc]
+	s.mu.Unlock()
+	if a != nil && a.client != nil {
+		return a.client
+	}
+	return s.primaryClient()
 }
 
 func (s *Service) defaultSender(ctx context.Context, info types.MessageInfo) string {
-	c := s.currentClient()
+	c := s.clientFor(s.accountJID(ctx))
 	if info.IsFromMe && c != nil && c.Store != nil && c.Store.PushName != "" {
 		return c.Store.PushName
 	}
@@ -405,7 +497,7 @@ func (s *Service) defaultGroup(ctx context.Context, jid types.JID) string {
 	if g, ok, _ := s.st.Group(ctx, jid.String()); ok && g.Name != "" {
 		return g.Name
 	}
-	if c := s.currentClient(); c != nil && c.IsConnected() {
+	if c := s.clientFor(s.accountJID(ctx)); c != nil && c.IsConnected() {
 		if gi, err := c.GetGroupInfo(ctx, jid); err == nil && gi.Name != "" {
 			_ = s.st.SetGroupName(ctx, jid.String(), gi.Name)
 			return gi.Name
@@ -416,19 +508,33 @@ func (s *Service) defaultGroup(ctx context.Context, jid types.JID) string {
 
 // ---- admin-facing API ----
 
-// Status reports the current link state.
+// Status reports the overall link state: connected when any account is.
 func (s *Service) Status() Status {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st := Status{LastError: s.lastErr}
-	if s.client != nil && s.client.Store != nil {
-		if id := s.client.Store.ID; id != nil {
-			st.Paired = true
-			st.JID = id.String()
-		}
-		st.PushName = s.client.Store.PushName
+	st := Status{LastError: s.pairErr}
+	connecting := false
+	keys := make([]string, 0, len(s.accts))
+	for k := range s.accts {
+		keys = append(keys, k)
 	}
-	st.Connected = s.connected && s.client != nil && s.client.IsConnected()
+	sort.Strings(keys)
+	for _, k := range keys {
+		a := s.accts[k]
+		if a.client == nil || a.client.Store == nil || a.client.Store.ID == nil {
+			continue
+		}
+		up := a.connected && a.client.IsConnected()
+		if !st.Paired || (up && !st.Connected) {
+			st.JID, st.PushName = a.client.Store.ID.String(), a.client.Store.PushName
+			if st.LastError == "" || up {
+				st.LastError = a.lastErr
+			}
+		}
+		st.Paired = true
+		st.Connected = st.Connected || up
+		connecting = connecting || a.connecting
+	}
 	switch {
 	case s.pairing:
 		st.State = StatePairing
@@ -436,7 +542,7 @@ func (s *Service) Status() Status {
 		st.State = StateUnpaired
 	case st.Connected:
 		st.State = StateConnected
-	case s.connecting:
+	case connecting:
 		st.State = StateConnecting
 	default:
 		st.State = StateDisconnected
@@ -454,28 +560,27 @@ func (s *Service) CurrentQRPNG() ([]byte, bool) {
 	return append([]byte(nil), s.qr...), true
 }
 
-// StartPairing begins linking a new companion device. Poll CurrentQRPNG for the code.
+// StartPairing begins linking a new companion device for another (or the same) account.
+// It always creates a new device and never touches the accounts already linked. Poll
+// CurrentQRPNG for the code.
 func (s *Service) StartPairing(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.client != nil && s.client.Store != nil && s.client.Store.ID != nil {
-		return errors.New("already linked; unlink first to pair a different account")
-	}
-	if s.client != nil { // abandon an earlier unfinished pairing attempt
-		s.client.Disconnect()
+	if s.pairClient != nil { // abandon an earlier unfinished pairing attempt
+		s.pairClient.Disconnect()
 	}
 	c := s.buildClient(s.container.NewDevice())
-	ch, err := c.GetQRChannel(s.rootCtx)
+	ch, err := c.GetQRChannel(s.rootContext())
 	if err != nil {
 		return err
 	}
-	s.client = c
+	s.pairClient = c
 	s.pairing = true
 	s.qr = nil
-	s.lastErr = ""
+	s.pairErr = ""
 	if err := c.Connect(); err != nil {
-		s.pairing = false
-		s.lastErr = err.Error()
+		s.pairing, s.pairClient = false, nil
+		s.pairErr = err.Error()
 		return err
 	}
 	go s.watchQR(c, ch)
@@ -485,7 +590,7 @@ func (s *Service) StartPairing(ctx context.Context) error {
 func (s *Service) watchQR(c *whatsmeow.Client, ch <-chan whatsmeow.QRChannelItem) {
 	for item := range ch {
 		s.mu.Lock()
-		if s.client != c { // superseded
+		if s.pairClient != c && item.Event != "success" { // superseded
 			s.mu.Unlock()
 			continue
 		}
@@ -495,67 +600,59 @@ func (s *Service) watchQR(c *whatsmeow.Client, ch <-chan whatsmeow.QRChannelItem
 				s.qr, s.pairing = png, true
 			}
 		case "success":
-			s.pairing, s.qr = false, nil
-			s.connecting = true
+			if s.pairClient == c || s.pairClient == nil {
+				s.pairing, s.qr = false, nil
+			}
 		case "timeout":
-			s.pairing, s.qr = false, nil
-			s.lastErr = "pairing timed out - press Start pairing again"
+			s.pairing, s.qr, s.pairClient = false, nil, nil
+			s.pairErr = "pairing timed out - press Pair new account again"
 			c.Disconnect()
 		default:
-			s.pairing, s.qr = false, nil
+			s.pairing, s.qr, s.pairClient = false, nil, nil
 			if item.Error != nil {
-				s.lastErr = "pairing failed: " + item.Error.Error()
+				s.pairErr = "pairing failed: " + item.Error.Error()
 			} else {
-				s.lastErr = "pairing failed: " + item.Event
+				s.pairErr = "pairing failed: " + item.Event
 			}
+			c.Disconnect()
 		}
 		s.mu.Unlock()
 	}
 }
 
-// Disconnect unlinks galah from the WhatsApp account (Linked Devices -> removed) and
-// wipes the local session. To merely stop listening, stop the service instead.
-func (s *Service) Disconnect() error {
-	s.mu.Lock()
-	c := s.client
-	s.mu.Unlock()
-	if c == nil {
-		return nil
-	}
-	var firstErr error
-	if c.Store != nil && c.Store.ID != nil {
-		ctx, cancel := context.WithTimeout(s.rootCtx, 15*time.Second)
-		if err := c.Logout(ctx); err != nil {
-			firstErr = err
-			c.Disconnect()
-			if derr := c.Store.Delete(ctx); derr != nil {
-				firstErr = fmt.Errorf("%v; local delete: %w", err, derr)
-			}
-		}
-		cancel()
-	} else {
-		c.Disconnect()
-	}
-	s.mu.Lock()
-	s.client, s.connected, s.connecting, s.pairing, s.qr = nil, false, false, false, nil
-	s.mu.Unlock()
-	return firstErr
-}
-
-// ListJoinedGroups returns the groups the linked account is in, sorted by name.
+// ListJoinedGroups returns the groups each connected account is in, sorted by name.
 func (s *Service) ListJoinedGroups(ctx context.Context) ([]Group, error) {
-	c := s.currentClient()
-	if c == nil || !c.IsConnected() {
+	s.mu.Lock()
+	var live []*acct
+	for _, a := range s.accts {
+		if a.client != nil && a.client.IsConnected() {
+			live = append(live, a)
+		}
+	}
+	s.mu.Unlock()
+	if len(live) == 0 {
 		return nil, errors.New("whatsapp is not connected")
 	}
-	gs, err := c.GetJoinedGroups(ctx)
-	if err != nil {
-		return nil, err
+	var out []Group
+	var errs []error
+	for _, a := range live {
+		gs, err := a.client.GetJoinedGroups(ctx)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", a.jid, err))
+			continue
+		}
+		for _, g := range gs {
+			out = append(out, Group{Account: a.jid, JID: g.JID.String(), Name: g.Name})
+		}
 	}
-	out := make([]Group, 0, len(gs))
-	for _, g := range gs {
-		out = append(out, Group{JID: g.JID.String(), Name: g.Name})
+	if len(out) == 0 && len(errs) > 0 {
+		return nil, errors.Join(errs...)
 	}
-	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
+	sort.Slice(out, func(i, j int) bool {
+		if a, b := strings.ToLower(out[i].Name), strings.ToLower(out[j].Name); a != b {
+			return a < b
+		}
+		return out[i].Account < out[j].Account
+	})
 	return out, nil
 }

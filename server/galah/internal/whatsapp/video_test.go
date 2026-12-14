@@ -241,7 +241,7 @@ func TestVideoRetryExpiryAndOffline(t *testing.T) {
 	// not connected: nothing is spent
 	off := mk("off")
 	s.dl = nil
-	s.client = nil
+	s.accts = nil
 	if res := s.RunVideos(ctx); !res.Offline {
 		t.Fatalf("%+v", res)
 	}

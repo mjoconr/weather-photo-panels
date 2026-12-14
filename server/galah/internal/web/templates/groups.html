@@ -3,21 +3,24 @@
 <div class="item"><div><strong>WhatsApp is disabled on this server</strong><small>GALAH_WHATSAPP=off. There are no groups to choose.</small></div></div>
 {{else}}
 {{if .GroupsNote}}<p class="note">{{.GroupsNote}}</p>{{end}}
+{{if .AccountPicks}}<div class="row acctfilter" aria-label="Show groups of">{{range .AccountPicks}}<a class="btn sec{{if .On}} on{{end}}" href="{{.URL}}"{{if .On}} aria-current="true"{{end}}>{{.Name}}</a>{{end}}</div>{{end}}
 {{if .Groups}}
-<form method="post" action="/admin/groups">
+<form method="post" action="{{if .GroupsBack}}{{.GroupsBack}}{{else}}/admin/groups{{end}}">
 <input type="hidden" name="fwd_form" value="1">
+{{if .AccountFilter}}<input type="hidden" name="account_filter" value="{{.AccountFilter}}">{{end}}
+{{range .HiddenGroups}}<input type="hidden" name="known" value="{{.Key}}">{{if .Enabled}}<input type="hidden" name="enabled" value="{{.Key}}">{{end}}{{if .IncludeForwarded}}<input type="hidden" name="include_forwarded" value="{{.Key}}">{{end}}{{end}}
 <p class="note">Tick <strong>Include forwarded</strong> for a group that receives forwarded photos on purpose (for example a group you forward photos into). Saving with it switched on also re-queues forwarded items skipped earlier in that group, if their download details were kept.</p>
 {{range .Groups}}
 <div class="item pick grp">
 <label class="pickrow">
-<input type="checkbox" name="enabled" value="{{.JID}}" {{if .Enabled}}checked{{end}}>
-<span class="grow"><strong>{{if .Name}}{{.Name}}{{else}}(unnamed group){{end}}</strong>
+<input type="checkbox" name="enabled" value="{{.Key}}" {{if .Enabled}}checked{{end}}>
+<span class="grow"><strong>{{if .Name}}{{.Name}}{{else}}(unnamed group){{end}}</strong>{{if and $.ShowAccounts .AccountName}} <span class="acctpick">{{.AccountName}}</span>{{end}}
 <small>{{.JID}}{{if not .Joined}} &middot; not in the current list{{end}}</small>
 </span>
-<input type="hidden" name="known" value="{{.JID}}">
+<input type="hidden" name="known" value="{{.Key}}">
 </label>
 <label class="pickrow fwdrow">
-<input type="checkbox" name="include_forwarded" value="{{.JID}}" {{if .IncludeForwarded}}checked{{end}}>
+<input type="checkbox" name="include_forwarded" value="{{.Key}}" {{if .IncludeForwarded}}checked{{end}}>
 <span class="grow"><strong>Include forwarded</strong> <small>keep photos and videos that were forwarded into this group{{if not .IncludeForwarded}} (currently skipped){{end}}</small></span>
 </label>
 <div class="gstats">
@@ -32,7 +35,7 @@
 <p><button type="submit">Save groups</button> <a class="btn sec" href="/admin/not-downloaded">All not downloaded</a></p>
 </form>
 {{else}}
-<div class="item"><div><strong>No groups yet</strong><small>Pair WhatsApp and this list will fill in.</small></div><a class="btn sec" href="/admin/whatsapp">WhatsApp</a></div>
+<div class="item"><div><strong>No groups yet</strong><small>Pair WhatsApp and this list will fill in.</small></div><a class="btn sec" href="/admin/accounts">WhatsApp accounts</a></div>
 {{end}}
 {{end}}
 {{end}}

@@ -534,11 +534,11 @@ func TestHandleEventRoutesHistorySync(t *testing.T) {
 	_ = st.UpsertGroup(context.Background(), store.WatchedGroup{JID: oracle, Enabled: true})
 	c := &whatsmeow.Client{Store: &wastore.Device{}}
 	s.rootCtx = context.Background()
-	s.handleHistory(c, &events.HistorySync{Data: history(waHistorySync.HistorySync_RECENT,
+	s.handleHistory(c, "", &events.HistorySync{Data: history(waHistorySync.HistorySync_RECENT,
 		conv(oracle, webMsg(oracle, "H1", base, "S", imgMsg(nil))))})
 	c2, _ := st.BackfillCounts(context.Background())
 	if c2[oracle].Imported != 1 {
 		t.Errorf("history event for a ticked group should import right away: %+v", c2[oracle])
 	}
-	s.handleHistory(c, &events.HistorySync{}) // no data: ignored
+	s.handleHistory(c, "", &events.HistorySync{}) // no data: ignored
 }

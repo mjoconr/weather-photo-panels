@@ -227,8 +227,11 @@ func TestServiceOpensPureGoSessionStore(t *testing.T) {
 	if _, err := s.ListJoinedGroups(ctx); err == nil {
 		t.Error("ListJoinedGroups must fail when not connected")
 	}
-	if err := s.Disconnect(); err != nil {
-		t.Errorf("Disconnect with nothing linked: %v", err)
+	if err := s.Unlink(ctx, "61400000009@s.whatsapp.net"); err != nil {
+		t.Errorf("Unlink with nothing linked: %v", err)
+	}
+	if accs, err := s.Accounts(ctx); err != nil || len(accs) != 0 {
+		t.Errorf("accounts %v %v", accs, err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "whatsapp.db")); err != nil {
 		t.Errorf("whatsapp.db not created: %v", err)

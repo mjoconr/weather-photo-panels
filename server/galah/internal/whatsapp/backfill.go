@@ -89,7 +89,7 @@ func (s *Service) filterImage(ctx context.Context, e *events.Message) (*waE2E.Im
 	if e.IsViewOnce || e.IsViewOnceV2 || e.IsViewOnceV2Extension || img.GetViewOnce() {
 		return nil, OutViewOnce
 	}
-	if isForwarded(img) && !s.st.IncludeForwarded(ctx, e.Info.Chat.String()) {
+	if isForwarded(img) && !s.includeForwarded(ctx, e.Info.Chat.String()) {
 		return nil, OutForwarded
 	}
 	if img.GetFileLength() > maxMediaBytes {
@@ -169,7 +169,7 @@ func (s *Service) CaptureHistory(ctx context.Context, parse ParseFunc, h *waHist
 			}
 			ok, err := s.st.AddPending(ctx, store.PendingMedia{
 				GroupJID: jid.String(), MsgID: e.Info.ID, SenderJID: e.Info.Sender.String(), PushName: e.Info.PushName,
-				FromMe: e.Info.IsFromMe, TakenAt: e.Info.Timestamp, Media: blob,
+				FromMe: e.Info.IsFromMe, TakenAt: e.Info.Timestamp, Media: blob, Account: s.accountJID(ctx),
 			})
 			switch {
 			case err != nil:
@@ -184,11 +184,11 @@ func (s *Service) CaptureHistory(ctx context.Context, parse ParseFunc, h *waHist
 	return st
 }
 
-func (s *Service) handleHistory(c *whatsmeow.Client, e *events.HistorySync) {
+func (s *Service) handleHistory(c *whatsmeow.Client, acc string, e *events.HistorySync) {
 	if e == nil || e.Data == nil {
 		return
 	}
-	ctx := s.rootContext()
+	ctx := withAccount(s.rootContext(), acc)
 	st := s.CaptureHistory(ctx, c.ParseWebMessage, e.Data)
 	s.logf("whatsapp: history sync %s: %d conversations (%d groups), %d messages, %d new candidate photos, %d already known, skipped %v",
 		st.SyncType, st.Conversations, st.Groups, st.Messages, st.Stored, st.Existing, st.Skipped)
@@ -313,15 +313,19 @@ func (s *Service) backfillLoop(ctx context.Context) {
 	}
 }
 
-func (s *Service) mediaDownloader() downloader {
+// mediaDownloader is the account's client if it is connected, else any connected client
+// (media keys work with any account's media connection), else nil.
+func (s *Service) mediaDownloader(acc string) downloader {
 	if s.dl != nil {
 		return s.dl
 	}
-	c := s.currentClient()
-	if c == nil || !c.IsConnected() {
-		return nil
+	if c := s.clientFor(acc); c != nil && c.IsConnected() {
+		return c
 	}
-	return c
+	if c := s.primaryClient(); c != nil && c.IsConnected() {
+		return c
+	}
+	return nil
 }
 
 // permanentMediaError reports download errors that will never succeed on retry. The
@@ -347,7 +351,7 @@ func (s *Service) processGroup(ctx context.Context, groupJID string) BackfillRes
 	if len(rows) == 0 {
 		return res
 	}
-	dl := s.mediaDownloader()
+	dl := s.mediaDownloader("")
 	if dl == nil {
 		res.Offline = true
 		return res
@@ -378,7 +382,7 @@ func (s *Service) processGroup(ctx context.Context, groupJID string) BackfillRes
 			res.Unavailable++
 			continue
 		}
-		if isForwarded(img) && !s.st.IncludeForwarded(ctx, row.GroupJID) {
+		if isForwarded(img) && !s.st.IncludeForwardedFor(ctx, row.Account, row.GroupJID) {
 			s.recordPendingSkip(ctx, row, store.SkipForwarded, OutForwarded)
 			finish(store.BackfillSkipped, OutForwarded)
 			res.Skipped++
@@ -392,7 +396,7 @@ func (s *Service) processGroup(ctx context.Context, groupJID string) BackfillRes
 		meta := photos.Meta{
 			MsgID: row.MsgID, Source: "whatsapp", Sender: s.resolveSender(ctx, info), SenderJID: senderJID(info.Sender),
 			Caption: img.GetCaption(), GroupJID: groupJID, GroupName: s.resolveGroup(ctx, chat), ChatType: store.ChatGroup,
-			AccountJID: s.accountJID(), FileSHA256: fileSHAHex(img), TakenAt: row.TakenAt,
+			AccountJID: firstNonEmpty(row.Account, s.accountJID(ctx)), FileSHA256: fileSHAHex(img), TakenAt: row.TakenAt,
 		}
 		if s.knownFile(ctx, meta) { // same picture already held: just remember this source
 			_ = s.st.MarkSkippedDuplicate(ctx, groupJID, row.MsgID)

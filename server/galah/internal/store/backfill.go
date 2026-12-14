@@ -50,6 +50,7 @@ type PendingMedia struct {
 	Media     []byte
 	Attempts  int
 	CreatedAt time.Time // zero = now
+	Account   string    // linked account whose history sync delivered it ("" = unknown)
 }
 
 // BackfillCounts summarises one group's backfill rows.
@@ -73,10 +74,10 @@ func (s *Store) AddPending(ctx context.Context, p PendingMedia) (bool, error) {
 		created = now
 	}
 	res, err := s.db.ExecContext(ctx, `INSERT OR IGNORE INTO pending_media
-(group_jid, msg_id, sender_jid, push_name, from_me, taken_at, media, status, attempts, created_at, updated_at)
-VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+(group_jid, msg_id, sender_jid, push_name, from_me, taken_at, media, status, attempts, created_at, updated_at, account_jid)
+VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
 		p.GroupJID, p.MsgID, p.SenderJID, p.PushName, b2i(p.FromMe), p.TakenAt.Unix(), p.Media, BackfillPending,
-		p.Attempts, created.Unix(), now.Unix())
+		p.Attempts, created.Unix(), now.Unix(), p.Account)
 	if err != nil {
 		return false, err
 	}
@@ -86,7 +87,7 @@ VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
 
 // PendingForGroup returns the group's pending rows, oldest message first.
 func (s *Store) PendingForGroup(ctx context.Context, groupJID string) ([]PendingMedia, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT group_jid, msg_id, sender_jid, push_name, from_me, taken_at, COALESCE(media, x''), attempts, created_at
+	rows, err := s.db.QueryContext(ctx, `SELECT group_jid, msg_id, sender_jid, push_name, from_me, taken_at, COALESCE(media, x''), attempts, created_at, account_jid
 FROM pending_media WHERE group_jid = ? AND status = ? ORDER BY taken_at ASC, msg_id ASC`, groupJID, BackfillPending)
 	if err != nil {
 		return nil, err
@@ -97,7 +98,7 @@ FROM pending_media WHERE group_jid = ? AND status = ? ORDER BY taken_at ASC, msg
 		var p PendingMedia
 		var from int
 		var taken, created int64
-		if err := rows.Scan(&p.GroupJID, &p.MsgID, &p.SenderJID, &p.PushName, &from, &taken, &p.Media, &p.Attempts, &created); err != nil {
+		if err := rows.Scan(&p.GroupJID, &p.MsgID, &p.SenderJID, &p.PushName, &from, &taken, &p.Media, &p.Attempts, &created, &p.Account); err != nil {
 			return nil, err
 		}
 		p.FromMe = from != 0
@@ -111,7 +112,7 @@ FROM pending_media WHERE group_jid = ? AND status = ? ORDER BY taken_at ASC, msg
 // PendingEnabledGroups lists ticked groups that still have pending rows.
 func (s *Store) PendingEnabledGroups(ctx context.Context) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT p.group_jid FROM pending_media p
-JOIN watched_groups g ON g.jid = p.group_jid WHERE g.enabled = 1 AND p.status = ? ORDER BY p.group_jid`, BackfillPending)
+WHERE p.group_jid IN (SELECT jid FROM watched_groups WHERE enabled = 1) AND p.status = ? ORDER BY p.group_jid`, BackfillPending)
 	if err != nil {
 		return nil, err
 	}

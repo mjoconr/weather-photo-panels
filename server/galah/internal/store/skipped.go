@@ -75,6 +75,7 @@ type Skipped struct {
 	Media      []byte // slim download fields; empty when none were kept
 	SeenVia    string // live, history, backfill, archive, migration
 	LivePhoto  bool   // the motion part of a live photo
+	Account    string // linked account that saw it ("" = unknown, recorded before multi-account)
 	State      string
 	CreatedAt  time.Time
 	UpdatedAt  time.Time
@@ -86,14 +87,14 @@ func (k Skipped) HasKeys() bool { return len(k.Media) > 0 && k.Reason != SkipVie
 // Retryable reports whether the manual retry may try this record.
 func (k Skipped) Retryable() bool { return k.State == SkippedOpen && k.HasKeys() }
 
-const skippedCols = "id, chat_jid, msg_id, sender_jid, sender_name, taken_at, media_type, reason, attempts, last_error, COALESCE(media, x''), seen_via, state, created_at, updated_at, live_photo"
+const skippedCols = "id, chat_jid, msg_id, sender_jid, sender_name, taken_at, media_type, reason, attempts, last_error, COALESCE(media, x''), seen_via, state, created_at, updated_at, live_photo, account_jid"
 
 func scanSkipped(sc interface{ Scan(...any) error }) (Skipped, error) {
 	var k Skipped
 	var live int
 	var taken, created, updated int64
 	err := sc.Scan(&k.ID, &k.ChatJID, &k.MsgID, &k.SenderJID, &k.SenderName, &taken, &k.MediaType, &k.Reason, &k.Attempts,
-		&k.LastError, &k.Media, &k.SeenVia, &k.State, &created, &updated, &live)
+		&k.LastError, &k.Media, &k.SeenVia, &k.State, &created, &updated, &live, &k.Account)
 	k.LivePhoto = live != 0
 	k.TakenAt, k.CreatedAt, k.UpdatedAt = time.Unix(taken, 0).UTC(), time.Unix(created, 0).UTC(), time.Unix(updated, 0).UTC()
 	return k, err
@@ -121,8 +122,8 @@ func (s *Store) RecordSkipped(ctx context.Context, k Skipped) error {
 			_, _ = s.db.ExecContext(ctx, "UPDATE skipped_media SET live_photo = 1 WHERE chat_jid = ? AND msg_id = ?", k.ChatJID, k.MsgID)
 		}
 	}()
-	_, err := s.db.ExecContext(ctx, "INSERT INTO skipped_media (id, chat_jid, msg_id, sender_jid, sender_name, taken_at, media_type, reason, attempts, last_error, media, seen_via, state, created_at, updated_at)VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'open', ?, ?)ON CONFLICT (chat_jid, msg_id) DO UPDATE SET  reason = CASE WHEN skipped_media.state = 'recovered' THEN skipped_media.reason ELSE excluded.reason END,  attempts = MAX(skipped_media.attempts, excluded.attempts),  last_error = CASE WHEN excluded.last_error <> '' THEN excluded.last_error ELSE skipped_media.last_error END,  media = CASE WHEN skipped_media.reason = 'view_once' OR excluded.reason = 'view_once' THEN NULL ELSE COALESCE(skipped_media.media, excluded.media) END,  sender_name = CASE WHEN skipped_media.sender_name = '' THEN excluded.sender_name ELSE skipped_media.sender_name END,  updated_at = excluded.updated_at",
-		k.ID, k.ChatJID, k.MsgID, k.SenderJID, k.SenderName, k.TakenAt.Unix(), k.MediaType, k.Reason, k.Attempts, k.LastError, media, k.SeenVia, now, now)
+	_, err := s.db.ExecContext(ctx, "INSERT INTO skipped_media (id, chat_jid, msg_id, sender_jid, sender_name, taken_at, media_type, reason, attempts, last_error, media, seen_via, state, created_at, updated_at, account_jid)VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'open', ?, ?, ?)ON CONFLICT (chat_jid, msg_id) DO UPDATE SET  reason = CASE WHEN skipped_media.state = 'recovered' THEN skipped_media.reason ELSE excluded.reason END,  attempts = MAX(skipped_media.attempts, excluded.attempts),  last_error = CASE WHEN excluded.last_error <> '' THEN excluded.last_error ELSE skipped_media.last_error END,  media = CASE WHEN skipped_media.reason = 'view_once' OR excluded.reason = 'view_once' THEN NULL ELSE COALESCE(skipped_media.media, excluded.media) END,  sender_name = CASE WHEN skipped_media.sender_name = '' THEN excluded.sender_name ELSE skipped_media.sender_name END,  account_jid = CASE WHEN skipped_media.account_jid = '' THEN excluded.account_jid ELSE skipped_media.account_jid END,  updated_at = excluded.updated_at",
+		k.ID, k.ChatJID, k.MsgID, k.SenderJID, k.SenderName, k.TakenAt.Unix(), k.MediaType, k.Reason, k.Attempts, k.LastError, media, k.SeenVia, now, now, k.Account)
 	return err
 }
 
@@ -143,10 +144,11 @@ func (s *Store) SkippedAttempt(ctx context.Context, id, reason, lastErr string) 
 
 // SkippedFilter narrows a listing. Empty fields mean "any".
 type SkippedFilter struct {
-	Chat   string
-	Reason string
-	State  string // "" = open only, "all" = everything
-	IDs    []string
+	Chat    string
+	Reason  string
+	State   string // "" = open only, "all" = everything
+	IDs     []string
+	Account string // linked account that saw it
 }
 
 func (f SkippedFilter) where() (string, []any) {
@@ -164,6 +166,10 @@ func (f SkippedFilter) where() (string, []any) {
 	if f.Chat != "" {
 		cond = append(cond, "chat_jid = ?")
 		args = append(args, f.Chat)
+	}
+	if f.Account != "" {
+		cond = append(cond, "account_jid = ?")
+		args = append(args, f.Account)
 	}
 	if f.Reason != "" {
 		cond = append(cond, "reason = ?")

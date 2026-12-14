@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -29,6 +30,10 @@ type fakeWA struct {
 	paired  int
 	unlinks int
 	kicks   int
+
+	accounts []whatsapp.AccountStatus
+	enabled  []string
+	unlinked []string
 }
 
 func (f *fakeWA) Status() whatsapp.Status      { return f.status }
@@ -39,8 +44,17 @@ func (f *fakeWA) StartPairing(context.Context) error {
 	f.qr = []byte("\x89PNG-fake")
 	return nil
 }
-func (f *fakeWA) Disconnect() error { f.unlinks++; return nil }
-func (f *fakeWA) KickBackfill()     { f.kicks++ }
+func (f *fakeWA) Accounts(context.Context) ([]whatsapp.AccountStatus, error) { return f.accounts, nil }
+func (f *fakeWA) SetAccountEnabled(_ context.Context, acc string, on bool) error {
+	f.enabled = append(f.enabled, acc+":"+strconv.FormatBool(on))
+	return nil
+}
+func (f *fakeWA) Unlink(_ context.Context, acc string) error {
+	f.unlinks++
+	f.unlinked = append(f.unlinked, acc)
+	return nil
+}
+func (f *fakeWA) KickBackfill() { f.kicks++ }
 func (f *fakeWA) ListJoinedGroups(context.Context) ([]whatsapp.Group, error) {
 	if f.groups == nil {
 		return nil, errors.New("not connected")
@@ -154,13 +168,6 @@ func TestRootIs404PlainText(t *testing.T) {
 		if strings.Contains(strings.ToLower(rec.Body.String()), "galah") {
 			t.Errorf("GET %s leaks the app name", p)
 		}
-	}
-}
-
-func TestHealthz(t *testing.T) {
-	rec := newEnv(t).do("GET", "/healthz", nil, nil)
-	if rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != `{"ok":true}` {
-		t.Fatalf("%d %q", rec.Code, rec.Body)
 	}
 }
 
@@ -426,8 +433,8 @@ func TestAdminGroupsAndWhatsAppControls(t *testing.T) {
 			t.Errorf("groups page missing %q", want)
 		}
 	}
-	if wp := e.do("GET", "/admin/whatsapp", nil, nil).Body.String(); !strings.Contains(wp, "Disconnect") {
-		t.Error("whatsapp page should offer Disconnect when paired")
+	if wp := e.do("GET", "/admin/accounts", nil, nil).Body.String(); !strings.Contains(wp, "Pair new account") {
+		t.Error("accounts page should offer Pair new account")
 	}
 	// Save: tick Family Photos + Sis; also try to sneak in a DM jid.
 	rec := e.post("/admin/groups", url.Values{
@@ -452,7 +459,7 @@ func TestAdminGroupsAndWhatsAppControls(t *testing.T) {
 	}
 
 	// unlink
-	if rec := e.post("/admin/whatsapp/unlink", url.Values{}); rec.Code != 303 || e.wa.unlinks != 1 {
+	if rec := e.post("/admin/accounts/unlink", url.Values{"account": {"61400000000@s.whatsapp.net"}}); rec.Code != 303 || e.wa.unlinks != 1 {
 		t.Errorf("unlink => %d (%d calls)", rec.Code, e.wa.unlinks)
 	}
 	// pairing shows an inline QR
@@ -461,7 +468,7 @@ func TestAdminGroupsAndWhatsAppControls(t *testing.T) {
 	if rec := e.post("/admin/whatsapp/pair", url.Values{}); rec.Code != 303 || e.wa.paired != 1 {
 		t.Fatalf("pair => %d", rec.Code)
 	}
-	page = e.do("GET", "/admin/whatsapp", nil, nil).Body.String()
+	page = e.do("GET", "/admin/accounts", nil, nil).Body.String()
 	if !strings.Contains(page, "data:image/png;base64,") || !strings.Contains(page, `http-equiv="refresh"`) {
 		t.Error("QR code / auto-refresh missing while pairing")
 	}
@@ -474,7 +481,7 @@ func TestAdminGroupsAndWhatsAppControls(t *testing.T) {
 func TestAdminWithoutWhatsApp(t *testing.T) {
 	e := newEnv(t)
 	e.srv.WA = nil
-	if rec := e.do("GET", "/admin/whatsapp", nil, nil); rec.Code != 200 || !strings.Contains(rec.Body.String(), "disabled") {
+	if rec := e.do("GET", "/admin/accounts", nil, nil); rec.Code != 200 || !strings.Contains(rec.Body.String(), "disabled") {
 		t.Errorf("admin without WA: %d", rec.Code)
 	}
 	if rec := e.post("/admin/whatsapp/pair", url.Values{}); rec.Code != 303 {

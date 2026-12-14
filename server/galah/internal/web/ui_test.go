@@ -55,7 +55,7 @@ func TestEveryViewHasSidebarAndNoInlineCode(t *testing.T) {
 	e := newEnv(t)
 	seed(t, e, 2)
 	e.wa.status = whatsapp.Status{State: whatsapp.StateConnected, Paired: true, Connected: true}
-	views := map[string]string{"/admin/photos": "photos", "/admin/hidden": "hidden", "/admin/whatsapp": "whatsapp",
+	views := map[string]string{"/admin/photos": "photos", "/admin/hidden": "hidden", "/admin/accounts": "accounts",
 		"/admin/groups": "groups", "/admin/upload": "upload", "/admin/settings": "settings", "/admin/frames": "frames", "/admin/duplicates": "duplicates"}
 	for path, key := range views {
 		rec := e.do("GET", path, nil, nil)
@@ -64,7 +64,7 @@ func TestEveryViewHasSidebarAndNoInlineCode(t *testing.T) {
 			continue
 		}
 		page := rec.Body.String()
-		for _, link := range []string{"/admin/photos", "/admin/hidden", "/admin/whatsapp", "/admin/groups", "/admin/upload", "/admin/settings"} {
+		for _, link := range []string{"/admin/photos", "/admin/hidden", "/admin/accounts", "/admin/groups", "/admin/upload", "/admin/settings"} {
 			if !strings.Contains(page, `href="`+link+`"`) {
 				t.Errorf("%s: sidebar link %s missing", path, link)
 			}
@@ -269,7 +269,7 @@ func TestActionsRedirectToTheirOwnView(t *testing.T) {
 	e := newEnv(t)
 	form := map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Origin": "https://galah.example.com"}
 	for path, want := range map[string]string{
-		"/admin/whatsapp/pair": "/admin/whatsapp", "/admin/whatsapp/unlink": "/admin/whatsapp", "/admin/groups": "/admin/groups",
+		"/admin/whatsapp/pair": "/admin/accounts", "/admin/accounts/unlink": "/admin/accounts", "/admin/groups": "/admin/groups",
 		"/admin/token/regenerate": "/admin/frames", "/admin/settings": "/admin/settings",
 	} {
 		rec := e.do("POST", path, []byte(url.Values{"night_start": {"99"}}.Encode()), form)

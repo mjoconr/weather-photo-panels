@@ -70,7 +70,7 @@ func (s *Service) recordSkip(ctx context.Context, e *events.Message, mediaType, 
 	k := store.Skipped{
 		ChatJID: e.Info.Chat.String(), MsgID: e.Info.ID, SenderJID: senderJID(e.Info.Sender), SenderName: e.Info.PushName,
 		TakenAt: e.Info.Timestamp, MediaType: mediaType, Reason: reason, Attempts: attempts, LastError: lastErr, Media: media, SeenVia: via,
-		LivePhoto: len(live) > 0 && live[0],
+		LivePhoto: len(live) > 0 && live[0], Account: s.accountJID(ctx),
 	}
 	if err := s.st.RecordSkipped(ctx, k); err != nil {
 		s.logf("whatsapp: recording skipped %s %s: %v", mediaType, e.Info.ID, err)
@@ -122,7 +122,7 @@ func (s *Service) recordFiltered(ctx context.Context, e *events.Message, why, vi
 func (s *Service) recordPendingSkip(ctx context.Context, row store.PendingMedia, reason, lastErr string) {
 	if err := s.st.RecordSkipped(ctx, store.Skipped{
 		ChatJID: row.GroupJID, MsgID: row.MsgID, SenderJID: row.SenderJID, SenderName: row.PushName, TakenAt: row.TakenAt,
-		MediaType: store.MediaImage, Reason: reason, Attempts: row.Attempts, LastError: lastErr, Media: row.Media, SeenVia: "backfill",
+		MediaType: store.MediaImage, Reason: reason, Attempts: row.Attempts, LastError: lastErr, Media: row.Media, SeenVia: "backfill", Account: row.Account,
 	}); err != nil {
 		s.logf("whatsapp: recording skipped image %s: %v", row.MsgID, err)
 	}
@@ -133,7 +133,7 @@ func (s *Service) recordPendingSkip(ctx context.Context, row store.PendingMedia,
 func (s *Service) recordVideoSkip(ctx context.Context, row store.Video, reason, lastErr string) {
 	if err := s.st.RecordSkipped(ctx, store.Skipped{
 		ChatJID: row.ChatJID, MsgID: row.MsgID, SenderJID: row.SenderJID, SenderName: row.SenderName, TakenAt: row.TakenAt,
-		MediaType: store.MediaVideo, Reason: reason, Attempts: row.Attempts, LastError: lastErr, Media: row.Media, SeenVia: "archive", LivePhoto: row.LivePhoto,
+		MediaType: store.MediaVideo, Reason: reason, Attempts: row.Attempts, LastError: lastErr, Media: row.Media, SeenVia: "archive", LivePhoto: row.LivePhoto, Account: row.AccountJID,
 	}); err != nil {
 		s.logf("whatsapp: recording skipped video %s: %v", row.MsgID, err)
 	}
@@ -173,7 +173,7 @@ func (s *Service) RetrySkipped(ctx context.Context, ids []string) RetryResult {
 			res.Notes = append(res.Notes, k.MsgID+": its group is not ticked")
 			continue
 		}
-		dl := s.mediaDownloader()
+		dl := s.mediaDownloader("")
 		if dl == nil {
 			res.Offline = true
 			break
@@ -222,7 +222,7 @@ func (s *Service) retryOne(ctx context.Context, dl downloader, k store.Skipped) 
 		meta := photos.Meta{
 			MsgID: k.MsgID, Source: "whatsapp", Sender: s.resolveSender(ctx, info), SenderJID: k.SenderJID,
 			Caption: img.GetCaption(), GroupJID: k.ChatJID, GroupName: s.resolveGroup(ctx, chat), ChatType: store.ChatGroup,
-			AccountJID: s.accountJID(), FileSHA256: fileSHAHex(img), TakenAt: k.TakenAt,
+			AccountJID: firstNonEmpty(k.Account, s.accountJID(ctx)), FileSHA256: fileSHAHex(img), TakenAt: k.TakenAt,
 		}
 		if s.st.HasMessage(ctx, k.ChatJID, k.MsgID) {
 			_ = s.st.MarkSkippedRecovered(ctx, k.ChatJID, k.MsgID)

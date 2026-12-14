@@ -96,7 +96,7 @@ func (s *Service) filterVideo(ctx context.Context, e *events.Message) (*waE2E.Vi
 	if e.IsViewOnce || e.IsViewOnceV2 || e.IsViewOnceV2Extension || v.GetViewOnce() {
 		return nil, OutViewOnce
 	}
-	if videoForwarded(v) && !s.st.IncludeForwarded(ctx, e.Info.Chat.String()) {
+	if videoForwarded(v) && !s.includeForwarded(ctx, e.Info.Chat.String()) {
 		return nil, OutForwarded
 	}
 	return v, ""
@@ -117,7 +117,7 @@ func (s *Service) videoRow(ctx context.Context, e *events.Message, v *waE2E.Vide
 	}
 	row := store.Video{
 		ChatJID: e.Info.Chat.String(), MsgID: e.Info.ID, SenderJID: senderJID(e.Info.Sender), SenderName: s.resolveSender(ctx, e.Info),
-		FromMe: e.Info.IsFromMe, AccountJID: s.accountJID(), Caption: strings.TrimSpace(v.GetCaption()), TakenAt: e.Info.Timestamp,
+		FromMe: e.Info.IsFromMe, AccountJID: s.accountJID(ctx), Caption: strings.TrimSpace(v.GetCaption()), TakenAt: e.Info.Timestamp,
 		FileSHA256: hexLower(v.GetFileSHA256()), Mimetype: v.GetMimetype(), Size: int64(v.GetFileLength()),
 		Seconds: int(v.GetSeconds()), Width: int(v.GetWidth()), Height: int(v.GetHeight()), Thumbnail: v.GetJPEGThumbnail(), Media: blob,
 	}
@@ -287,7 +287,7 @@ func (s *Service) processVideo(ctx context.Context, row store.Video, res *VideoR
 		res.Deferred++
 		return
 	}
-	dl := s.mediaDownloader()
+	dl := s.mediaDownloader(row.AccountJID)
 	if dl == nil {
 		res.Offline = true
 		return

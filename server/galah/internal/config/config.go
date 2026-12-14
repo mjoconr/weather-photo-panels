@@ -14,6 +14,9 @@ type Config struct {
 	Timezone string // GALAH_TIMEZONE, default Australia/Adelaide
 	WhatsApp bool   // GALAH_WHATSAPP=off disables the listener (default on)
 	WALogLvl string // GALAH_WA_LOG_LEVEL, default WARN
+	// HealthToken is GALAH_HEALTH_TOKEN. /healthz answers direct loopback requests without
+	// it; other callers must send it as a bearer token. Empty = loopback only.
+	HealthToken string
 }
 
 // FromEnv loads configuration using getenv (os.Getenv in production).
@@ -25,6 +28,7 @@ func FromEnv(getenv func(string) string) (Config, error) {
 		WALogLvl: or(getenv("GALAH_WA_LOG_LEVEL"), "WARN"),
 		WhatsApp: true,
 	}
+	c.HealthToken = strings.TrimSpace(getenv("GALAH_HEALTH_TOKEN"))
 	switch strings.ToLower(strings.TrimSpace(getenv("GALAH_WHATSAPP"))) {
 	case "", "on", "1", "true", "yes":
 	case "off", "0", "false", "no":

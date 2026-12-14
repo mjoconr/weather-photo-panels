@@ -1,0 +1,39 @@
+{{define "body"}}
+{{if not .WAEnabled}}
+<div class="item"><div><strong>WhatsApp is disabled on this server</strong><small>GALAH_WHATSAPP=off. Manual upload still works.</small></div></div>
+{{else}}
+{{range .Warnings}}<div class="msg warnbox" role="alert">&#9888; {{.}}</div>{{end}}
+{{if .GroupsNote}}<p class="note">{{.GroupsNote}}</p>{{end}}
+{{range $a := .Accounts}}
+<div class="item col acct">
+<div class="accthead"><div class="grow"><strong>{{.Name}}</strong>
+<small>{{if .PushName}}{{.PushName}} &middot; {{end}}{{if .Phone}}+{{.Phone}}{{else}}{{.JID}}{{end}} &middot; {{.Groups}} group(s) ticked</small></div>
+<span class="pill {{.State}}">{{.State}}</span></div>
+<small>Last connected: {{.LastConnected}}{{if .LastReason}} &middot; last problem: {{.LastReason}}{{end}}</small>
+{{if .Warning}}<div class="warnline">&#9888; {{.Warning}}</div>{{end}}
+<form class="row rename" method="post" action="/admin/accounts/rename">
+<input type="hidden" name="account" value="{{.JID}}">
+<label class="grow">Label <input type="text" name="label" value="{{.Label}}" maxlength="40" placeholder="e.g. Grandma's phone"></label>
+<button class="sec" type="submit">Rename</button>
+</form>
+<div class="row">
+{{range .Actions}}<form method="post" action="{{.Path}}"{{if .Confirm}} data-confirm="{{.Confirm}}"{{end}}><input type="hidden" name="account" value="{{$a.JID}}">{{if .Value}}<input type="hidden" name="enabled" value="{{.Value}}">{{end}}<button class="{{.Class}}" type="submit">{{.Label}}</button></form>{{end}}
+<a class="btn sec" href="/admin/groups?account={{.JID}}">Groups</a>
+</div>
+</div>
+{{else}}
+<div class="item"><div><strong>No WhatsApp account linked yet</strong><small>Pair the first account below.</small></div></div>
+{{end}}
+<div class="item"><div><strong>Read-only</strong><small>galah never sends messages, never marks chats read, and ignores DMs and any group that is not ticked for the account that received it.</small></div></div>
+{{if .QR}}
+<div class="item qr-item"><div><strong>Scan to link a new account</strong><small>On that phone open WhatsApp &rarr; Settings &rarr; Linked devices &rarr; Link a device, then scan this code. Accounts already linked are not changed.</small></div>
+<img class="qr" alt="WhatsApp pairing QR code" src="{{.QR}}" width="320" height="320"></div>
+{{end}}
+{{if .Status.LastError}}<div class="item"><div><strong>Last problem</strong><small>{{.Status.LastError}}</small></div></div>{{end}}
+<div class="row">
+<form method="post" action="/admin/whatsapp/pair"><button type="submit">{{if .QR}}Refresh QR{{else}}Pair new account{{end}}</button></form>
+<a class="btn sec" href="/admin/groups">Choose groups</a>
+</div>
+<p class="note">WhatsApp logs out a linked device if the phone stays offline for about 14 days. galah warns after 10 days without a connection, or when an account is logged out: turn that phone on and open WhatsApp.</p>
+{{end}}
+{{end}}

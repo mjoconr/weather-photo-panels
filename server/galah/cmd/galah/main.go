@@ -65,7 +65,11 @@ func run() error {
 	// Fingerprint photos stored before duplicate detection existed, quietly in the background.
 	go ing.BackfillSignatures(ctx, slog.Default())
 
-	srv := &web.Server{Store: st, Ingest: ing, Timezone: cfg.Timezone, Logf: log.Printf}
+	srv := &web.Server{Store: st, Ingest: ing, Timezone: cfg.Timezone, Logf: log.Printf,
+		HealthToken: cfg.HealthToken, Version: version, Started: time.Now(), DataDir: cfg.DataDir}
+	if cfg.HealthToken == "" {
+		log.Printf("GALAH_HEALTH_TOKEN not set: /healthz answers only direct requests from this machine (loopback)")
+	}
 	if cfg.WhatsApp {
 		wa, err := whatsapp.New(ctx, whatsapp.Options{
 			DBPath: filepath.Join(cfg.DataDir, "whatsapp.db"), VideoDir: filepath.Join(cfg.DataDir, "videos"), LogLevel: cfg.WALogLvl, Logf: log.Printf,

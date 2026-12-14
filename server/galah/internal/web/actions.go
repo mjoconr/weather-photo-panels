@@ -19,6 +19,7 @@ const (
 	pathPhotos   = "/admin/photos"
 	pathHidden   = "/admin/hidden"
 	pathWhatsApp = "/admin/whatsapp"
+	pathAccounts = "/admin/accounts"
 	pathGroups   = "/admin/groups"
 	pathUpload   = "/admin/upload"
 	pathSettings = "/admin/settings"
@@ -39,85 +40,14 @@ func redirectTo(w http.ResponseWriter, r *http.Request, path, msg, anchor string
 
 func (s *Server) adminPair(w http.ResponseWriter, r *http.Request) {
 	if s.WA == nil {
-		redirectTo(w, r, pathWhatsApp, "WhatsApp is disabled on this server.", "")
+		redirectTo(w, r, pathAccounts, "WhatsApp is disabled on this server.", "")
 		return
 	}
 	if err := s.WA.StartPairing(r.Context()); err != nil {
-		redirectTo(w, r, pathWhatsApp, "Could not start pairing: "+err.Error(), "")
+		redirectTo(w, r, pathAccounts, "Could not start pairing: "+err.Error(), "")
 		return
 	}
-	redirectTo(w, r, pathWhatsApp, "Pairing started - scan the QR code in WhatsApp > Linked devices.", "")
-}
-
-func (s *Server) adminUnlink(w http.ResponseWriter, r *http.Request) {
-	if s.WA == nil {
-		redirectTo(w, r, pathWhatsApp, "WhatsApp is disabled on this server.", "")
-		return
-	}
-	msg := "WhatsApp unlinked."
-	if err := s.WA.Disconnect(); err != nil {
-		msg = "Unlinked locally, but WhatsApp reported: " + err.Error()
-	}
-	redirectTo(w, r, pathWhatsApp, msg, "")
-}
-
-func (s *Server) adminGroups(w http.ResponseWriter, r *http.Request) {
-	if err := r.ParseForm(); err != nil {
-		http.Error(w, "bad form", http.StatusBadRequest)
-		return
-	}
-	ctx := r.Context()
-	enabled := map[string]bool{}
-	for _, j := range r.PostForm["enabled"] {
-		enabled[j] = true
-	}
-	names := map[string]string{}
-	if s.WA != nil {
-		if joined, err := s.WA.ListJoinedGroups(ctx); err == nil {
-			for _, g := range joined {
-				names[g.JID] = g.Name
-			}
-		}
-	}
-	include := map[string]bool{}
-	for _, j := range r.PostForm["include_forwarded"] {
-		include[j] = true
-	}
-	fwdForm := r.PostForm.Get("fwd_form") != "" // the page sent the per-group forwarded toggles
-	n, requeued := 0, 0
-	for _, jid := range r.PostForm["known"] {
-		if !strings.HasSuffix(jid, "@g.us") { // only groups, never DMs
-			continue
-		}
-		was := s.Store.IncludeForwarded(ctx, jid)
-		if err := s.Store.UpsertGroup(ctx, store.WatchedGroup{JID: jid, Name: names[jid], Enabled: enabled[jid]}); err != nil {
-			redirectTo(w, r, pathGroups, "Saving groups failed: "+err.Error(), "")
-			return
-		}
-		if fwdForm && include[jid] != was {
-			if err := s.Store.SetIncludeForwarded(ctx, jid, include[jid]); err != nil {
-				redirectTo(w, r, pathGroups, "Saving groups failed: "+err.Error(), "")
-				return
-			}
-			if include[jid] {
-				if rec, ok := s.WA.(forwardedRecoverer); ok {
-					i, v := rec.RecoverForwarded(ctx, jid)
-					requeued += i + v
-				}
-			}
-		}
-		if enabled[jid] {
-			n++
-		}
-	}
-	if n > 0 && s.WA != nil {
-		s.WA.KickBackfill() // history captured at pairing time is processed now that groups are ticked
-	}
-	msg := fmt.Sprintf("Saved. Watching %d group(s).", n)
-	if requeued > 0 {
-		msg += fmt.Sprintf(" Re-queued %d forwarded item(s) that were skipped earlier; they download in the background.", requeued)
-	}
-	redirectTo(w, r, pathGroups, msg, "")
+	redirectTo(w, r, pathAccounts, "Pairing started - scan the QR code in WhatsApp > Linked devices. Accounts already linked are not changed.", "")
 }
 
 var hhmm = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)

@@ -2,12 +2,19 @@
 # Caddy may listen on both a public and a private address, so the same cert works
 # on the LAN via split-horizon DNS.
 #
-# - /healthz and /api/*  : public, protected by the frame's bearer token inside the app
+# - /api/*               : public, protected by the frame's bearer token inside the app
+# - /healthz             : for monitoring on this machine via http://127.0.0.1:8080/healthz;
+#                          not meant to be published. The app refuses proxied requests
+#                          unless they carry GALAH_HEALTH_TOKEN, and the block below
+#                          keeps it off the public site.
 # - /admin and /admin/*  : ONLY from the home LAN / VPN ranges (everyone else gets 403)
 # - everything else      : proxied too; the app answers 404 text/plain for /
 
 galah.example.com {
 	encode zstd gzip
+
+	@health path /healthz
+	respond @health "404 not found" 404
 
 	@admin path /admin /admin/*
 	handle @admin {

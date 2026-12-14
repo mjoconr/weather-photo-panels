@@ -196,9 +196,11 @@ func (s *Store) SendersSeen(ctx context.Context, onlyTicked bool) ([]SenderInfo,
 	q := `SELECT s.sender_key, MAX(s.sender_jid), COALESCE((SELECT sender_name FROM photo_sources x WHERE x.sender_key = s.sender_key AND x.sender_name <> '' ORDER BY x.created_at DESC, x.id DESC LIMIT 1), ''), COUNT(DISTINCT s.photo_id)
 FROM photo_sources s`
 	if onlyTicked {
-		q += ` JOIN watched_groups g ON g.jid = s.chat_jid AND g.enabled = 1`
+		q += ` WHERE s.chat_jid IN (SELECT jid FROM watched_groups WHERE enabled = 1) AND`
+	} else {
+		q += ` WHERE`
 	}
-	q += ` WHERE s.chat_type <> 'upload' AND s.sender_key <> '' GROUP BY s.sender_key ORDER BY 4 DESC, 3`
+	q += ` s.chat_type <> 'upload' AND s.sender_key <> '' GROUP BY s.sender_key ORDER BY 4 DESC, 3`
 	rows, err := s.db.QueryContext(ctx, q)
 	if err != nil {
 		return nil, err

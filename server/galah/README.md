@@ -50,7 +50,7 @@ ESP32-P4 frame ──HTTPS──► Caddy ──► 127.0.0.1:8080 internal/web
 * Dedupe: by (group, message id) before download and by SHA-256 of the original after.
 * New messages are ingested as they arrive. Photos posted *before* pairing come from WhatsApp's history sync, see [History backfill](#history-backfill).
 * Unavoidable protocol housekeeping still happens (delivery acks for received messages, history-sync receipt, keep-alives). A linked device is dropped by WhatsApp if the main phone is not online for ~14 days.
-* "Disconnect (unlink)" in `/admin` calls Logout, which removes galah from *Linked devices* and wipes the session. To just stop listening, stop the service.
+* "Unlink" on an account in `/admin` calls Logout for that account only, which removes galah from its *Linked devices* and wipes that session. To just stop listening to an account, disable it or stop the service.
 
 ### History backfill
 
@@ -67,7 +67,7 @@ When a device is linked, WhatsApp pushes some chat history to it (a `HistorySync
 
 **Re-pair procedure** (to get the history for the first time, or to try again, since WhatsApp only sends history when a device is linked):
 
-1. In `/admin` click **Disconnect (unlink)**. This removes galah from *Linked devices* and wipes the session. Photos already stored stay.
+1. In `/admin` -> WhatsApp accounts click **Unlink** on the account. This removes galah from that account's *Linked devices* and wipes its session. Photos already stored stay.
 2. Click **Start pairing** and scan the QR code (WhatsApp → Settings → Linked devices → Link a device). History starts arriving within a minute or two; the *pending* counts appear next to the groups.
 3. Tick the groups you want and **Save groups**. The backfill starts straight away and runs in the background, oldest photos first; refresh `/admin` to watch the counts move.
 
@@ -75,7 +75,44 @@ Messages already in `pending_media` survive unlinking, so re-pairing does not lo
 
 ### Which WhatsApp pairing galah connects as
 
-The WhatsApp session store can hold several pairings (every re-pair adds one, and a pairing removed on the phone while galah was stopped leaves its row behind). galah connects as the **newest** pairing; if the server rejects it ("logged out from another device") the row is dropped and galah falls back to the next newest one instead of staying unpaired. The journal line "whatsapp: N stored device(s) ..." at start lists them.
+## Several WhatsApp accounts
+
+galah can link more than one WhatsApp account (phone number). **/admin -> WhatsApp accounts** lists them with their state and last connection time, and lets you **Pair new account** (scan the QR code with that phone; accounts already linked are not touched), rename (label), disable/enable and unlink each one. Unlinking keeps the account's group settings, so pairing the same phone again restores them.
+
+* Each account is one row in the `accounts` table of `galah.db`, naming the one whatsmeow device row it connects as. Every account connects, reconnects and fails on its own.
+* If WhatsApp logs one account out (401 / LoggedOut), only that account is marked `logged_out` and its device row is removed. The other accounts keep running, and there is no fallback to other stored device rows.
+* The session store can also hold stale rows, for example an older pairing of the same phone that was removed on the phone while galah was stopped. galah never logs in as a device row that no account names, so such rows cannot cause a 401; they are left untouched.
+* **Upgrade:** on the first start with an empty `accounts` table, the newest stored pairing becomes the first account, and the existing group settings move to it unchanged.
+* **Groups are per account.** A group's tick and *Include forwarded* setting belong to one (account, group). `/admin/groups` shows the account on each row and can filter by account. A live message or history sync is only processed if the account that received it has ticked that group. If two accounts see the same group, the usual duplicate checks (chat + message id, file hash, SHA-256, perceptual hash) store each photo once. Photos, history candidates and not-downloaded records remember which account saw them.
+* **Warnings.** WhatsApp logs out a linked device when its phone stays offline for about 14 days. The accounts page and `/healthz` warn when an account is logged out, or has not connected for more than 10 days.
+* Every account stays read-only: no sending, no read receipts, no media-retry receipts.
+
+## Health endpoint
+
+`GET /healthz` is for a monitor running **on the same machine**. By default it is local-only: a direct request from loopback is answered without a token. Any other caller must send `Authorization: Bearer <GALAH_HEALTH_TOKEN>`, and is refused with 401 if no token is configured. A request forwarded by a reverse proxy (it carries `X-Forwarded-For`, `X-Real-IP` or `Forwarded`) never counts as local. Do not publish `/healthz` through Caddy.
+
+```sh
+curl -fsS http://127.0.0.1:8080/healthz
+# only if GALAH_HEALTH_TOKEN is set, from elsewhere:
+curl -fsS -H "Authorization: Bearer $GALAH_HEALTH_TOKEN" http://127.0.0.1:8080/healthz
+```
+
+```json
+{
+  "ok": false,
+  "version": "v1.2.3",
+  "uptime_seconds": 3600,
+  "accounts": [
+    {"label": "Home", "status": "connected", "last_connected_at": "2026-12-15T01:00:00Z", "warning": false},
+    {"label": "Account 2", "status": "logged_out", "last_connected_at": null, "warning": true}
+  ],
+  "last_ingest_at": "2026-12-14T22:10:03Z",
+  "failed_downloads_24h": 0,
+  "disk_free_bytes": 12345678901
+}
+```
+
+`ok` is false when any account has a warning (logged out, or more than 10 days without connecting) or the data directory has less than 1 GiB free. `failed_downloads_24h` counts not-downloaded records whose reason is a download failure (expired, download error, gave up, could not be stored, unavailable) and that changed in the last 24 hours. Times are RFC 3339 in UTC. The HTTP status is 200 whenever the report is returned; use `ok`. `GET /livez` always answers `{"ok":true}`.
 
 ## Forwarded photos and videos per group
 
@@ -148,7 +185,7 @@ In tests, the same picture at JPEG quality 20-95 and widths 320-1600 stays withi
 
 ## The admin UI
 
-Server-rendered pages with a fixed sidebar (a top menu on phones): **Photos** (landing page: thumbnail grid first, filter by frame / group / sender), **Frames**, **Duplicates**, **WhatsApp**, **Groups**, **Upload**, **Frame settings**, **Hidden photos**.
+Server-rendered pages with a fixed sidebar (a top menu on phones): **Photos** (landing page: thumbnail grid first, filter by frame / group / sender), **Frames**, **Duplicates**, **WhatsApp accounts**, **Groups**, **Upload**, **Frame settings**, **Hidden photos**.
 Built so nothing jumps: thumbnails sit in fixed-aspect boxes (lazy-loaded), Hide/Restore are `fetch()` POSTs that fade the card out and let the others reflow with the scroll position held (a non-blocking toast offers Undo), and "Load more" appends without moving anything. Clicking a photo opens a native `<dialog>` lightbox over the grid (Esc / backdrop / X to close, arrow keys or buttons for previous/next, Hide/Restore, per-frame switches and the photo's sources); the grid is exactly where you left it. Everything also works without JavaScript (plain form posts redirect back to the same view; photo links open the image). All assets are embedded; the Content-Security-Policy allows no inline script or style and no external origin; every POST still has to pass the Origin / Sec-Fetch-Site check.
 
 ## HTTP surface
@@ -156,7 +193,8 @@ Built so nothing jumps: thumbnails sit in fixed-aspect boxes (lazy-loaded), Hide
 | Route | Auth | Notes |
 |---|---|---|
 | `GET /` and anything unknown | none | `404`, `text/plain` |
-| `GET /healthz` | none | `{"ok":true}` |
+| `GET /healthz` | loopback, or bearer `GALAH_HEALTH_TOKEN` | health report for monitoring **on the same machine** (see below) |
+| `GET /livez` | none | `{"ok":true}`: the process is up |
 | `GET /api/v1/photos.json` | bearer | frame contract below |
 | `GET /api/v1/photos/{id}.jpg` | bearer | rendered 800x1280 JPEG |
 | `/admin`, `/admin/*` | Caddy `remote_ip` | UI; POSTs also reject cross-site requests (Sec-Fetch-Site / Origin / Referer) |
@@ -205,7 +243,7 @@ Needs Go **1.26+** (whatsmeow and modernc.org/sqlite require it).
 ```sh
 make test         # go vet + go test ./...
 make run          # data in ./data, http://127.0.0.1:8080/admin
-curl -s localhost:8080/healthz
+curl -s localhost:8080/healthz   # loopback: no token needed
 ```
 
 Handy: `GALAH_WHATSAPP=off make run` skips the WhatsApp listener, then upload photos in `/admin` to test the frame against the API.
@@ -219,6 +257,7 @@ Handy: `GALAH_WHATSAPP=off make run` skips the WhatsApp listener, then upload ph
 | `GALAH_TIMEZONE` | `Australia/Adelaide` (reported to the frame; tzdata is embedded) |
 | `GALAH_WHATSAPP` | `on` (`off` disables the listener) |
 | `GALAH_WA_LOG_LEVEL` | `WARN` |
+| `GALAH_HEALTH_TOKEN` | empty: `/healthz` answers only direct requests from this machine |
 
 Settings kept in SQLite (edit in `/admin`): frames and their tokens, night start/end, slide seconds, skip-forwarded, watched groups.
 

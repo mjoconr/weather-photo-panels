@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"embed"
-	"encoding/base64"
 	"encoding/hex"
 	"html/template"
 	"net/http"
@@ -37,6 +36,10 @@ type groupRow struct {
 	NotStoredQS      string
 	Live             store.LivePhotoCounts
 	IncludeForwarded bool // keep forwarded photos and videos of this group
+
+	Account     string // linked account this row belongs to
+	AccountName string
+	Key         string // form value: account|jid
 }
 
 type photoRow struct {
@@ -70,10 +73,18 @@ type adminData struct {
 	Dups    int
 
 	// WhatsApp / groups
-	WAEnabled  bool
-	Status     whatsapp.Status
-	QR         template.URL
-	Groups     []groupRow
+	WAEnabled     bool
+	Status        whatsapp.Status
+	QR            template.URL
+	Groups        []groupRow
+	GroupsBack    string // form target with the account filter kept
+	AccountPicks  []accountPick
+	AccountFilter string
+	ShowAccounts  bool
+	HiddenGroups  []groupRow // rows hidden by the account filter, re-submitted unchanged
+
+	Accounts   []acctRow
+	Warnings   []string
 	GroupsNote string
 
 	// frames, duplicates, filters
@@ -113,7 +124,7 @@ type adminData struct {
 	Paged    bool   // showing an older page (?after=...)
 }
 
-var pageFiles = []string{"photos.html", "whatsapp.html", "groups.html", "skipped.html", "upload.html", "settings.html", "frames.html", "frame.html", "duplicates.html"}
+var pageFiles = []string{"photos.html", "accounts.html", "groups.html", "skipped.html", "upload.html", "settings.html", "frames.html", "frame.html", "duplicates.html"}
 
 // parseTemplates builds one template set per page (each = layout.html + the page).
 func parseTemplates() (map[string]*template.Template, error) {
@@ -269,94 +280,6 @@ func (s *Server) adminPhotos(hidden bool) http.HandlerFunc {
 		}
 		s.render(w, "photos.html", "layout", d)
 	}
-}
-
-func (s *Server) adminWhatsApp(w http.ResponseWriter, r *http.Request) {
-	d := s.base(r, "whatsapp", "WhatsApp", "Link galah to your WhatsApp as a companion device. It only reads photos from the groups you tick, and never sends or marks anything read.")
-	d.WAEnabled = s.WA != nil
-	if s.WA != nil {
-		d.Status = s.WA.Status()
-		if png, ok := s.WA.CurrentQRPNG(); ok {
-			d.QR = template.URL("data:image/png;base64," + base64.StdEncoding.EncodeToString(png))
-		}
-		d.Refresh = d.Status.State == whatsapp.StatePairing || d.Status.State == whatsapp.StateConnecting
-	}
-	s.render(w, "whatsapp.html", "layout", d)
-}
-
-func (s *Server) adminGroupsPage(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	d := s.base(r, "groups", "Groups", "Tick the WhatsApp groups whose photos should appear on the frame, then save. History backfill shows photos found from before pairing.")
-	d.WAEnabled = s.WA != nil
-
-	known, _ := s.Store.Groups(ctx)
-	rows := map[string]*groupRow{}
-	var order []string
-	for _, g := range known {
-		rows[g.JID] = &groupRow{JID: g.JID, Name: g.Name, Enabled: g.Enabled, IncludeForwarded: g.IncludeForwarded}
-		order = append(order, g.JID)
-	}
-	backfill, _ := s.Store.BackfillCounts(ctx)
-	videos, _ := s.Store.VideoCountsByChat(ctx)
-	stats, _ := s.Store.ChatPhotoStats(ctx)
-	skipped, _ := s.Store.SkippedCounts(ctx)
-	livePhotos, _ := s.Store.LivePhotoCountsByChat(ctx)
-	for jid, c := range backfill { // groups seen only in history sync still need a tick box
-		if _, ok := rows[jid]; !ok && c.Any() {
-			rows[jid] = &groupRow{JID: jid}
-			order = append(order, jid)
-		}
-	}
-	for jid, c := range videos { // likewise for a group that has only videos
-		if _, ok := rows[jid]; !ok && c.Any() {
-			rows[jid] = &groupRow{JID: jid}
-			order = append(order, jid)
-		}
-	}
-	if s.WA != nil {
-		d.Status = s.WA.Status()
-		d.Refresh = d.Status.State == whatsapp.StatePairing || d.Status.State == whatsapp.StateConnecting
-		if d.Status.Connected {
-			if joined, err := s.WA.ListJoinedGroups(ctx); err != nil {
-				d.GroupsNote = "Could not list groups: " + err.Error()
-			} else {
-				for _, g := range joined {
-					row, ok := rows[g.JID]
-					if !ok {
-						row = &groupRow{JID: g.JID}
-						rows[g.JID] = row
-						order = append(order, g.JID)
-					}
-					row.Name, row.Joined = g.Name, true
-				}
-			}
-		} else if d.Status.Paired {
-			d.GroupsNote = "Connect WhatsApp to refresh the group list."
-		}
-	}
-	defInclude := !s.Store.SkipForwarded(ctx) // groups without a row yet follow the default
-	knownJIDs := map[string]bool{}
-	for _, g := range known {
-		knownJIDs[g.JID] = true
-	}
-	for _, jid := range order {
-		row := *rows[jid]
-		if !knownJIDs[jid] {
-			row.IncludeForwarded = defInclude
-		}
-		row.Backfill = backfill[jid]
-		row.Videos = videos[jid]
-		row.Stats = stats[jid]
-		row.NotStored = skipped[jid]
-		row.Live = livePhotos[jid]
-		if !row.Stats.LastPhoto.IsZero() {
-			row.LastPhoto = row.Stats.LastPhoto.In(s.loc).Format("2 Jan 2006 3:04 PM")
-		}
-		row.NotStoredQS = url.Values{"chat": {jid}}.Encode()
-		d.Groups = append(d.Groups, row)
-	}
-	sortGroups(d.Groups)
-	s.render(w, "groups.html", "layout", d)
 }
 
 func (s *Server) adminUploadPage(w http.ResponseWriter, r *http.Request) {

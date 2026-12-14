@@ -4,7 +4,8 @@
 // but defends /admin POSTs against cross-site requests):
 //
 //	GET  /                          404 text/plain
-//	GET  /healthz                   {"ok":true}
+//	GET  /healthz                   health JSON: loopback callers, or bearer GALAH_HEALTH_TOKEN
+//	GET  /livez                     {"ok":true}
 //	GET  /api/v1/photos.json        bearer token required
 //	GET  /api/v1/photos/{id}.jpg    bearer token required
 //	     /admin ...                 server-rendered admin UI
@@ -41,7 +42,9 @@ type WhatsApp interface {
 	Status() whatsapp.Status
 	CurrentQRPNG() ([]byte, bool)
 	StartPairing(ctx context.Context) error
-	Disconnect() error
+	Accounts(ctx context.Context) ([]whatsapp.AccountStatus, error)
+	SetAccountEnabled(ctx context.Context, account string, enabled bool) error
+	Unlink(ctx context.Context, account string) error
 	ListJoinedGroups(ctx context.Context) ([]whatsapp.Group, error)
 	KickBackfill() // process pending history photos of ticked groups in the background
 }
@@ -68,6 +71,11 @@ type Server struct {
 	tpl map[string]*template.Template
 	ver string // asset version
 	loc *time.Location
+
+	HealthToken string    // GALAH_HEALTH_TOKEN: lets non-loopback callers read /healthz
+	Version     string    // build version, reported by /healthz
+	Started     time.Time // process start, for uptime
+	DataDir     string    // whose filesystem's free space /healthz reports
 }
 
 const (
@@ -103,6 +111,7 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", s.notFound)
 	mux.HandleFunc("GET /healthz", s.healthz)
+	mux.HandleFunc("GET /livez", s.livez)
 
 	mux.HandleFunc("GET /api/v1/photos.json", s.requireToken(s.apiPhotos))
 	mux.HandleFunc("GET /api/v1/photos/{file}", s.requireToken(s.apiPhotoFile))
@@ -124,7 +133,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /admin/photos/{id}/frames", s.admin(s.adminPhotoFrames))
 	mux.HandleFunc("POST "+pathDuplicates+"/keep", s.admin(s.adminDupKeep))
 	mux.HandleFunc("POST "+pathDuplicates+"/merge", s.admin(s.adminDupMerge))
-	mux.HandleFunc("GET "+pathWhatsApp, s.admin(s.adminWhatsApp))
+	mux.HandleFunc("GET "+pathWhatsApp, s.admin(s.adminWhatsAppRedirect))
+	mux.HandleFunc("GET "+pathAccounts, s.admin(s.adminAccountsPage))
+	mux.HandleFunc("POST "+pathAccounts+"/rename", s.admin(s.adminAccountRename))
+	mux.HandleFunc("POST "+pathAccounts+"/enable", s.admin(s.adminAccountEnable))
+	mux.HandleFunc("POST "+pathAccounts+"/unlink", s.admin(s.adminAccountUnlink))
 	mux.HandleFunc("GET "+pathGroups, s.admin(s.adminGroupsPage))
 	mux.HandleFunc("GET "+pathSkipped, s.admin(s.adminSkippedPage))
 	mux.HandleFunc("GET "+pathSkipped+"/export", s.admin(s.adminSkippedExport))
@@ -134,7 +147,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /admin/thumbs/{file}", s.admin(s.adminThumb))
 	mux.HandleFunc("GET /admin/photos/{file}", s.admin(s.adminPhoto))
 	mux.HandleFunc("POST /admin/whatsapp/pair", s.admin(s.adminPair))
-	mux.HandleFunc("POST /admin/whatsapp/unlink", s.admin(s.adminUnlink))
 	mux.HandleFunc("POST /admin/groups", s.admin(s.adminGroups))
 	mux.HandleFunc("POST /admin/settings", s.admin(s.adminSettings))
 	mux.HandleFunc("POST /admin/token/regenerate", s.admin(s.adminRegenToken))
@@ -164,11 +176,6 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(v)
-}
-
-func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 // ---- frame API ----
