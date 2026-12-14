@@ -22,6 +22,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/mjoconr/galah/internal/photos"
@@ -120,12 +121,18 @@ type Service struct {
 	resolveSender func(ctx context.Context, info types.MessageInfo) string
 	resolveGroup  func(ctx context.Context, jid types.JID) string
 	account       func() string // linked account JID; nil = from the connected client
+
+	videoDir  string // where archived videos live; "" disables the video archive
+	vidRun    sync.Mutex
+	vidAgain  atomic.Bool
+	freeBytes func(dir string) uint64 // free disk space; nil = ask the OS (tests override)
 }
 
 // Options configure New.
 type Options struct {
 	DBPath   string // whatsmeow session store, e.g. /var/lib/galah/whatsapp.db
 	LogLevel string // whatsmeow log level (DEBUG/INFO/WARN/ERROR); "" = WARN
+	VideoDir string // directory for archived videos, e.g. /var/lib/galah/videos; "" = do not archive videos
 	Logf     Logf
 }
 
@@ -148,6 +155,7 @@ func New(rootCtx context.Context, opt Options, st *store.Store, ing Ingester) (*
 	s := &Service{st: st, ing: ing, wlog: wl, logf: opt.Logf, container: c, rootCtx: rootCtx, sem: make(chan struct{}, 2), pace: defaultPace}
 	s.resolveSender = s.defaultSender
 	s.resolveGroup = s.defaultGroup
+	s.videoDir = opt.VideoDir
 	loopCtx, stop := context.WithCancel(rootCtx)
 	s.stopLoop = stop
 	go s.backfillLoop(loopCtx)
@@ -260,6 +268,13 @@ func (s *Service) handleMessage(ctx context.Context, dl downloader, e *events.Me
 	chat := e.Info.Chat.String()
 	if !s.st.GroupEnabled(ctx, chat) {
 		return OutUnwatched, nil
+	}
+	if e.Message.GetVideoMessage() != nil {
+		v, why := s.filterVideo(ctx, e)
+		if v == nil {
+			return why, nil
+		}
+		return s.captureVideo(ctx, e, v)
 	}
 	img, why := s.filterImage(ctx, e)
 	if img == nil {

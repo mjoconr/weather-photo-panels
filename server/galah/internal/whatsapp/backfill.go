@@ -74,6 +74,8 @@ type CaptureStats struct {
 	Messages      int
 	Stored        int            // new pending rows
 	Existing      int            // already ingested live or already pending
+	VideoStored   int            // new video archive rows
+	VideoExisting int            // videos already known
 	Skipped       map[string]int // by filter outcome
 }
 
@@ -145,6 +147,10 @@ func (s *Service) CaptureHistory(ctx context.Context, parse ParseFunc, h *waHist
 				st.Skipped["unparsable"]++
 				continue
 			}
+			if e.Message.GetVideoMessage() != nil && s.videoDir != "" {
+				s.captureHistoryVideo(ctx, e, &st)
+				continue
+			}
 			img, why := s.filterImage(ctx, e)
 			if img == nil {
 				st.Skipped[why]++
@@ -184,8 +190,37 @@ func (s *Service) handleHistory(c *whatsmeow.Client, e *events.HistorySync) {
 	st := s.CaptureHistory(ctx, c.ParseWebMessage, e.Data)
 	s.logf("whatsapp: history sync %s: %d conversations (%d groups), %d messages, %d new candidate photos, %d already known, skipped %v",
 		st.SyncType, st.Conversations, st.Groups, st.Messages, st.Stored, st.Existing, st.Skipped)
+	if st.VideoStored > 0 {
+		s.logf("whatsapp: history sync %s: %d new videos queued for the archive (%d already known)", st.SyncType, st.VideoStored, st.VideoExisting)
+		s.KickVideos()
+	}
 	if st.Stored > 0 {
 		s.RunBackfill(ctx) // processes only groups that are already ticked
+	}
+}
+
+// captureHistoryVideo parks a video from a history sync (no download here).
+func (s *Service) captureHistoryVideo(ctx context.Context, e *events.Message, st *CaptureStats) {
+	v, why := s.filterVideo(ctx, e)
+	if v == nil {
+		st.Skipped[why]++
+		return
+	}
+	row, err := s.videoRow(ctx, e, v)
+	if err != nil {
+		st.Skipped["unserialisable"]++
+		return
+	}
+	switch added, err := s.st.AddVideo(ctx, row); {
+	case err != nil:
+		s.logf("whatsapp: history: video %s: %v", e.Info.ID, err)
+	case !added:
+		st.VideoExisting++
+	default:
+		st.VideoStored++
+		if row.Status == store.VideoOversize {
+			s.logf("whatsapp: video %s in %s skipped: %s", e.Info.ID, e.Info.Chat, row.LastError)
+		}
 	}
 }
 
@@ -200,6 +235,7 @@ func (s *Service) rootContext() context.Context {
 // groups are saved in /admin).
 func (s *Service) KickBackfill() {
 	go s.RunBackfill(s.rootContext())
+	s.KickVideos()
 }
 
 // BackfillResult summarises one RunBackfill.
@@ -234,6 +270,7 @@ func (s *Service) RunBackfill(ctx context.Context) BackfillResult {
 		res.Purged = n
 		s.logf("whatsapp: backfill: purged %d pending photo(s) from groups left unticked for %d days", n, int(pendingRetention.Hours()/24))
 	}
+	s.KickVideos() // the retry cadence and every reconnect also cover the video archive
 	groups, err := s.st.PendingEnabledGroups(ctx)
 	if err != nil {
 		s.logf("whatsapp: backfill: %v", err)

@@ -57,7 +57,7 @@ ESP32-P4 frame ──HTTPS──► Caddy ──► 127.0.0.1:8080 internal/web
 When a device is linked, WhatsApp pushes some chat history to it (a `HistorySync` event). galah uses it to pick up photos that were posted before pairing:
 
 1. **Ask for as much as possible.** Before pairing, galah sets whatsmeow's device props to request a full sync (`RequireFullSync`, a 10-year / 10 GB full-sync limit, no per-chat message cap, desktop-class platform type). **WhatsApp decides how much it actually sends**: it is often only a few months, and it can be less than requested. Only history that arrives right after pairing is used; galah never asks the phone for more.
-2. **Capture, every sync type.** Each `HistorySync` (initial bootstrap, recent, full, on-demand, ...) is parsed with `ParseWebMessage`. Only **group** conversations are looked at, and only images pass the same filters as live ingest: no stickers, videos or text, no view-once, no edits, no forwards (unless "Skip forwarded" is off), nothing over 40 MB. No media is downloaded at this point.
+2. **Capture, every sync type.** Each `HistorySync` (initial bootstrap, recent, full, on-demand, ...) is parsed with `ParseWebMessage`. Only **group** conversations are looked at, and only images pass the same filters as live ingest: no stickers or text (videos take the separate [video archive](#video-archive) path), no view-once, no edits, no forwards (unless "Skip forwarded" is off), nothing over 40 MB. No media is downloaded at this point.
 3. **Park it durably.** History arrives before any group is ticked, so each candidate is stored in the `pending_media` table of `galah.db` (group, message id, sender, original timestamp and the few fields needed to download the image: direct path, media key, file hashes, length, mimetype). Nothing is dropped for being in an unticked group.
 4. **Import when ticked.** When a group is saved ticked in `/admin`, and on startup and every reconnect for groups that are already ticked, its pending photos are downloaded **oldest first** through the normal ingest path (EXIF/orientation, render, thumbnails, dedupe by message id and by SHA-256 of the bytes, so nothing doubles up with photos that arrived live).
 5. **Expired media is skipped, not chased.** Old media is often gone from WhatsApp's servers. A 404/410 (also 403, or a missing URL/bad hash) is a permanent skip: the row is counted as *unavailable* and never retried. Other failures (network trouble) are retried on later runs, at most 5 attempts per photo; a dropped connection does not use up attempts. galah does **not** send media-retry receipts or any other message to get expired media re-uploaded, so it stays strictly read-only.
@@ -72,6 +72,19 @@ When a device is linked, WhatsApp pushes some chat history to it (a `HistorySync
 3. Tick the groups you want and **Save groups**. The backfill starts straight away and runs in the background, oldest photos first; refresh `/admin` to watch the counts move.
 
 Messages already in `pending_media` survive unlinking, so re-pairing does not lose parked photos (re-captured messages are ignored as duplicates).
+
+### Video archive
+
+Videos posted in ticked groups are **kept on disk as originals** (not shown on frames yet). They are captured the same two ways as photos (live, and from history sync, where unticked groups' videos are parked until the group is ticked) and downloaded once from WhatsApp's media servers: nothing is sent, nothing is marked read, and no media-retry request is ever made. No ffmpeg is needed.
+
+* **Where.** `<GALAH_DATA_DIR>/videos/<sha256 of the file>.<ext>` (for example `/var/lib/galah/videos/`). Identical bytes share one file.
+* **What is recorded.** The `video_archive` table holds, per video: chat, message id, sender (JID and name), time sent, caption, WhatsApp's file hash, size, mimetype, duration, size in pixels, the message's JPEG thumbnail, the stored file name and its SHA-256, and a status (`pending`, `archived`, `duplicate`, `oversize`, `unavailable`).
+* **Dedupe.** One row per chat + message id, and a video whose WhatsApp file hash is already archived (a forward) is marked `duplicate` without a second download.
+* **Limits.** Videos over 300 MB are logged and skipped (`oversize`). A download is also postponed (not failed) when less than the video's size plus 1 GiB would remain free on the disk. View-once videos are never kept, and forwarded videos follow the "Skip forwarded" setting like photos do.
+* **Retries.** Transient failures retry with backoff (2 min, 8 min, 32 min, about 2 h, then every 6 h) up to 8 attempts; being offline costs nothing. Media that WhatsApp no longer serves (HTTP 404/410/403) is final: the log says *media expired*, the row becomes `unavailable`, and it cannot be recovered without the phone, which galah never asks.
+* **Old history.** Only history received **after** this feature exists carries videos into the archive: earlier syncs were processed once and their video messages (with their download keys) were not kept. Re-pairing (see below) makes WhatsApp send history again, and any video in it is captured.
+
+`/admin` shows `Video archive: N saved · N waiting · N too big · N expired` under each group.
 
 ## Frames: one server, several photo frames
 

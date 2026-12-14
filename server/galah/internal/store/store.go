@@ -146,6 +146,9 @@ func (s *Store) migrate(ctx context.Context) error {
 	if _, err := s.db.ExecContext(ctx, schemaBackfill); err != nil {
 		return fmt.Errorf("migrate backfill: %w", err)
 	}
+	if _, err := s.db.ExecContext(ctx, schemaVideos); err != nil {
+		return fmt.Errorf("migrate videos: %w", err)
+	}
 	return s.migrateFrames(ctx)
 }
 

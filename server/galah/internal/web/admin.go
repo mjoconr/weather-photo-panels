@@ -29,6 +29,7 @@ type groupRow struct {
 	Joined  bool
 
 	Backfill store.BackfillCounts // history photos found at pairing time
+	Videos   store.VideoCounts    // archived videos (kept on disk, not shown on frames)
 }
 
 type photoRow struct {
@@ -278,7 +279,14 @@ func (s *Server) adminGroupsPage(w http.ResponseWriter, r *http.Request) {
 		order = append(order, g.JID)
 	}
 	backfill, _ := s.Store.BackfillCounts(ctx)
+	videos, _ := s.Store.VideoCountsByChat(ctx)
 	for jid, c := range backfill { // groups seen only in history sync still need a tick box
+		if _, ok := rows[jid]; !ok && c.Any() {
+			rows[jid] = &groupRow{JID: jid}
+			order = append(order, jid)
+		}
+	}
+	for jid, c := range videos { // likewise for a group that has only videos
 		if _, ok := rows[jid]; !ok && c.Any() {
 			rows[jid] = &groupRow{JID: jid}
 			order = append(order, jid)
@@ -308,6 +316,7 @@ func (s *Server) adminGroupsPage(w http.ResponseWriter, r *http.Request) {
 	for _, jid := range order {
 		row := *rows[jid]
 		row.Backfill = backfill[jid]
+		row.Videos = videos[jid]
 		d.Groups = append(d.Groups, row)
 	}
 	sortGroups(d.Groups)

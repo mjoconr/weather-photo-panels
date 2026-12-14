@@ -68,7 +68,7 @@ func run() error {
 	srv := &web.Server{Store: st, Ingest: ing, Timezone: cfg.Timezone, Logf: log.Printf}
 	if cfg.WhatsApp {
 		wa, err := whatsapp.New(ctx, whatsapp.Options{
-			DBPath: filepath.Join(cfg.DataDir, "whatsapp.db"), LogLevel: cfg.WALogLvl, Logf: log.Printf,
+			DBPath: filepath.Join(cfg.DataDir, "whatsapp.db"), VideoDir: filepath.Join(cfg.DataDir, "videos"), LogLevel: cfg.WALogLvl, Logf: log.Printf,
 		}, st, ing)
 		if err != nil {
 			return err

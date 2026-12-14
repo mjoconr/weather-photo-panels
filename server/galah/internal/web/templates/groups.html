@@ -10,6 +10,7 @@
 <input type="checkbox" name="enabled" value="{{.JID}}" {{if .Enabled}}checked{{end}}>
 <span class="grow"><strong>{{if .Name}}{{.Name}}{{else}}(unnamed group){{end}}</strong>
 <small>{{.JID}}{{if not .Joined}} &middot; not in the current list{{end}}</small>
+{{if .Videos.Any}}<small class="bf">Video archive: {{.Videos.Archived}} saved{{if .Videos.Pending}} &middot; {{.Videos.Pending}} waiting{{end}}{{if .Videos.Duplicate}} &middot; {{.Videos.Duplicate}} repeats{{end}}{{if .Videos.Oversize}} &middot; {{.Videos.Oversize}} too big{{end}}{{if .Videos.Unavailable}} &middot; {{.Videos.Unavailable}} expired{{end}}{{if and .Videos.Pending (not .Enabled)}} (tick and save to fetch){{end}}</small>{{end}}
 {{if .Backfill.Any}}<small class="bf">History backfill: {{.Backfill.Pending}} pending &middot; {{.Backfill.Imported}} imported &middot; {{.Backfill.Unavailable}} unavailable{{if .Backfill.Duplicate}} &middot; {{.Backfill.Duplicate}} already had{{end}}{{if and .Backfill.Pending (not .Enabled)}} (tick and save to import){{end}}</small>{{end}}
 </span>
 <input type="hidden" name="known" value="{{.JID}}">

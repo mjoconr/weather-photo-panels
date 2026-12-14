@@ -127,7 +127,7 @@ func TestHandleMessageIgnores(t *testing.T) {
 		}), OutNoImage},
 		{"video", true, "", imgEvent("e", nil, func(e *events.Message) {
 			e.Message = &waE2E.Message{VideoMessage: &waE2E.VideoMessage{}}
-		}), OutNoImage},
+		}), OutNoVideo},
 		{"forwarded flag", true, "", imgEvent("f", fwd, nil), OutForwarded},
 		{"forwarding score", true, "", imgEvent("g", score, nil), OutForwarded},
 		{"view once", true, "", imgEvent("h", nil, func(e *events.Message) { e.IsViewOnce = true }), OutViewOnce},
