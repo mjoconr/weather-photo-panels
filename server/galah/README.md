@@ -73,7 +73,11 @@ When a device is linked, WhatsApp pushes some chat history to it (a `HistorySync
 
 Messages already in `pending_media` survive unlinking, so re-pairing does not lose parked photos (re-captured messages are ignored as duplicates).
 
-### Forwarded photos and videos per group
+### Which WhatsApp pairing galah connects as
+
+The WhatsApp session store can hold several pairings (every re-pair adds one, and a pairing removed on the phone while galah was stopped leaves its row behind). galah connects as the **newest** pairing; if the server rejects it ("logged out from another device") the row is dropped and galah falls back to the next newest one instead of staying unpaired. The journal line "whatsapp: N stored device(s) ..." at start lists them.
+
+## Forwarded photos and videos per group
 
 Whether forwarded photos and videos are kept is set **per group**: each group on the Groups page has an **Include forwarded** switch (saved with "Save groups"). On the first start after upgrading, every existing group takes the value of the old global "Skip forwarded" setting, so nothing changes on deploy. The old global setting stays in the database only as the default for a group that has no setting of its own yet; Frame settings shows it as "Include forwarded photos and videos by default for newly ticked groups".
 

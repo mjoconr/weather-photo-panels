@@ -171,6 +171,11 @@ func (s *Service) Start(ctx context.Context) error {
 	if dev.ID == nil {
 		return nil
 	}
+	// connect as the newest stored pairing, not whatsmeow's "first" (oldest) row
+	if devs, err := s.devicesNewestFirst(ctx, types.EmptyJID); err == nil && len(devs) > 0 {
+		s.logf("whatsapp: %d stored device(s) %v: connecting as the newest, %s", len(devs), deviceIDs(devs), devs[0].ID)
+		dev = devs[0]
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.client = s.buildClient(dev)
@@ -192,7 +197,16 @@ func (s *Service) Close() error {
 
 func (s *Service) buildClient(dev *wastore.Device) *whatsmeow.Client {
 	c := whatsmeow.NewClient(dev, s.wlog)
-	c.AddEventHandler(func(evt any) { s.handleEvent(c, evt) })
+	var id types.JID // whatsmeow clears Store.ID when it drops a removed device, so remember it
+	if dev.ID != nil {
+		id = *dev.ID
+	}
+	c.AddEventHandler(func(evt any) {
+		s.handleEvent(c, evt)
+		if lo, ok := evt.(*events.LoggedOut); ok {
+			go s.onLoggedOut(c, id, lo)
+		}
+	})
 	return c
 }
 
