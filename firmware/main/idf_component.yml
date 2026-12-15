@@ -1,3 +1,11 @@
 dependencies:
   lvgl/lvgl: "^9"
   espressif/esp_lcd_touch_gt911: "^1"
+  espressif/esp_lcd_jd9165:
+    version: "^2.0.2"
+    rules:
+      - if: "target == esp32p4"
+  espressif/esp_lvgl_port:
+    version: ">=2.6,<3"
+    rules:
+      - if: "target == esp32p4"

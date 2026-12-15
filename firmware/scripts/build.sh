@@ -9,30 +9,22 @@ case "$BOARD" in
   jc4827w543)
     TARGET="esp32s3"
     IDF="${WEATHER_IDF_55:-$HOME/esp/esp-idf-5.5.4}"
+    IDF_MAJOR=5
     ;;
   jc1060p470)
     TARGET="esp32p4"
-    IDF="${WEATHER_IDF_6:-$HOME/esp/esp-idf-6.1.0}"
+    IDF="${WEATHER_IDF_6:-$HOME/esp/esp-idf-6.1.1}"
+    IDF_MAJOR=6
     ;;
   jc8012p4a1)
-    TARGET="esp32p4"
-    IDF="${WEATHER_IDF_6:-$HOME/esp/esp-idf-6.1.0}"
+    echo "error: no firmware for jc8012p4a1 yet" >&2
+    exit 2
     ;;
   *)
-    echo "error: unknown board '$BOARD' (jc4827w543|jc1060p470|jc8012p4a1)" >&2
+    echo "error: unknown board '$BOARD' (jc4827w543|jc1060p470)" >&2
     exit 2
     ;;
 esac
-
-PYTHON="${WEATHER_PYTHON:-$HOME/.local/bin/python3.12}"
-if [[ ! -x "$PYTHON" ]]; then
-  PYTHON="$(command -v python3)"
-fi
-if ! "$PYTHON" -c 'import sys; raise SystemExit(0 if sys.version_info[:2] == (3, 12) else 1)'; then
-  echo "error: ESP-IDF needs Python 3.12, found $("$PYTHON" --version 2>&1)" >&2
-  echo "install python@3.12 and set WEATHER_PYTHON." >&2
-  exit 1
-fi
 
 BUILD_DIR="${WEATHER_BUILD_DIR:-$FW/build/$BOARD}"
 ARTIFACT_DIR="${WEATHER_ARTIFACT_DIR:-$HOME/build/artifacts/weather}"
@@ -43,11 +35,37 @@ if [[ ! -f "$IDF/export.sh" ]]; then
   exit 1
 fi
 
-PY_BIN="$(mktemp -d "${TMPDIR:-/tmp}/weather-panel-py.XXXXXX")"
-trap 'rm -rf "$PY_BIN"' EXIT
-ln -s "$PYTHON" "$PY_BIN/python3"
-ln -s "$PYTHON" "$PY_BIN/python"
-export PATH="$PY_BIN:$PATH"
+PYTHON="${WEATHER_PYTHON:-$HOME/.local/bin/python3.12}"
+if [[ ! -x "$PYTHON" ]]; then
+  PYTHON="$(command -v python3)"
+fi
+
+if [[ "$IDF_MAJOR" == "5" ]]; then
+  # ESP-IDF 5.5 wants Python 3.12 and the default python3 is newer.
+  if ! "$PYTHON" -c 'import sys; raise SystemExit(0 if sys.version_info[:2] == (3, 12) else 1)'; then
+    echo "error: ESP-IDF needs Python 3.12, found $("$PYTHON" --version 2>&1)" >&2
+    echo "install python@3.12 and set WEATHER_PYTHON." >&2
+    exit 1
+  fi
+  PY_BIN="$(mktemp -d "${TMPDIR:-/tmp}/weather-panel-py.XXXXXX")"
+  trap 'rm -rf "$PY_BIN"' EXIT
+  ln -s "$PYTHON" "$PY_BIN/python3"
+  ln -s "$PYTHON" "$PY_BIN/python"
+  export PATH="$PY_BIN:$PATH"
+  # A leftover ESP-IDF 6 environment in this shell would break the 5.5 export.
+  unset IDF_PYTHON_ENV_PATH
+else
+  # ESP-IDF 6.1 runs from its own Python 3.13 environment, which export.sh
+  # picks up from IDF_PYTHON_ENV_PATH. The default python3 may be too new.
+  export IDF_PYTHON_ENV_PATH="${WEATHER_IDF6_PYENV:-$HOME/.espressif/python_env/idf6.1_py3.13_env}"
+  if [[ ! -d "$IDF_PYTHON_ENV_PATH" ]]; then
+    echo "error: ESP-IDF 6 Python environment not found at $IDF_PYTHON_ENV_PATH" >&2
+    echo "run $IDF/install.sh esp32p4 or set WEATHER_IDF6_PYENV." >&2
+    exit 1
+  fi
+  # Keep this board's resolved components apart from the 4.3 inch build's.
+  export DEPENDENCIES_LOCK="$BUILD_DIR/dependencies.lock"
+fi
 export IDF_PATH="$IDF"
 # shellcheck disable=SC1090
 source "$IDF/export.sh" >/dev/null
@@ -59,13 +77,14 @@ fi
 
 mkdir -p "$BUILD_DIR"
 export SDKCONFIG="$BUILD_DIR/sdkconfig"
+export WEATHER_BOARD="$BOARD"
 export SDKCONFIG_DEFAULTS="$FW/sdkconfig.defaults;$FW/boards/$BOARD/sdkconfig.defaults"
 
 echo "board=$BOARD target=$TARGET idf=$IDF"
 echo "build=$BUILD_DIR"
 cd "$FW"
-idf.py -B "$BUILD_DIR" -D SDKCONFIG="$BUILD_DIR/sdkconfig" set-target "$TARGET"
-idf.py -B "$BUILD_DIR" -D SDKCONFIG="$BUILD_DIR/sdkconfig" build
+idf.py -B "$BUILD_DIR" -D SDKCONFIG="$BUILD_DIR/sdkconfig" -D WEATHER_BOARD="$BOARD" set-target "$TARGET"
+idf.py -B "$BUILD_DIR" -D SDKCONFIG="$BUILD_DIR/sdkconfig" -D WEATHER_BOARD="$BOARD" build
 
 BUNDLE="$("$PYTHON" "$FW/tools/make_flash_bundle.py" \
   --build-dir "$BUILD_DIR" \

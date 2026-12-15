@@ -1,6 +1,8 @@
-# 16 MB flash, single factory app.
+# 16 MB flash, single factory app, no OTA.
+# The partition table sits at 0x10000 (CONFIG_PARTITION_TABLE_OFFSET), which
+# leaves room below it for the ESP32-P4 v3 bootloader at 0x2000.
 # Name,     Type, SubType, Offset,   Size,     Flags
-nvs,        data, nvs,     0x9000,   0x6000,
-phy_init,   data, phy,     0xf000,   0x1000,
-factory,    app,  factory, 0x10000,  0x600000,
-storage,    data, spiffs,  0x610000, 0x9f0000,
+nvs,        data, nvs,     0x11000,  0x6000,
+phy_init,   data, phy,     0x17000,  0x1000,
+factory,    app,  factory, 0x20000,  0x600000,
+storage,    data, spiffs,  0x620000, 0x9e0000,

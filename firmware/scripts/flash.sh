@@ -81,7 +81,10 @@ for item in manifest.get("files", []):
 print(f"verified {len(manifest.get('files', []))} files in {bundle}")
 PY
 
-if command -v esptool.py >/dev/null 2>&1; then
+if [[ "$CHIP" == "esp32p4" ]] && command -v esptool >/dev/null 2>&1; then
+  # esptool 5 (ESP-IDF 6). Its resets are spelled with hyphens.
+  ESPTOOL=(esptool)
+elif command -v esptool.py >/dev/null 2>&1; then
   ESPTOOL=(esptool.py)
 elif "$PYTHON" -c 'import esptool' >/dev/null 2>&1; then
   ESPTOOL=("$PYTHON" -m esptool)
@@ -94,6 +97,14 @@ cd "$BUNDLE"
 if [[ "$ERASE" == "1" ]]; then
   "${ESPTOOL[@]}" --chip "$CHIP" -p "$PORT" -b 460800 erase_flash
 fi
-"${ESPTOOL[@]}" --chip "$CHIP" -p "$PORT" -b 460800 \
-  --before default_reset --after hard_reset \
-  write_flash @flash_args
+if [[ "$CHIP" == "esp32p4" ]]; then
+  # The P4 board's USB reset (RTS) drops it into download mode, so reset it
+  # with the watchdog instead.
+  "${ESPTOOL[@]}" --chip "$CHIP" -p "$PORT" -b 460800 \
+    --before default-reset --after watchdog-reset \
+    write-flash @flash_args
+else
+  "${ESPTOOL[@]}" --chip "$CHIP" -p "$PORT" -b 460800 \
+    --before default_reset --after hard_reset \
+    write_flash @flash_args
+fi

@@ -1,0 +1,266 @@
+/* ESP32-P4 board bring-up for the 7" JC1060P470C: JD9165 over MIPI-DSI,
+ * GT911 touch, PWM backlight, LVGL through esp_lvgl_port.
+ *
+ * Panel timings, the pin map and the PSRAM/LVGL buffer choices are the ones the
+ * supplier's V3 demo runs with on this board. The JD9165 register table is in
+ * boards/jc1060p470/jd9165_init.inc (see the header there for its source). */
+#include <inttypes.h>
+#include <string.h>
+
+#include "driver/gpio.h"
+#include "driver/i2c_master.h"
+#include "driver/ledc.h"
+#include "esp_chip_info.h"
+#include "esp_check.h"
+#include "esp_heap_caps.h"
+#include "esp_ldo_regulator.h"
+#include "esp_lcd_jd9165.h"
+#include "esp_lcd_mipi_dsi.h"
+#include "esp_lcd_panel_io.h"
+#include "esp_lcd_panel_ops.h"
+#include "esp_lcd_panel_vendor.h"
+#include "esp_lcd_touch_gt911.h"
+#include "esp_log.h"
+#include "esp_lvgl_port.h"
+#include "esp_psram.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "lvgl.h"
+#include "station.h"
+#include "ui.h"
+
+static const char *TAG = "weather_p4";
+
+#define LCD_H_RES 1024
+#define LCD_V_RES 600
+#define LCD_RST_GPIO 0
+#define LCD_BL_GPIO 23
+#define LCD_DSI_LANES 2
+#define LCD_DSI_LANE_MBPS 750
+#define LCD_DPI_CLOCK_MHZ 52
+#define DSI_PHY_LDO_CHAN 3
+#define DSI_PHY_LDO_MV 2500
+#define TOUCH_I2C_PORT I2C_NUM_1
+#define TOUCH_I2C_SDA 7
+#define TOUCH_I2C_SCL 8
+#define TOUCH_I2C_HZ 400000
+#define BACKLIGHT_PERCENT 100
+
+#include "jd9165_init.inc"
+
+/* The GT911 on this board is configured for 800x480 on some panel revisions.
+ * Read what it reports and scale to the 1024x600 panel only if it differs. */
+static uint32_t s_touch_x_max = LCD_H_RES;
+static uint32_t s_touch_y_max = LCD_V_RES;
+
+static void touch_scale(esp_lcd_touch_handle_t tp, uint16_t *x, uint16_t *y, uint16_t *strength,
+                        uint8_t *point_num, uint8_t max_point_num)
+{
+    (void)tp;
+    (void)strength;
+    (void)max_point_num;
+    for (uint8_t i = 0; i < *point_num; ++i) {
+        uint32_t sx = (uint32_t)x[i] * LCD_H_RES / s_touch_x_max;
+        uint32_t sy = (uint32_t)y[i] * LCD_V_RES / s_touch_y_max;
+        x[i] = sx >= LCD_H_RES ? LCD_H_RES - 1 : (uint16_t)sx;
+        y[i] = sy >= LCD_V_RES ? LCD_V_RES - 1 : (uint16_t)sy;
+    }
+}
+
+static esp_err_t backlight_init(void)
+{
+    const ledc_timer_config_t timer = {
+        .speed_mode = LEDC_LOW_SPEED_MODE,
+        .duty_resolution = LEDC_TIMER_10_BIT,
+        .timer_num = LEDC_TIMER_1,
+        .freq_hz = 20000,
+        .clk_cfg = LEDC_AUTO_CLK,
+    };
+    ESP_RETURN_ON_ERROR(ledc_timer_config(&timer), TAG, "backlight timer");
+    const ledc_channel_config_t channel = {
+        .gpio_num = LCD_BL_GPIO,
+        .speed_mode = LEDC_LOW_SPEED_MODE,
+        .channel = LEDC_CHANNEL_1,
+        .timer_sel = LEDC_TIMER_1,
+        .duty = 0,
+        .hpoint = 0,
+    };
+    return ledc_channel_config(&channel);
+}
+
+static void backlight_set(int percent)
+{
+    uint32_t duty = (1023u * (uint32_t)percent) / 100u;
+    ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1, duty);
+    ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1);
+}
+
+static lv_display_t *display_start(void)
+{
+    static esp_ldo_channel_handle_t phy_ldo;
+    const esp_ldo_channel_config_t ldo = {.chan_id = DSI_PHY_LDO_CHAN, .voltage_mv = DSI_PHY_LDO_MV};
+    ESP_ERROR_CHECK(esp_ldo_acquire_channel(&ldo, &phy_ldo));
+
+    esp_lcd_dsi_bus_handle_t bus = NULL;
+    const esp_lcd_dsi_bus_config_t bus_cfg = {
+        .bus_id = 0,
+        .num_data_lanes = LCD_DSI_LANES,
+        .phy_clk_src = 0,
+        .lane_bit_rate_mbps = LCD_DSI_LANE_MBPS,
+    };
+    ESP_ERROR_CHECK(esp_lcd_new_dsi_bus(&bus_cfg, &bus));
+
+    esp_lcd_panel_io_handle_t io = NULL;
+    const esp_lcd_dbi_io_config_t dbi = {.virtual_channel = 0, .lcd_cmd_bits = 8, .lcd_param_bits = 8};
+    ESP_ERROR_CHECK(esp_lcd_new_panel_io_dbi(bus, &dbi, &io));
+
+    const esp_lcd_dpi_panel_config_t dpi = {
+        .dpi_clk_src = MIPI_DSI_DPI_CLK_SRC_DEFAULT,
+        .dpi_clock_freq_mhz = LCD_DPI_CLOCK_MHZ,
+        .virtual_channel = 0,
+        .in_color_format = LCD_COLOR_FMT_RGB565,
+        .out_color_format = LCD_COLOR_FMT_RGB565,
+        .num_fbs = 1,
+        .video_timing = {
+            .h_size = LCD_H_RES,
+            .v_size = LCD_V_RES,
+            .hsync_back_porch = 136,
+            .hsync_pulse_width = 24,
+            .hsync_front_porch = 160,
+            .vsync_back_porch = 21,
+            .vsync_pulse_width = 2,
+            .vsync_front_porch = 12,
+        },
+    };
+    jd9165_vendor_config_t vendor = {
+        .init_cmds = jd9165_init_cmds,
+        .init_cmds_size = sizeof(jd9165_init_cmds) / sizeof(jd9165_init_cmds[0]),
+        .mipi_config = {.dsi_bus = bus, .dpi_config = &dpi},
+    };
+    const esp_lcd_panel_dev_config_t dev = {
+        .bits_per_pixel = 16,
+        .rgb_ele_order = LCD_RGB_ELEMENT_ORDER_RGB,
+        .reset_gpio_num = LCD_RST_GPIO,
+        .vendor_config = &vendor,
+    };
+    esp_lcd_panel_handle_t panel = NULL;
+    ESP_ERROR_CHECK(esp_lcd_new_panel_jd9165(io, &dev, &panel));
+    ESP_ERROR_CHECK(esp_lcd_panel_reset(panel));
+    ESP_ERROR_CHECK(esp_lcd_panel_init(panel));
+    ESP_LOGI(TAG, "JD9165 panel up, %dx%d", LCD_H_RES, LCD_V_RES);
+
+    const lvgl_port_display_cfg_t disp_cfg = {
+        .io_handle = io,
+        .panel_handle = panel,
+        .buffer_size = LCD_H_RES * 50,
+        .double_buffer = false,
+        .hres = LCD_H_RES,
+        .vres = LCD_V_RES,
+        .monochrome = false,
+        .rotation = {.swap_xy = true, .mirror_x = false, .mirror_y = false},
+        .color_format = LV_COLOR_FORMAT_RGB565,
+        .flags = {.buff_dma = false, .buff_spiram = false, .sw_rotate = true},
+    };
+    const lvgl_port_display_dsi_cfg_t dsi_cfg = {.flags = {.avoid_tearing = false}};
+    lv_display_t *disp = lvgl_port_add_disp_dsi(&disp_cfg, &dsi_cfg);
+    ESP_ERROR_CHECK(disp ? ESP_OK : ESP_FAIL);
+    return disp;
+}
+
+static void touch_start(lv_display_t *disp)
+{
+    i2c_master_bus_handle_t i2c = NULL;
+    const i2c_master_bus_config_t bus_cfg = {
+        .clk_source = I2C_CLK_SRC_DEFAULT,
+        .sda_io_num = TOUCH_I2C_SDA,
+        .scl_io_num = TOUCH_I2C_SCL,
+        .i2c_port = TOUCH_I2C_PORT,
+    };
+    if (i2c_new_master_bus(&bus_cfg, &i2c) != ESP_OK) {
+        ESP_LOGW(TAG, "touch I2C bus failed, running without touch");
+        return;
+    }
+
+    esp_lcd_panel_io_handle_t tp_io = NULL;
+    esp_lcd_panel_io_i2c_config_t io_cfg = ESP_LCD_TOUCH_IO_I2C_GT911_CONFIG();
+    io_cfg.scl_speed_hz = TOUCH_I2C_HZ;
+    if (esp_lcd_new_panel_io_i2c(i2c, &io_cfg, &tp_io) != ESP_OK) {
+        ESP_LOGW(TAG, "touch panel IO failed");
+        return;
+    }
+    const esp_lcd_touch_config_t tp_cfg = {
+        .x_max = LCD_H_RES,
+        .y_max = LCD_V_RES,
+        .rst_gpio_num = GPIO_NUM_NC,
+        .int_gpio_num = GPIO_NUM_NC,
+        .levels = {.reset = 0, .interrupt = 0},
+        .flags = {.swap_xy = 0, .mirror_x = 0, .mirror_y = 0},
+        .process_coordinates = touch_scale,
+    };
+    esp_lcd_touch_handle_t tp = NULL;
+    if (esp_lcd_touch_new_i2c_gt911(tp_io, &tp_cfg, &tp) != ESP_OK) {
+        ESP_LOGW(TAG, "GT911 not found, running without touch");
+        return;
+    }
+
+    uint8_t range[4] = {0};
+    if (esp_lcd_panel_io_rx_param(tp_io, 0x8048, range, sizeof(range)) == ESP_OK) {
+        uint32_t xm = range[0] | (range[1] << 8);
+        uint32_t ym = range[2] | (range[3] << 8);
+        ESP_LOGI(TAG, "GT911 reports %" PRIu32 " x %" PRIu32 ", panel is %d x %d", xm, ym, LCD_H_RES, LCD_V_RES);
+        if (xm >= 320 && ym >= 240) {
+            s_touch_x_max = xm;
+            s_touch_y_max = ym;
+        }
+    }
+
+    const lvgl_port_touch_cfg_t touch_cfg = {.disp = disp, .handle = tp};
+    lvgl_port_add_touch(&touch_cfg);
+    ESP_LOGI(TAG, "GT911 touch ready");
+}
+
+static void ui_task(void *arg)
+{
+    (void)arg;
+    while (true) {
+        if (lvgl_port_lock(0)) {
+            ui_tick();
+            lvgl_port_unlock();
+        }
+        vTaskDelay(pdMS_TO_TICKS(100));
+    }
+}
+
+void app_main(void)
+{
+    esp_chip_info_t chip;
+    esp_chip_info(&chip);
+    ESP_LOGI(TAG, "Weather panel firmware, JC1060P470C");
+    ESP_LOGI(TAG, "chip=%d cores=%u revision=%u psram=%u bytes", chip.model, chip.cores, chip.revision,
+             (unsigned)esp_psram_get_size());
+
+    ESP_ERROR_CHECK(backlight_init());
+
+    const lvgl_port_cfg_t port_cfg = {
+        .task_priority = 4,
+        .task_stack = 16384,
+        .task_affinity = -1,
+        .task_max_sleep_ms = 500,
+        .task_stack_caps = MALLOC_CAP_INTERNAL | MALLOC_CAP_DEFAULT,
+        .timer_period_ms = 5,
+    };
+    ESP_ERROR_CHECK(lvgl_port_init(&port_cfg));
+
+    lv_display_t *disp = display_start();
+    touch_start(disp);
+
+    if (lvgl_port_lock(0)) {
+        ui_init();
+        lvgl_port_unlock();
+    }
+    station_start();
+    backlight_set(BACKLIGHT_PERCENT);
+    ESP_LOGI(TAG, "JD9165 + GT911 + LVGL ready");
+
+    xTaskCreate(ui_task, "ui_tick", 6144, NULL, 3, NULL);
+}
