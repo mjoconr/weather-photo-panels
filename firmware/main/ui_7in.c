@@ -1654,6 +1654,11 @@ static void today_show_moon(bool moon)
         moon = false;
     }
     lv_obj_set_hidden(t_moon_icon, !moon || t_moon_px == NULL);
+    /* Phase names are words, not numbers: "Waning crescent" in the 54 px value
+     * font is about 450 px wide and runs past the 307 px cell and the screen
+     * edge. Inter Bold 32 px keeps the longest name (about 267 px) inside the
+     * cell. The Sun cell goes back to 54 px below. */
+    lv_obj_set_style_text_font(t_v[5].v, moon ? FNT(b32) : FNT(b54), 0);
     if (!moon) {
         set_text(t_k[5], "Sun");
         return;

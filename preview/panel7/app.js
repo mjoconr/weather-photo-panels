@@ -40,6 +40,9 @@
     if (bg === "galah" || bg === "samples") state.bgChoice = bg;
     var ol = q.get("outlook");   // /7in?outlook=storms: pressure-outlook mockup with demo data
     if (ol && ["settled", "improving", "change", "rain", "storms"].indexOf(ol) >= 0) state.outlookDemo = ol;
+    var mp = q.get("moon");   // /7in?moon=first-quarter: force the Today moon cell to that phase (screenshots)
+    var mi = ["new", "waxing-crescent", "first-quarter", "waxing-gibbous", "full", "waning-gibbous", "last-quarter", "waning-crescent"].indexOf(mp);
+    if (mi >= 0) state.moonDemo = mi / 8;
   })();
   function bgMode() { return state.bgChoice || state.bgDefault || "samples"; }
 
@@ -433,7 +436,7 @@
     return '<svg class="moonpic" width="' + px + '" height="' + px + '" viewBox="0 0 ' + px + " " + px + '"><circle cx="' + c + '" cy="' + c + '" r="' + r + '" fill="#3A4656"/><g' + flip + ">" + lit + "</g></svg>";
   }
   function moonCell() {
-    var p = moonPhase(Date.now());
+    var p = state.moonDemo != null ? state.moonDemo : moonPhase(Date.now());
     return '<div class="cell moon">' + '<div class="k">Moon</div>' + moonSvg(p, 64) + '<div class="v">' + moonName(p) + '</div><div class="d">' + moonLit(p) + "% lit</div></div>";
   }
   function viewToday() {
@@ -444,7 +447,7 @@
       cell("Strongest gust", f0(t.windGustMax), esc(units().wind || "km/h"), compass(t.windGustMaxDir) + " at " + hhmmTo12(t.windGustMaxTime)) +
       cell("Rain since midnight", mm(rainMm(t.rain)), "mm", "max rate " + mm(rateMm(t.rainRateMax)) + " mm/h") +
       cell("Humidity", f0(t.outHumidityMin) + "–" + f0(t.outHumidityMax), "%", "lowest to highest") +
-      (moonVisible() ? moonCell() : cell("Sun", hhmmTo12(sun.rise), "", "sets " + hhmmTo12(sun.set))) +
+      (moonVisible() || state.moonDemo != null ? moonCell() : cell("Sun", hhmmTo12(sun.rise), "", "sets " + hhmmTo12(sun.set))) +
       "</div>";
   }
   function viewForecast() {

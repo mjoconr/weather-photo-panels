@@ -93,6 +93,8 @@ footer .stale { color: #ff8a80; font-weight: 700; }
 
 /* Today page at night: the Sun cell shows the moon (picture above "Moon"). */
 .cell.moon .moonpic { display: block; margin: 4px 0 2px; }
+/* Phase names are words: 32 px keeps "Waning crescent" inside the cell (54 px overflowed). */
+.cell.moon .v { font-size: 32px; line-height: 1.77; }
 
 /* Pressure-trend outlook (mockup): tendency arrow beside the hPa on the Now
    page, and one outlook line above the High/Low band. */
