@@ -34,3 +34,9 @@
  * joins and every 4 hours (firmware/README.md, "Over-the-air updates").
  * The channel is "stable" (default) or "test". */
 /* #define GALAH_OTA_CHANNEL  "stable" */
+
+/* Optional: where to POST indoor BME280 readings, only when
+ * CONFIG_WEATHER_INDOOR_PUSH is enabled (off by default). */
+/* #define WEATHER_INDOOR_PUSH_URL    "http://weather.example.lan/indoor" */
+/* #define WEATHER_INDOOR_PUSH_TOKEN  "change-me" */
+/* #define WEATHER_INDOOR_PUSH_SENSOR "panel43" */

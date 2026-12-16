@@ -10,7 +10,11 @@
 #include "ota.h"
 #include "esp_timer.h"
 #include "lvgl.h"
+#include "sdkconfig.h"
 #include "station.h"
+#if CONFIG_WEATHER_BME280
+#include "bme280.h"
+#endif
 #include "ui_wifi.h"
 
 #define COL_BG 0x0c1014
@@ -64,6 +68,14 @@ static int64_t s_hold_until;
 static int64_t s_anim_at;
 static bool s_dirty = true;
 static bool s_dragged;
+#if CONFIG_WEATHER_BME280
+static uint32_t s_indoor_seq;
+static bool s_indoor_valid;
+static bool s_indoor_local; /* the indoor values on screen come from the panel's BME280 */
+static weather_t s_station; /* last snapshot as the station sent it, before the sensor overlay */
+#else
+static const bool s_indoor_local = false;
+#endif
 static bool s_down;
 static int s_press_x;
 static int s_press_y;
@@ -500,7 +512,10 @@ static void render_now(const weather_t *wx)
     if (wx->in_hum.has) {
         snprintf(indoor_sub, sizeof(indoor_sub), "%.0f%%", wx->in_hum.value);
     }
-    if (wx->in_temp_sim) {
+    if (s_indoor_local) {
+        size_t used = strlen(indoor_sub);
+        snprintf(indoor_sub + used, sizeof(indoor_sub) - used, "%ssensor", used ? "  " : "");
+    } else if (wx->in_temp_sim) {
         size_t used = strlen(indoor_sub);
         snprintf(indoor_sub + used, sizeof(indoor_sub) - used, "%ssimulated", used ? "  " : "");
     }
@@ -757,7 +772,7 @@ static void render_pressure(const weather_t *wx)
     add_line_colored(s_content, "Rain", chance, rain_caption_color(wx), meaning);
     char inside[16];
     put_num(inside, sizeof(inside), wx->in_temp, 1, "\u00b0");
-    add_line(s_content, "Inside", inside, wx->in_temp_sim ? "simulated" : "from station");
+    add_line(s_content, "Inside", inside, s_indoor_local ? "sensor" : wx->in_temp_sim ? "simulated" : "from station");
     char humid[16];
     put_num(humid, sizeof(humid), wx->in_hum, 0, "%");
     add_line(s_content, "Humidity", humid, "inside");
@@ -1012,8 +1027,36 @@ void ui_tick(void)
     if (seq != s_seq) {
         s_seq = seq;
         s_view = latest;
+#if CONFIG_WEATHER_BME280
+        s_station = latest;
+#endif
         s_dirty = true;
     }
+#if CONFIG_WEATHER_BME280
+    /* A fresh local reading replaces the station's indoor values (or its
+     * "simulated" placeholders). Without one, the page is as before. */
+    bme280_reading_t indoor;
+    uint32_t indoor_seq = bme280_get(&indoor);
+    if (indoor_seq != s_indoor_seq || indoor.valid != s_indoor_valid) {
+        s_indoor_seq = indoor_seq;
+        s_indoor_valid = indoor.valid;
+        s_dirty = true;
+    }
+    s_indoor_local = false;
+    s_view = s_station; /* drop an earlier overlay, e.g. when the sensor stops answering */
+    if (s_view.valid && indoor.valid) {
+        bool fahrenheit = strchr(s_view.temp_unit, 'F') != NULL;
+        s_view.in_temp.has = true;
+        s_view.in_temp.value = fahrenheit ? indoor.temp_c * 9.0f / 5.0f + 32.0f : indoor.temp_c;
+        s_view.in_temp_sim = false;
+        if (indoor.has_humidity) {
+            s_view.in_hum.has = true;
+            s_view.in_hum.value = indoor.humidity;
+            s_view.in_hum_sim = false;
+        }
+        s_indoor_local = true;
+    }
+#endif
     int64_t now = now_ms();
     if (s_view.valid && now >= s_hold_until && now - s_shown_at >= ROTATE_MS) {
         int pages[PAGE_COUNT];

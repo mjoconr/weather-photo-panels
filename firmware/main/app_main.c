@@ -22,8 +22,12 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lvgl.h"
+#include "sdkconfig.h"
 #include "station.h"
 #include "ui.h"
+#if CONFIG_WEATHER_BME280
+#include "bme280.h"
+#endif
 
 static const char *TAG = "weather_panel";
 
@@ -52,7 +56,7 @@ static const char *TAG = "weather_panel";
 
 #define TOUCH_I2C_SDA 8
 #define TOUCH_I2C_SCL 4
-/* External sensor plug P5 (planned BME280, not driven yet), on its own bus.
+/* External sensor plug P5 (indoor BME280, bme280.c), on its own bus.
  * Cable order shared by all three boards: 1 GND, 2 3.3V, 3 SCL, 4 SDA
  * (7" CN3 and 10.1" CN4 use the same order). On P5 that is IO17 = SCL, IO18 = SDA. */
 #define SENSOR_I2C_PORT I2C_NUM_1
@@ -512,6 +516,11 @@ void app_main(void)
     galah_pair_start(); /* galah token and pairing */
     ota_start(); /* after Wi-Fi and NVS are up */
     tcp_console_start(); /* LAN-only TCP log/dev console; only opens on the test channel */
+#if CONFIG_WEATHER_BME280
+    // Starts a task; probing and reading happen there, so a missing sensor
+    // never delays boot.
+    bme280_start(SENSOR_I2C_PORT, SENSOR_I2C_SCL, SENSOR_I2C_SDA);
+#endif
 }
 
 static void ui_task(void *arg)

@@ -74,7 +74,7 @@ if(WEATHER_BOARD STREQUAL "jc1060p470" OR WEATHER_BOARD STREQUAL "jc8012p4a1")
         target_compile_definitions(${COMPONENT_LIB} PRIVATE UI_SNAPSHOT_DEBUG)
     endif()
 elseif(WEATHER_BOARD STREQUAL "jc4827w543")
-    idf_component_register(SRCS "app_main.c" "station.c" "ui.c" "ui_wifi.c" "wifi_setup.c" "wifi_portal.c" "ota.c" "galah_pair.c" "moon.c" "tcp_console.c" "p4_sensors.c"
+    idf_component_register(SRCS "app_main.c" "station.c" "ui.c" "ui_wifi.c" "wifi_setup.c" "wifi_portal.c" "ota.c" "galah_pair.c" "moon.c" "tcp_console.c" "p4_sensors.c" "bme280.c" "indoor_push.c"
                            INCLUDE_DIRS "."
                            REQUIRES esp_lcd_nv3041a esp_lcd spi_flash esp_psram esp_timer driver esp_driver_i2c
                                     lvgl esp_lcd_touch esp_lcd_touch_gt911

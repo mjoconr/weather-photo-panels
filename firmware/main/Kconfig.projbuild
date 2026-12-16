@@ -36,3 +36,32 @@ menu "Weather panel Wi-Fi setup"
         default 5000
 
 endmenu
+
+menu "Indoor sensor (BME280)"
+
+    config WEATHER_BME280
+        bool "Read an indoor BME280 on the sensor plug"
+        default y
+        help
+            Reads a BME280 (temperature, humidity, pressure) on the 4.3"
+            sensor plug (P5 / P4 "UART1": IO17 = SCL, IO18 = SDA, 3.3 V only)
+            every WEATHER_BME280_PERIOD_S seconds, in its own task. If no
+            sensor answers at 0x76 or 0x77 the panel carries on unchanged.
+
+    config WEATHER_BME280_PERIOD_S
+        int "Seconds between indoor readings"
+        depends on WEATHER_BME280
+        range 10 600
+        default 30
+
+    config WEATHER_INDOOR_PUSH
+        bool "Send indoor readings to the weather server (experimental)"
+        depends on WEATHER_BME280
+        default n
+        help
+            After each reading, POST it as JSON to WEATHER_INDOOR_PUSH_URL
+            (set in the gitignored wifi_secret.h), with an optional bearer
+            token WEATHER_INDOOR_PUSH_TOKEN. Off by default: the server side
+            that receives it is not part of this repository yet.
+
+endmenu
