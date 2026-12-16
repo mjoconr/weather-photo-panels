@@ -1027,9 +1027,6 @@ void ui_tick(void)
     if (seq != s_seq) {
         s_seq = seq;
         s_view = latest;
-#if CONFIG_WEATHER_BME280
-        s_station = latest;
-#endif
         s_dirty = true;
     }
 #if CONFIG_WEATHER_BME280
@@ -1043,6 +1040,7 @@ void ui_tick(void)
         s_dirty = true;
     }
     s_indoor_local = false;
+    s_station = latest;
     s_view = s_station; /* drop an earlier overlay, e.g. when the sensor stops answering */
     if (s_view.valid && indoor.valid) {
         bool fahrenheit = strchr(s_view.temp_unit, 'F') != NULL;
