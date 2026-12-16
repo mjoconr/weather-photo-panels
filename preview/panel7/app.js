@@ -333,7 +333,7 @@
       cell("Strongest gust", f0(t.windGustMax), esc(units().wind || "km/h"), compass(t.windGustMaxDir) + " at " + hhmmTo12(t.windGustMaxTime)) +
       cell("Rain since midnight", mm(rainMm(t.rain)), "mm", "max rate " + mm(rateMm(t.rainRateMax)) + " mm/h") +
       cell("Humidity", f0(t.outHumidityMin) + "–" + f0(t.outHumidityMax), "%", "lowest to highest") +
-      cell("Sun", hhmmTo12(sun.rise), "", "sets " + hhmmTo12(sun.set) + (f.rainChance != null ? " · rain chance " + f0(f.rainChance) + "%" : "")) +
+      cell("Sun", hhmmTo12(sun.rise), "", "sets " + hhmmTo12(sun.set)) +
       "</div>";
   }
   function viewForecast() {
@@ -354,8 +354,8 @@
     var s = size || 180, has = num(deg) !== null;
     var ticks = "";
     for (var a = 0; a < 360; a += 30) ticks += '<line x1="100" y1="14" x2="100" y2="' + (a % 90 ? 22 : 28) + '" stroke="rgba(255,255,255,.8)" stroke-width="' + (a % 90 ? 2 : 4) + '" transform="rotate(' + a + ' 100 100)"/>';
-    // Arrow points the way the wind blows TO (from windDir + 180).
-    var arrow = has ? '<g transform="rotate(' + ((deg + 180) % 360) + ' 100 100)"><path d="M100 40 L116 104 L100 94 L84 104 Z" fill="#FFD24A"/><line x1="100" y1="94" x2="100" y2="150" stroke="#FFD24A" stroke-width="6" stroke-linecap="round"/></g>' : "";
+    // Arrow points to where the wind comes FROM (windDir), matching the text: a W wind points west.
+    var arrow = has ? '<g transform="rotate(' + (deg % 360) + ' 100 100)"><path d="M100 40 L116 104 L100 94 L84 104 Z" fill="#FFD24A"/><line x1="100" y1="94" x2="100" y2="150" stroke="#FFD24A" stroke-width="6" stroke-linecap="round"/></g>' : "";
     return '<svg width="' + s + '" height="' + s + '" viewBox="0 0 200 200"><circle cx="100" cy="100" r="86" fill="rgba(0,0,0,.25)" stroke="rgba(255,255,255,.7)" stroke-width="3"/>' + ticks +
       '<text x="100" y="48" fill="#fff" font-size="20" font-weight="700" text-anchor="middle">N</text><text x="158" y="107" fill="#fff" font-size="16" text-anchor="middle">E</text><text x="100" y="168" fill="#fff" font-size="16" text-anchor="middle">S</text><text x="42" y="107" fill="#fff" font-size="16" text-anchor="middle">W</text>' + arrow + "</svg>";
   }

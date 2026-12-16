@@ -48,6 +48,12 @@ static const char *TAG = "weather_panel";
 
 #define TOUCH_I2C_SDA 8
 #define TOUCH_I2C_SCL 4
+/* External sensor plug P5 (planned BME280, not driven yet), on its own bus.
+ * Cable order shared by all three boards: 1 GND, 2 3.3V, 3 SCL, 4 SDA
+ * (7" CN3 and 10.1" CN4 use the same order). On P5 that is IO17 = SCL, IO18 = SDA. */
+#define SENSOR_I2C_PORT I2C_NUM_1
+#define SENSOR_I2C_SCL 17
+#define SENSOR_I2C_SDA 18
 #define TOUCH_RST 38
 #define TOUCH_INT 3
 

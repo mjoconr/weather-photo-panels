@@ -83,7 +83,15 @@ export SDKCONFIG_DEFAULTS="$FW/sdkconfig.defaults;$FW/boards/$BOARD/sdkconfig.de
 echo "board=$BOARD target=$TARGET idf=$IDF"
 echo "build=$BUILD_DIR"
 cd "$FW"
-idf.py -B "$BUILD_DIR" -D SDKCONFIG="$BUILD_DIR/sdkconfig" -D WEATHER_BOARD="$BOARD" set-target "$TARGET"
+# set-target wipes the build directory. WEATHER_FAST=1 skips it when the
+# directory is already configured for this target (incremental rebuilds); it
+# does not re-apply edits to sdkconfig.defaults.
+if [[ "${WEATHER_FAST:-0}" == "1" && -f "$BUILD_DIR/CMakeCache.txt" ]] \
+   && grep -q "^IDF_TARGET:STRING=$TARGET" "$BUILD_DIR/CMakeCache.txt"; then
+  echo "WEATHER_FAST=1: skipping set-target"
+else
+  idf.py -B "$BUILD_DIR" -D SDKCONFIG="$BUILD_DIR/sdkconfig" -D WEATHER_BOARD="$BOARD" set-target "$TARGET"
+fi
 idf.py -B "$BUILD_DIR" -D SDKCONFIG="$BUILD_DIR/sdkconfig" -D WEATHER_BOARD="$BOARD" build
 
 BUNDLE="$("$PYTHON" "$FW/tools/make_flash_bundle.py" \

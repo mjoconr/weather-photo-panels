@@ -13,6 +13,7 @@
 #include "esp_chip_info.h"
 #include "esp_check.h"
 #include "esp_heap_caps.h"
+#include "esp_timer.h"
 #include "esp_ldo_regulator.h"
 #include "esp_lcd_jd9165.h"
 #include "esp_lcd_mipi_dsi.h"
@@ -219,13 +220,93 @@ static void touch_start(lv_display_t *disp)
     ESP_LOGI(TAG, "GT911 touch ready");
 }
 
+/* Refresh statistics, logged every 10 s: how often LVGL redrew, how long a
+ * refresh took, and how much memory is left. */
+static volatile int64_t s_fl_t0, s_fl_sum_us;
+static volatile uint32_t s_fl_n;
+static volatile uint32_t s_fl_padded;
+static void flush_start_cb(lv_event_t *e)
+{
+    /* A partial area whose LVGL stride is wider than width * 2 bytes cannot be
+     * handed to esp_lcd_panel_draw_bitmap(), which assumes packed rows. */
+    const lv_area_t *a = lv_event_get_param(e);
+    if (a) {
+        uint32_t w = (uint32_t)lv_area_get_width(a);
+        if (lv_draw_buf_width_to_stride(w, LV_COLOR_FORMAT_RGB565) != w * 2) {
+            ++s_fl_padded;
+        }
+    }
+    s_fl_t0 = esp_timer_get_time();
+}
+static void flush_done_cb(lv_event_t *e)
+{
+    (void)e;
+    s_fl_sum_us += esp_timer_get_time() - s_fl_t0;
+    ++s_fl_n;
+}
+static volatile uint32_t s_refr_n;
+static volatile int64_t s_refr_t0, s_refr_sum_us, s_refr_max_us;
+
+static void refr_start_cb(lv_event_t *e)
+{
+    (void)e;
+    s_refr_t0 = esp_timer_get_time();
+}
+
+static void refr_done_cb(lv_event_t *e)
+{
+    (void)e;
+    int64_t us = esp_timer_get_time() - s_refr_t0;
+    s_refr_sum_us += us;
+    if (us > s_refr_max_us) {
+        s_refr_max_us = us;
+    }
+    ++s_refr_n;
+}
+
+#ifdef UI_SNAPSHOT_DEBUG
+void ui_snapshot_dump(int seq);
+#endif
+
 static void ui_task(void *arg)
 {
     (void)arg;
+    int64_t last = esp_timer_get_time(), tick_max_us = 0;
     while (true) {
         if (lvgl_port_lock(0)) {
+            int64_t t0 = esp_timer_get_time();
             ui_tick();
+            int64_t d = esp_timer_get_time() - t0;
+            if (d > tick_max_us) {
+                tick_max_us = d;
+            }
+#ifdef UI_SNAPSHOT_DEBUG
+            static int snap_seq, snap_last = -1;
+            int sec = (int)(esp_timer_get_time() / 1000000);
+            if (sec % 12 == 6 && sec != snap_last) {
+                snap_last = sec;
+                ui_snapshot_dump(snap_seq++);
+            }
+#endif
             lvgl_port_unlock();
+        }
+        int64_t now = esp_timer_get_time();
+        if (now - last >= 10 * 1000000LL) {
+            uint32_t n = s_refr_n;
+            ESP_LOGI(TAG, "ui: %u refreshes in 10 s, avg %d ms, max %d ms; ui_tick max %d ms; free internal %u (min %u) psram %u (min %u)",
+                     (unsigned)n, n ? (int)(s_refr_sum_us / n / 1000) : 0, (int)(s_refr_max_us / 1000),
+                     (int)(tick_max_us / 1000), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                     (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL),
+                     (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
+                     (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM));
+            ESP_LOGI(TAG, "flush: %u chunks (%u with padded stride), %d ms total, %d us avg", (unsigned)s_fl_n, (unsigned)s_fl_padded, (int)(s_fl_sum_us / 1000), s_fl_n ? (int)(s_fl_sum_us / s_fl_n) : 0);
+            s_fl_n = 0;
+            s_fl_padded = 0;
+            s_fl_sum_us = 0;
+            s_refr_n = 0;
+            s_refr_sum_us = s_refr_max_us = 0;
+            tick_max_us = 0;
+            last = now;
         }
         vTaskDelay(pdMS_TO_TICKS(100));
     }
@@ -255,6 +336,10 @@ void app_main(void)
     touch_start(disp);
 
     if (lvgl_port_lock(0)) {
+        lv_display_add_event_cb(disp, flush_start_cb, LV_EVENT_FLUSH_START, NULL);
+        lv_display_add_event_cb(disp, flush_done_cb, LV_EVENT_FLUSH_FINISH, NULL);
+        lv_display_add_event_cb(disp, refr_start_cb, LV_EVENT_REFR_START, NULL);
+        lv_display_add_event_cb(disp, refr_done_cb, LV_EVENT_REFR_READY, NULL);
         ui_init();
         lvgl_port_unlock();
     }
@@ -262,5 +347,5 @@ void app_main(void)
     backlight_set(BACKLIGHT_PERCENT);
     ESP_LOGI(TAG, "JD9165 + GT911 + LVGL ready");
 
-    xTaskCreate(ui_task, "ui_tick", 6144, NULL, 3, NULL);
+    xTaskCreate(ui_task, "ui_tick", 8192, NULL, 3, NULL);
 }
