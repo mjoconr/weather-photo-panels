@@ -155,6 +155,9 @@ static bool load_from(const photo_source_t *src, const photo_req_t *req, photo_s
         return false;
     }
     bool ok = decode(&d, req->kind, slot);
+    if (ok) {
+        slot->src = d.jpeg;
+    }
     if (src->release) {
         src->release(&d);
     }

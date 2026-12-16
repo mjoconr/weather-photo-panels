@@ -131,6 +131,9 @@ static int s_front;
 static int s_photo = -1;
 static uint32_t s_photo_gen; /* photo_sources_generation() at the last load */
 static bool s_photo_fallback = true; /* the background is a built-in or SD photo */
+static photo_daypart_t s_photo_daypart = PHOTO_DAYPART_COUNT; /* request of the photo on screen */
+static int s_photo_cond = -1;
+static const void *s_photo_src;
 
 /* Now */
 static lv_obj_t *n_icon, *n_cond, *n_feels, *n_inside;
@@ -626,6 +629,36 @@ static scene_t pick_scene(const weather_t *wx)
     return s;
 }
 
+/* Weather condition for galah photos, which are tagged clear, partly cloudy,
+ * overcast, rain, storm, fog or wind/dust. Follows pick_scene(), but keeps
+ * the finer conditions and does not fold night into one kind. */
+static int photo_cond_now(const weather_t *wx)
+{
+    const char *p = precis_today(wx);
+    float gust = wx->gust.has ? wx->gust.value : (wx->gust_max.has ? wx->gust_max.value : 0);
+    float rate = wx->rain_rate.has ? wx->rain_rate.value : 0;
+    float chance = wx->days > 0 && wx->day[0].rain_chance.has ? wx->day[0].rain_chance.value : 0;
+    if (has(p, "thunder") || has(p, "storm")) {
+        return PHOTO_WX_STORM;
+    }
+    if (gust >= 50.0f || has(p, "dust") || has(p, "windy")) {
+        return PHOTO_WX_WIND;
+    }
+    if (rate > 0 || ((has(p, "rain") || has(p, "shower") || has(p, "drizzle")) && chance >= 60)) {
+        return PHOTO_WX_RAIN;
+    }
+    if (has(p, "fog") || has(p, "mist")) {
+        return PHOTO_WX_FOG;
+    }
+    if (has(p, "partly") || has(p, "mostly sunny") || has(p, "few clouds")) {
+        return PHOTO_WX_PARTLY;
+    }
+    if (strncmp(p, "Cloudy", 6) == 0 || strncmp(p, "cloudy", 6) == 0 || has(p, "cloud") || has(p, "overcast")) {
+        return PHOTO_WX_OVERCAST;
+    }
+    return PHOTO_WX_CLEAR;
+}
+
 /* Photo per scene: cloudy falls back to sunny, as in the preview. */
 static int photo_for_scene(scene_t s)
 {
@@ -888,26 +921,37 @@ static photo_daypart_t daypart_now(const weather_t *wx)
     return photo_daypart(cur, minutes_of(wx->sun_rise), minutes_of(wx->sun_set));
 }
 
-/* The photo is chosen by kind; the daypart rides along in the request for
- * sources that tag photos by light (none yet), so it does not trigger a change. */
-static void show_photo(int photo)
+/* The photo is chosen by kind (microSD, samples) and by condition and daypart
+ * (galah, which matches its tagged weather photos). It is loaded again when
+ * the kind, condition or daypart changes, and when a photo source changes:
+ * the first galah photo, a retry after a fallback, or galah moving to another
+ * photo (weather change, daypart change, or the next photo of the same match
+ * every minute). */
+static void show_photo(int photo, int cond)
 {
     uint32_t gen = photo_sources_generation();
-    /* Sources changed: load again, same kind, but only while a fallback (built-in
-     * or SD) shows because galah had no photo yet or its photo failed to decode.
-     * A galah photo on screen is left alone until the weather kind changes. */
-    bool retry = gen != s_photo_gen && s_photo >= 0 && s_photo_fallback && photo == s_photo;
-    if (photo == s_photo && !retry) {
+    bool same_req = photo == s_photo && cond == s_photo_cond && s_daypart == s_photo_daypart;
+    bool changed_src = gen != s_photo_gen && s_photo >= 0;
+    bool retry = changed_src && same_req;
+    if (s_photo >= 0 && same_req && !retry) {
         return;
     }
     bool first = s_photo < 0;
     int n = first ? s_front : (s_front ^ 1);
     s_photo = photo; /* one attempt per photo: no retry loop if the decode fails */
-    const photo_req_t req = {.kind = photo, .daypart = s_daypart};
+    s_photo_cond = cond;
+    s_photo_daypart = s_daypart;
+    const photo_req_t req = {.kind = photo, .daypart = s_daypart, .cond = cond};
     bool fallback = true;
     if (!photo_load_ex(&req, &s_slot[n], &fallback)) {
         s_photo_gen = gen;
         return; /* keep the current photo; the scrim and text still work */
+    }
+    if (!first && !fallback && !s_photo_fallback && s_slot[n].src == s_photo_src) {
+        /* Same galah photo as on screen (still downloading the next one, or
+         * the source changed for another reason): keep it, no crossfade. */
+        s_photo_gen = gen;
+        return;
     }
     if (retry && fallback) {
         /* Still a fallback: keep the current background, no needless crossfade.
@@ -917,6 +961,7 @@ static void show_photo(int photo)
     }
     s_photo_gen = gen;
     s_photo_fallback = fallback;
+    s_photo_src = s_slot[n].src;
     if (retry) {
         ESP_LOGI("ui7", "background reloaded after a photo source change: %s", fallback ? "still a fallback" : "galah photo");
     }
@@ -1844,7 +1889,7 @@ static void ui_tick_body(void)
     bool night = is_night(&s_wx);
     scene_t scene = pick_scene(&s_wx);
     s_daypart = daypart_now(&s_wx);
-    show_photo(photo_for_scene(scene));
+    show_photo(photo_for_scene(scene), photo_cond_now(&s_wx));
     if (key == s_drawn_key && gen == s_gen) {
         return;
     }

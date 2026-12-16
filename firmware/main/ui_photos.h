@@ -25,9 +25,21 @@
 #define PHOTO_H 600
 #define PHOTO_JSON_MAX 256
 
-/* Photo kinds the UI asks for. A galah source may ignore the kind and hand
- * out its next photo. */
+/* Photo kinds the UI asks for (microSD folders and embedded samples). */
 enum { PHOTO_SUNNY, PHOTO_RAIN, PHOTO_STORM, PHOTO_NIGHT, PHOTO_COUNT };
+
+/* Weather condition for sources that tag photos by condition (galah). 0 when
+ * the UI does not say; a source then derives one from the kind. */
+enum {
+    PHOTO_WX_UNSET = 0,
+    PHOTO_WX_CLEAR,
+    PHOTO_WX_PARTLY,
+    PHOTO_WX_OVERCAST,
+    PHOTO_WX_RAIN,
+    PHOTO_WX_STORM,
+    PHOTO_WX_FOG,
+    PHOTO_WX_WIND,
+};
 
 /* Time of day, from the station's sunrise and sunset (photo_daypart()).
  * Sources may use it to pick a photo tagged for that light; none does yet,
@@ -46,6 +58,7 @@ typedef enum {
 typedef struct {
     int kind;                /* PHOTO_SUNNY ... */
     photo_daypart_t daypart; /* light at the panel right now */
+    int cond;                /* PHOTO_WX_* condition now, or PHOTO_WX_UNSET */
 } photo_req_t;
 
 /* Daypart for minutes since local midnight; rise/set in the same units
@@ -73,6 +86,7 @@ typedef struct {
 typedef struct {
     void *buf; /* decoder-aligned PSRAM buffer, allocated on first use */
     size_t buf_size;
+    const void *src;           /* JPEG bytes the picture was decoded from */
     lv_image_dsc_t dsc;        /* valid after a successful photo_load() */
     char json[PHOTO_JSON_MAX]; /* caption sidecar of the loaded photo */
 } photo_slot_t;
