@@ -18,10 +18,16 @@
 static const char *TAG = "photos";
 static jpeg_decoder_handle_t s_dec;
 static const photo_source_t *s_src; /* NULL = embedded samples */
+static const photo_source_t *s_fallback; /* tried when s_src has no photo (galah -> microSD) */
 
 void photo_set_source(const photo_source_t *src)
 {
     s_src = src;
+}
+
+void photo_set_fallback(const photo_source_t *src)
+{
+    s_fallback = src;
 }
 
 static bool decode(const photo_data_t *d, int kind, photo_slot_t *slot)
@@ -109,6 +115,9 @@ bool photo_load(const photo_req_t *req, photo_slot_t *slot)
     }
     const photo_source_t *emb = photo_embedded_source();
     if (s_src && s_src != emb && load_from(s_src, req, slot)) {
+        return true;
+    }
+    if (s_fallback && s_fallback != emb && s_fallback != s_src && load_from(s_fallback, req, slot)) {
         return true;
     }
     return load_from(emb, req, slot);

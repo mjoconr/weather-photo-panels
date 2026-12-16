@@ -10,6 +10,7 @@
  * the P4's on-chip LDO channel 4. Slot 1 of the same controller carries the
  * ESP32-C6 (esp_hosted), so a failed mount must only release slot 0. */
 #include "photo_sd.h"
+#include "photo_galah.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -200,6 +201,10 @@ bool photo_sd_start(void)
     if (total == 0) {
         return false;
     }
-    photo_set_source(&s_sd);
+    /* Behind galah when galah is configured; otherwise the photo source. */
+    photo_set_fallback(&s_sd);
+    if (!photo_galah_configured()) {
+        photo_set_source(&s_sd);
+    }
     return true;
 }

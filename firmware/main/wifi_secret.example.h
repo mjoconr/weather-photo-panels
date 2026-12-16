@@ -20,3 +20,8 @@
 /* #define WEATHER_DISPLAY_URL  "http://weather.example.lan/display.json" */
 /* #define WEATHER_FORECAST_URL "http://weather.example.lan/forecast.json" */
 /* #define WEATHER_RSS_URL      "" */
+
+/* Optional, 7" board: galah photos as backgrounds, served landscape
+ * (1024x600). Leave unset to use the microSD card or the embedded samples. */
+/* #define GALAH_URL          "https://galah.example.com" */
+/* #define GALAH_FRAME_TOKEN  "your-frame-token" */

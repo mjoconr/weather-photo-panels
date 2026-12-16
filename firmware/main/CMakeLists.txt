@@ -28,7 +28,7 @@ if(WEATHER_BOARD STREQUAL "jc1060p470")
         set(P4_STATION "station.c")
     endif()
     idf_component_register(SRCS "p4_main.c" "ui_7in.c" "ui_photos.c" "photo_embedded.c" ${P4_STATION}
-                                "photo_sd.c" "wifi_setup.c" "wifi_portal.c" "ui_wifi.c" ${UI_FONTS}
+                                "photo_sd.c" "photo_galah.c" "wifi_setup.c" "wifi_portal.c" "ui_wifi.c" ${UI_FONTS}
                            INCLUDE_DIRS "."
                            PRIV_INCLUDE_DIRS "../boards/jc1060p470"
                            EMBED_FILES ${UI_PNGS} ${UI_JPGS}
@@ -36,7 +36,7 @@ if(WEATHER_BOARD STREQUAL "jc1060p470")
                            REQUIRES esp_lcd esp_driver_gpio esp_driver_i2c esp_driver_ledc esp_driver_jpeg esp_driver_ppa
                                     esp_hw_support esp_psram esp_timer lvgl esp_lvgl_port
                                     esp_lcd_jd9165 esp_lcd_touch esp_lcd_touch_gt911
-                                    nvs_flash esp_wifi esp_netif esp_event esp_http_server esp_http_client lwip cjson
+                                    nvs_flash esp_wifi esp_netif esp_event esp_http_server esp_http_client lwip cjson mbedtls
                                     fatfs sdmmc esp_driver_sdmmc)
     # snprintf into fixed buffers truncates on purpose; GCC's static guess at the
     # worst case is not useful here.

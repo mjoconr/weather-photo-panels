@@ -80,6 +80,10 @@ typedef struct {
 /* Use src for photos from now on; NULL goes back to the embedded samples. */
 void photo_set_source(const photo_source_t *src);
 
+/* Tried when the active source has no photo, before the embedded samples
+ * (galah first, microSD as fallback). NULL = none. */
+void photo_set_fallback(const photo_source_t *src);
+
 /* The embedded samples (assets/photos). */
 const photo_source_t *photo_embedded_source(void);
 

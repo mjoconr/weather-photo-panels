@@ -28,6 +28,7 @@
 #include "freertos/task.h"
 #include "lvgl.h"
 #include "station.h"
+#include "photo_galah.h"
 #include "photo_sd.h"
 #include "wifi_setup.h"
 #include "ui.h"
@@ -353,7 +354,8 @@ void app_main(void)
     }
     /* microSD before Wi-Fi: both use the SDMMC controller (slots 0 and 1). */
     photo_sd_start();
-    station_start();
+    station_start(); /* starts Wi-Fi */
+    photo_galah_start();
     backlight_set(BACKLIGHT_PERCENT);
     ESP_LOGI(TAG, "JD9165 + GT911 + LVGL ready");
 
