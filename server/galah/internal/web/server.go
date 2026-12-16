@@ -12,6 +12,7 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -269,6 +270,26 @@ func (s *Server) apiPhotoFile(w http.ResponseWriter, r *http.Request, f store.Fr
 	p, err := s.Store.Photo(r.Context(), id)
 	if err != nil || p.Hidden || !s.Store.PhotoInFrame(r.Context(), f, id) { // each frame sees only its own photos
 		s.notFound(w, r)
+		return
+	}
+	switch size := r.URL.Query().Get("size"); size {
+	case "", "800x1280":
+	case "1024x600": // landscape, for the 7" weather panel
+		b, err := s.Ingest.Landscape(id, p.OrigExt)
+		if err != nil {
+			s.Logf("api photo landscape: %v", err)
+			s.notFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "image/jpeg")
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		if p.SHA256 != "" {
+			w.Header().Set("ETag", "\""+p.SHA256+"-1024x600\"")
+		}
+		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(b))
+		return
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported size"})
 		return
 	}
 	s.serveJPEG(w, r, s.Ingest.RenderedPath(id), p.SHA256, "public, max-age=86400")
