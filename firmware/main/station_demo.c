@@ -183,3 +183,8 @@ int station_pressure_history(float *out, int max)
     return n;
 }
 
+bool station_humidity_change_3h(float *out)
+{
+    (void)out;
+    return false; /* demo data has no humidity history */
+}

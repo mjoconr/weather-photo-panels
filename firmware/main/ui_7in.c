@@ -141,6 +141,8 @@ static vu_t n_temp;
 static lv_obj_t *n_k[4];
 static lv_obj_t *n_val[4], *n_unit[4], *n_trend;
 static lv_obj_t *n_band, *n_band_hi_v, *n_band_hi_t, *n_band_lo_v, *n_band_lo_t, *n_band_tom_p, *n_band_tom_t, *n_band_sun;
+/* Now: Next 12 h outlook icon row */
+static lv_obj_t *o_row, *o_lbl, *o_box[5], *o_icon[5], *o_arrow, *o_arrow_se, *o_arrow_se_lbl;
 /* Today */
 static lv_obj_t *t_k[6], *t_d[6];
 static vu_t t_v[6];
@@ -1032,13 +1034,18 @@ static void build_now(lv_obj_t *page)
     lv_obj_set_style_pad_top(n_feels, lv_obj_get_style_pad_top(n_feels, 0) + 4, 0);
     n_inside = T(hero, FNT(r20), 20, 217);
 
-    /* side: four rows */
+    /* side: four rows in a 360 px column pinned to the right edge */
+    lv_obj_t *gap = lv_obj_create(root);
+    lv_obj_remove_style_all(gap);
+    lv_obj_set_size(gap, 1, 1);
+    lv_obj_set_flex_grow(gap, 1);
+    inert(gap);
     lv_obj_t *side = flex(root, LV_FLEX_FLOW_COLUMN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, 14);
-    lv_obj_set_size(side, 482, 452);
+    lv_obj_set_size(side, 360, 452);
     static const char *K[4] = {"Humidity", "Wind", "Pressure", "Rain today"};
     for (int i = 0; i < 4; ++i) {
         lv_obj_t *row = flex(side, LV_FLEX_FLOW_ROW, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_END, 0);
-        lv_obj_set_width(row, 482);
+        lv_obj_set_width(row, 360);
         if (i < 3) {
             lv_obj_set_style_border_side(row, LV_BORDER_SIDE_BOTTOM, 0);
             lv_obj_set_style_border_width(row, 1, 0);
@@ -1059,6 +1066,44 @@ static void build_now(lv_obj_t *page)
             baseline_with(n_trend, n_val[i]);
         }
     }
+
+
+    /* Next 12 h outlook (mockup 832fa0e): muted "NEXT 12 H" label, five 60 px
+     * forecast icons (the expected one lit, the others dim) and the pressure
+     * tendency arrow. Bottom left, above the High/Low band. */
+    o_row = flex(page, LV_FLEX_FLOW_ROW, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, 10);
+    lv_obj_align(o_row, LV_ALIGN_TOP_LEFT, 0, 354);
+    o_lbl = text(o_row, FNT(s17), 17, 184, 0xffffff, true);
+    lv_obj_set_style_text_letter_space(o_lbl, 1, 0);
+    lv_obj_set_style_margin_right(o_lbl, 6, 0);
+    set_text(o_lbl, "NEXT 12 H");
+    static const icon_t OI[5] = {ICON_SUN, ICON_PARTLY, ICON_CLOUD, ICON_RAIN, ICON_STORM};
+    for (int i = 0; i < 5; ++i) {
+        lv_obj_t *box = lv_obj_create(o_row);
+        lv_obj_remove_style_all(box);
+        lv_obj_set_size(box, 68, 68);
+        lv_obj_set_style_radius(box, 14, 0);
+        inert(box);
+        o_box[i] = box;
+        lv_obj_t *im = image(box, &s_icon[OI[i]][1]);
+        lv_image_set_scale(im, 256 * 60 / 74); /* 74 px asset shown at 60 px */
+        lv_obj_center(im);
+        o_icon[i] = im;
+    }
+    o_arrow = T(o_row, FNT(b54), 54, 255);
+    lv_obj_set_style_margin_left(o_arrow, 10, 0);
+    o_arrow_se = lv_obj_create(o_row);
+    lv_obj_remove_style_all(o_arrow_se);
+    lv_obj_set_size(o_arrow_se, 40, 54);
+    lv_obj_set_style_margin_left(o_arrow_se, 10, 0);
+    inert(o_arrow_se);
+    o_arrow_se_lbl = T(o_arrow_se, FNT(b54), 54, 255);
+    set_text(o_arrow_se_lbl, "\xE2\x86\x92");
+    lv_obj_center(o_arrow_se_lbl);
+    lv_obj_set_style_transform_pivot_x(o_arrow_se_lbl, lv_pct(50), 0);
+    lv_obj_set_style_transform_pivot_y(o_arrow_se_lbl, lv_pct(50), 0);
+    lv_obj_set_style_transform_rotation(o_arrow_se_lbl, 450, 0); /* right arrow turned 45 deg: down-right */
+    lv_obj_set_hidden(o_row, true);
 
     /* band: bottom -4 px of the main area */
     lv_obj_t *band = flex(page, LV_FLEX_FLOW_ROW, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, 34);
@@ -1516,6 +1561,57 @@ static void arrow_text(const weather_t *wx, char *word, size_t wn, char *arrow, 
     }
 }
 
+
+/* Next 12 h outlook from the 3 h pressure change (same thresholds as the preview). */
+static void update_outlook(const weather_t *wx)
+{
+    if (!wx->trend.has || wx->baro_sim || !isfinite(wx->trend.value)) {
+        lv_obj_set_hidden(o_row, true);
+        return;
+    }
+    float d = wx->trend.value;
+    if (strcmp(wx->pressure_unit, "inHg") == 0) {
+        d *= 33.8639f;
+    }
+    int lit;
+    const char *arrow;
+    uint32_t col = 0xffffff;
+    bool southeast = false;
+    if (d > 1.0f) {
+        lit = 0; arrow = "\xE2\x86\x91"; col = COL_RISE;
+    } else if (d >= -1.0f) {
+        lit = 1; arrow = "\xE2\x86\x92";
+    } else if (d > -3.0f) {
+        lit = 2; southeast = true; col = COL_FALL;
+    } else {
+        float dh = 0;
+        bool storm = station_humidity_change_3h(&dh) && dh >= 5.0f;
+        lit = storm ? 4 : 3;
+        arrow = "\xE2\x86\x93";
+        col = storm ? 0xffd166 : COL_FALL;
+    }
+    for (int i = 0; i < 5; ++i) {
+        bool on = i == lit;
+        lv_obj_set_style_image_opa(o_icon[i], on ? 255 : 66, 0);
+        lv_obj_set_style_image_recolor(o_icon[i], lv_color_hex(0x9aa3ad), 0);
+        lv_obj_set_style_image_recolor_opa(o_icon[i], on ? 0 : 150, 0);
+        lv_obj_set_style_bg_opa(o_box[i], on ? 41 : 0, 0);
+        lv_obj_set_style_bg_color(o_box[i], lv_color_white(), 0);
+        lv_obj_set_style_border_width(o_box[i], on ? 1 : 0, 0);
+        lv_obj_set_style_border_color(o_box[i], lv_color_white(), 0);
+        lv_obj_set_style_border_opa(o_box[i], on ? 89 : 0, 0);
+    }
+    lv_obj_set_hidden(o_arrow, southeast);
+    lv_obj_set_hidden(o_arrow_se, !southeast);
+    if (southeast) {
+        lv_obj_set_style_text_color(o_arrow_se_lbl, lv_color_hex(col), 0);
+    } else {
+        set_text(o_arrow, arrow);
+        lv_obj_set_style_text_color(o_arrow, lv_color_hex(col), 0);
+    }
+    lv_obj_set_hidden(o_row, false);
+}
+
 static void update_now(const weather_t *wx, scene_t scene, bool night)
 {
     char b[96], c[48], d[48];
@@ -1589,6 +1685,8 @@ static void update_now(const weather_t *wx, scene_t scene, bool night)
     put_mm(b, sizeof(b), rt.has, rain_mm(wx, rt.value));
     set_text(n_val[3], b);
     set_text(n_unit[3], "mm");
+
+    update_outlook(wx);
 
     /* band */
     put_f(b, sizeof(b), wx->tmax, "%.0f\xC2\xB0");

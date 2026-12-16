@@ -59,6 +59,14 @@ static int s_phist_n;
 static int s_phist_head;
 static int64_t s_phist_at;
 
+/* Outdoor humidity history for the 7" "Next 12 h" outlook: one timestamped
+ * sample every 5 minutes, the last 3.5 hours, in RAM (lost at reboot). */
+#define HHIST_N 43
+#define HHIST_MS (5 * 60 * 1000)
+static struct { int64_t at; float hum; } s_hhist[HHIST_N];
+static int s_hhist_n;
+static int s_hhist_head;
+
 static void publish_status(const char *status)
 {
     xSemaphoreTake(s_lock, portMAX_DELAY);
@@ -87,6 +95,17 @@ static void publish_weather(const weather_t *next)
                 s_phist_n++;
             }
             s_phist_at = now;
+        }
+    }
+    if (next->out_hum.has) {
+        int64_t hnow = esp_timer_get_time() / 1000;
+        if (s_hhist_n == 0 || hnow - s_hhist[(s_hhist_head - 1 + HHIST_N) % HHIST_N].at >= HHIST_MS) {
+            s_hhist[s_hhist_head].at = hnow;
+            s_hhist[s_hhist_head].hum = next->out_hum.value;
+            s_hhist_head = (s_hhist_head + 1) % HHIST_N;
+            if (s_hhist_n < HHIST_N) {
+                s_hhist_n++;
+            }
         }
     }
     if (s_wx.days == 0 && days > 0) {
@@ -659,4 +678,33 @@ void station_start(void)
     if (created != pdPASS) {
         ESP_LOGE(TAG, "station task create failed");
     }
+}
+
+bool station_humidity_change_3h(float *out)
+{
+    if (s_lock == NULL) {
+        return false;
+    }
+    bool ok = false;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    if (s_hhist_n > 0) {
+        int64_t now = esp_timer_get_time() / 1000;
+        int newest = (s_hhist_head - 1 + HHIST_N) % HHIST_N;
+        int pick = -1, oldest = (s_hhist_head - s_hhist_n + HHIST_N) % HHIST_N;
+        for (int i = 0; i < s_hhist_n; ++i) {
+            int k = (oldest + i) % HHIST_N;
+            if (now - s_hhist[k].at >= (int64_t)150 * 60 * 1000) {
+                pick = k; /* newest sample at least 2.5 h old */
+            }
+        }
+        if (pick < 0 && now - s_hhist[oldest].at >= (int64_t)45 * 60 * 1000) {
+            pick = oldest;
+        }
+        if (pick >= 0) {
+            *out = s_hhist[newest].hum - s_hhist[pick].hum;
+            ok = true;
+        }
+    }
+    xSemaphoreGive(s_lock);
+    return ok;
 }
