@@ -59,3 +59,24 @@ picture, which LVGL copies to the screen (about 5 MB of PSRAM in total). The
 preview's scrim is multiplied into each photo when it is loaded, so no gradient
 layer is drawn per frame. If the PPA or its buffers are unavailable the fade
 falls back to LVGL's own opacity blend (about 8 frames per second).
+
+
+## Wi-Fi and microSD
+
+Wi-Fi goes through the onboard ESP32-C6 (esp_wifi_remote + esp_hosted over
+SDIO). The C6's factory firmware works as shipped. Wi-Fi setup is the same as
+on the 4.3": with no saved network the panel starts a `WeatherPanel-XXXX`
+hotspot and shows its password and a QR code. A long-press on the screen also
+opens setup. Join the hotspot from a phone and pick your network on the page
+(http://192.168.4.1).
+
+Photos can come from a microSD card (FAT32), read at boot:
+
+    /bg/sunny/<name>.jpg   (+ optional <name>.json caption sidecar)
+    /bg/rain/...
+    /bg/storm/...
+    /bg/night/...
+
+The JPEGs must be baseline and 1024x600. The sidecar is
+`{"location": "...", "credit": "...", "licence": "..."}`. Each kind's photos
+are shown in turn. A kind that has no photos on the card uses the built-in sample.
