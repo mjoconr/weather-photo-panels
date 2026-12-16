@@ -16,6 +16,7 @@
 <nav aria-label="Admin sections">
 <ul class="menu">
 <li><a href="/admin/photos" class="{{if eq .Active "photos"}}on{{end}}" {{if eq .Active "photos"}}aria-current="page"{{end}}>Photos <span class="badge" data-count="visible">{{.Visible}}</span></a></li>
+<li><a href="/admin/weather" class="{{if eq .Active "weather"}}on{{end}}" {{if eq .Active "weather"}}aria-current="page"{{end}}>Weather library <span class="badge" data-count="weather">{{.Weather}}</span></a></li>
 <li><a href="/admin/frames" class="{{if eq .Active "frames"}}on{{end}}" {{if eq .Active "frames"}}aria-current="page"{{end}}>Frames</a></li>
 <li><a href="/admin/duplicates" class="{{if eq .Active "duplicates"}}on{{end}}" {{if eq .Active "duplicates"}}aria-current="page"{{end}}>Duplicates <span class="badge" data-count="dups">{{.Dups}}</span></a></li>
 <li><a href="/admin/accounts" class="{{if eq .Active "accounts"}}on{{end}}" {{if eq .Active "accounts"}}aria-current="page"{{end}}>WhatsApp accounts</a></li>

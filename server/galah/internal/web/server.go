@@ -126,6 +126,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /admin/static/{file}", s.static)
 	mux.HandleFunc("GET "+pathPhotos, s.admin(s.adminPhotos(false)))
 	mux.HandleFunc("GET "+pathHidden, s.admin(s.adminPhotos(true)))
+	mux.HandleFunc("GET "+pathWeather, s.admin(s.adminWeather))
 	mux.HandleFunc("GET "+pathFrames, s.admin(s.adminFramesPage))
 	mux.HandleFunc("GET "+pathFrames+"/{id}", s.admin(s.adminFramePage))
 	mux.HandleFunc("GET "+pathDuplicates, s.admin(s.adminDuplicatesPage))

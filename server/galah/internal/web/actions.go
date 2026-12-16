@@ -18,6 +18,7 @@ import (
 const (
 	pathPhotos   = "/admin/photos"
 	pathHidden   = "/admin/hidden"
+	pathWeather  = "/admin/weather"
 	pathWhatsApp = "/admin/whatsapp"
 	pathAccounts = "/admin/accounts"
 	pathGroups   = "/admin/groups"
@@ -234,6 +235,9 @@ func viewPath(view string) string {
 	if view == "hidden" {
 		return pathHidden
 	}
+	if view == "weather" {
+		return pathWeather
+	}
 	return pathPhotos
 }
 
@@ -257,4 +261,12 @@ func tagValue(v string) string {
 		}
 	}
 	return v
+}
+
+// adminWeather is the Photos view limited to the weather library.
+func (s *Server) adminWeather(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	q.Set("library", "weather")
+	r.URL.RawQuery = q.Encode()
+	s.adminPhotos(false)(w, r)
 }

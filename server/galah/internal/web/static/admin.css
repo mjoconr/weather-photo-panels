@@ -202,3 +202,10 @@ table.sk td.err{max-width:260px;word-break:break-word;color:var(--mute)}
 .item.pick.grp .fwdrow input{width:20px;height:20px}
 @media (max-width:600px){.item.pick.grp .fwdrow{padding-left:18px}.item.pick.grp .gstats{padding-left:18px}}
 .acctfilter .btn.on{background:#e3f1e8;border-color:var(--green);color:var(--green)}
+
+/* Weather library: landscape thumbnails, and a clearer frame filter. */
+.grid.weather .thumb{aspect-ratio:1024/600}
+.tag.wx{background:#e3ecf7;color:#234e82}
+.filters label.frame-filter{font-weight:600;color:var(--ink)}
+.filters label.frame-filter select{border-color:#9fb3a6}
+p.note{margin:-8px 0 14px;font-size:.85rem;color:var(--mute)}
