@@ -97,6 +97,9 @@ type adminData struct {
 	FilterSenders []store.SenderInfo
 	Filter        filterState
 
+	// firmware (OTA)
+	Firmware *firmwarePage
+
 	// frame settings
 	APIURL        string
 	NightStart    string
@@ -124,7 +127,7 @@ type adminData struct {
 	Paged    bool   // showing an older page (?after=...)
 }
 
-var pageFiles = []string{"photos.html", "accounts.html", "groups.html", "skipped.html", "upload.html", "settings.html", "frames.html", "frame.html", "duplicates.html"}
+var pageFiles = []string{"photos.html", "accounts.html", "groups.html", "skipped.html", "upload.html", "settings.html", "frames.html", "frame.html", "duplicates.html", "firmware.html"}
 
 // parseTemplates builds one template set per page (each = layout.html + the page).
 func parseTemplates() (map[string]*template.Template, error) {

@@ -1,0 +1,30 @@
+{{define "body"}}
+<form method="post" action="/admin/firmware" enctype="multipart/form-data" class="item">
+<span class="grow"><strong>Upload firmware</strong><small>The app image from a build (weather_panel.bin), not the bootloader or a merged image. Its version and chip are read from the file.</small>
+<label>Board <select name="board" required>{{range .Firmware.Boards}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select></label>
+<label>Channel <select name="channel"><option value="test">test</option><option value="stable">stable</option></select></label>
+<input type="text" name="notes" maxlength="200" placeholder="Notes (optional)">
+<input type="file" name="firmware" accept=".bin,application/octet-stream" required></span>
+<button type="submit">Upload</button>
+</form>
+<h3>Images</h3>
+{{range .Firmware.Images}}
+<div class="item"><span class="grow"><strong>{{.Board}} &middot; {{.Version}}</strong>
+<small>{{.Channel}} &middot; {{.Size}} &middot; {{.When}}{{if .Project}} &middot; {{.Project}}{{end}} &middot; <span title="{{.SHA256}}">sha256 {{.Short}}&hellip;</span>{{if .Notes}} &middot; {{.Notes}}{{end}}</small></span>
+<span class="pill">{{.Channel}}</span>
+{{if .CanPromote}}<form method="post" action="/admin/firmware/{{.ID}}/promote"><button type="submit">Promote to stable</button></form>{{end}}
+<form method="post" action="/admin/firmware/{{.ID}}/delete"><button type="submit" class="danger">Delete</button></form>
+</div>
+{{else}}
+<p class="muted">No firmware uploaded yet.</p>
+{{end}}
+<h3>Panels</h3>
+{{range .Firmware.Devices}}
+<div class="item"><span class="grow"><strong>{{.Frame}} &middot; {{.Board}}</strong>
+<small>runs {{.Version}} from {{.Slot}} ({{.State}}) &middot; {{.Channel}} &middot; last asked {{.When}}{{if .Device}} &middot; {{.Device}}{{end}}</small></span>
+{{if .Behind}}<span class="pill">offered {{.Offered}}</span>{{else}}<span class="pill">up to date</span>{{end}}
+</div>
+{{else}}
+<p class="muted">No panel has asked for updates yet.</p>
+{{end}}
+{{end}}

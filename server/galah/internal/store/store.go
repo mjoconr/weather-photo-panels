@@ -161,6 +161,9 @@ func (s *Store) migrate(ctx context.Context) error {
 	if err := s.migrateFrames(ctx); err != nil {
 		return err
 	}
+	if err := s.migrateFirmware(ctx); err != nil {
+		return fmt.Errorf("migrate firmware: %w", err)
+	}
 	if err := s.migrateGroupAccounts(ctx); err != nil {
 		return fmt.Errorf("migrate group accounts: %w", err)
 	}

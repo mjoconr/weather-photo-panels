@@ -8,6 +8,8 @@
 //	GET  /livez                     {"ok":true}
 //	GET  /api/v1/photos.json        bearer token required
 //	GET  /api/v1/photos/{id}.jpg    bearer token required
+//	GET  /api/v1/firmware/{board}/latest      bearer token; panel OTA manifest (firmware.go)
+//	GET  /api/v1/firmware/{board}/{id}.bin    bearer token; panel OTA image
 //	     /admin ...                 server-rendered admin UI
 package web
 
@@ -116,6 +118,8 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /api/v1/photos.json", s.requireToken(s.apiPhotos))
 	mux.HandleFunc("GET /api/v1/photos/{file}", s.requireToken(s.apiPhotoFile))
+	mux.HandleFunc("GET /api/v1/firmware/{board}/latest", s.requireToken(s.apiFirmwareLatest))
+	mux.HandleFunc("GET /api/v1/firmware/{board}/{file}", s.requireToken(s.apiFirmwareFile))
 
 	mux.HandleFunc("GET /admin", s.admin(s.adminIndex))
 	mux.HandleFunc("GET /admin/{$}", s.admin(s.adminIndex))
@@ -125,6 +129,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET "+pathFrames, s.admin(s.adminFramesPage))
 	mux.HandleFunc("GET "+pathFrames+"/{id}", s.admin(s.adminFramePage))
 	mux.HandleFunc("GET "+pathDuplicates, s.admin(s.adminDuplicatesPage))
+	mux.HandleFunc("GET "+pathFirmware, s.admin(s.adminFirmwarePage))
+	mux.HandleFunc("POST "+pathFirmware, s.admin(s.adminFirmwareUpload))
+	mux.HandleFunc("POST "+pathFirmware+"/{id}/promote", s.admin(s.adminFirmwarePromote))
+	mux.HandleFunc("POST "+pathFirmware+"/{id}/delete", s.admin(s.adminFirmwareDelete))
 	mux.HandleFunc("GET /admin/photos/{id}/info", s.admin(s.adminPhotoInfo))
 	mux.HandleFunc("POST "+pathFrames, s.admin(s.adminFrameCreate))
 	mux.HandleFunc("POST "+pathFrames+"/{id}/rename", s.admin(s.adminFrameRename))
