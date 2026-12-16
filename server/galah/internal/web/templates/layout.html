@@ -16,11 +16,13 @@
 <nav aria-label="Admin sections">
 <ul class="menu">
 <li><a href="/admin/photos" class="{{if eq .Active "photos"}}on{{end}}" {{if eq .Active "photos"}}aria-current="page"{{end}}>Photos <span class="badge" data-count="visible">{{.Visible}}</span></a></li>
+<li><a href="/admin/weather" class="{{if eq .Active "weather"}}on{{end}}" {{if eq .Active "weather"}}aria-current="page"{{end}}>Weather library <span class="badge" data-count="weather">{{.Weather}}</span></a></li>
 <li><a href="/admin/frames" class="{{if eq .Active "frames"}}on{{end}}" {{if eq .Active "frames"}}aria-current="page"{{end}}>Frames</a></li>
 <li><a href="/admin/duplicates" class="{{if eq .Active "duplicates"}}on{{end}}" {{if eq .Active "duplicates"}}aria-current="page"{{end}}>Duplicates <span class="badge" data-count="dups">{{.Dups}}</span></a></li>
 <li><a href="/admin/accounts" class="{{if eq .Active "accounts"}}on{{end}}" {{if eq .Active "accounts"}}aria-current="page"{{end}}>WhatsApp accounts</a></li>
 <li><a href="/admin/groups" class="{{if eq .Active "groups"}}on{{end}}" {{if eq .Active "groups"}}aria-current="page"{{end}}>Groups</a></li>
 <li><a href="/admin/upload" class="{{if eq .Active "upload"}}on{{end}}" {{if eq .Active "upload"}}aria-current="page"{{end}}>Upload</a></li>
+<li><a href="/admin/firmware" class="{{if eq .Active "firmware"}}on{{end}}" {{if eq .Active "firmware"}}aria-current="page"{{end}}>Firmware</a></li>
 <li><a href="/admin/settings" class="{{if eq .Active "settings"}}on{{end}}" {{if eq .Active "settings"}}aria-current="page"{{end}}>Frame settings</a></li>
 <li><a href="/admin/hidden" class="{{if eq .Active "hidden"}}on{{end}}" {{if eq .Active "hidden"}}aria-current="page"{{end}}>Hidden photos <span class="badge" data-count="hidden">{{.Hidden}}</span></a></li>
 </ul>

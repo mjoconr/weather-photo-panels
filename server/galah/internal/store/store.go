@@ -158,8 +158,14 @@ func (s *Store) migrate(ctx context.Context) error {
 	if err := s.migrateForwarded(ctx); err != nil {
 		return fmt.Errorf("migrate forwarded: %w", err)
 	}
+	if err := s.migratePhotoTags(ctx); err != nil {
+		return fmt.Errorf("migrate photo tags: %w", err)
+	}
 	if err := s.migrateFrames(ctx); err != nil {
 		return err
+	}
+	if err := s.migrateFirmware(ctx); err != nil {
+		return fmt.Errorf("migrate firmware: %w", err)
 	}
 	if err := s.migrateGroupAccounts(ctx); err != nil {
 		return fmt.Errorf("migrate group accounts: %w", err)
@@ -413,7 +419,7 @@ func (s *Store) SetHidden(ctx context.Context, id string, hidden bool) error {
 
 // CountPhotos returns visible and hidden counts.
 func (s *Store) CountPhotos(ctx context.Context) (visible, hidden int, err error) {
-	err = s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(hidden=0),0), COALESCE(SUM(hidden=1),0) FROM photos`).Scan(&visible, &hidden)
+	err = s.db.QueryRowContext(ctx, `SELECT COALESCE(SUM(hidden=0),0), COALESCE(SUM(hidden=1),0) FROM photos p WHERE NOT `+weatherSQL).Scan(&visible, &hidden)
 	return
 }
 

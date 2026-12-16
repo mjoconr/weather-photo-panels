@@ -53,11 +53,14 @@ type photoRow struct {
 	Next     string // id of the following card: the no-JS redirect anchor after hide/restore
 	Sources  int    // how many places this photo came from
 	Possible bool   // flagged as a possible duplicate
+	Weather  bool   // weather-library photo
+	Tags     string // "clear · dawn" for weather-library photos
 }
 
 // filterState is the Photos/Hidden filter bar (all values are query parameters).
 type filterState struct {
 	Frame, Chat, Sender string
+	Condition, Daypart  string
 	Active              bool
 }
 
@@ -93,9 +96,16 @@ type adminData struct {
 	Pairs         []pairRow
 	UploadFrames  []pick
 	FilterFrames  []store.Frame
+	Weather       int              // sidebar badge: weather-library photos
+	Conditions    []store.TagCount // weather library filters
+	Dayparts      []store.TagCount
+	FrameFiltered bool // a single frame is selected
 	FilterChats   []store.ChatInfo
 	FilterSenders []store.SenderInfo
 	Filter        filterState
+
+	// firmware (OTA)
+	Firmware *firmwarePage
 
 	// frame settings
 	APIURL        string
@@ -124,7 +134,7 @@ type adminData struct {
 	Paged    bool   // showing an older page (?after=...)
 }
 
-var pageFiles = []string{"photos.html", "accounts.html", "groups.html", "skipped.html", "upload.html", "settings.html", "frames.html", "frame.html", "duplicates.html"}
+var pageFiles = []string{"photos.html", "accounts.html", "groups.html", "skipped.html", "upload.html", "settings.html", "frames.html", "frame.html", "duplicates.html", "firmware.html"}
 
 // parseTemplates builds one template set per page (each = layout.html + the page).
 func parseTemplates() (map[string]*template.Template, error) {
@@ -180,6 +190,7 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 func (s *Server) base(r *http.Request, active, title, lede string) *adminData {
 	d := &adminData{Active: active, Title: title, Lede: lede, Msg: r.URL.Query().Get("msg"), Ver: s.ver, Timezone: s.Timezone}
 	d.Visible, d.Hidden, _ = s.Store.CountPhotos(r.Context())
+	d.Weather = s.Store.CountWeatherPhotos(r.Context())
 	d.Dups = s.Store.CountPossibleDuplicates(r.Context())
 	return d
 }
@@ -210,7 +221,13 @@ func (s *Server) adminPhotos(hidden bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		filter, view, path := store.FilterVisible, "photos", pathPhotos
-		d := s.base(r, "photos", "Photos", "Newest first. Click a photo to see it large; Hide removes it from the frame and the API.")
+		d := s.base(r, "photos", "Photos", "Family photos, newest first. Weather-library photos are in Weather library. Click a photo to see it large; Hide removes it from the frame and the API.")
+		weather := r.URL.Query().Get("library") == "weather" && !hidden
+		if weather {
+			view, path = "weather", pathWeather
+			d.Active, d.Title = "weather", "Weather library"
+			d.Lede = "Photos uploaded for the weather panels, kept apart from the family photos. Filter by condition and time of day."
+		}
 		if hidden {
 			filter, view, path = store.FilterHidden, "hidden", pathHidden
 			d.Active, d.Title = "hidden", "Hidden photos"
@@ -222,6 +239,9 @@ func (s *Server) adminPhotos(hidden bool) http.HandlerFunc {
 			after, d.Paged = &c, true
 		}
 		pq := store.PhotoQuery{Filter: filter}
+		if weather {
+			pq.Weather = store.WeatherOnly
+		}
 		keep := url.Values{} // the filter, carried through "Load more" and the paging links
 		d.FilterFrames, _ = s.Store.Frames(ctx)
 		if id := r.URL.Query().Get("frame"); id != "" {
@@ -229,7 +249,11 @@ func (s *Server) adminPhotos(hidden bool) http.HandlerFunc {
 				if d.FilterFrames[i].ID == id {
 					pq.Frame = &d.FilterFrames[i]
 					d.Filter.Frame = id
+					d.FrameFiltered = true
 					keep.Set("frame", id)
+					if !weather {
+						pq.Weather = store.WeatherAny // one frame: show everything on it
+					}
 				}
 			}
 		}
@@ -241,7 +265,21 @@ func (s *Server) adminPhotos(hidden bool) http.HandlerFunc {
 			pq.SenderKey, d.Filter.Sender = v, v
 			keep.Set("sender", v)
 		}
-		d.Filter.Active = len(keep) > 0
+		if weather {
+			if v := tagValue(r.URL.Query().Get("condition")); v != "" {
+				pq.Condition, d.Filter.Condition = v, v
+				keep.Set("condition", v)
+			}
+			if v := tagValue(r.URL.Query().Get("daypart")); v != "" {
+				pq.Daypart, d.Filter.Daypart = v, v
+				keep.Set("daypart", v)
+			}
+			d.Conditions, d.Dayparts, _ = s.Store.WeatherTagCounts(ctx)
+			if weather {
+				keep.Set("library", "weather")
+			}
+		}
+		d.Filter.Active = len(keep) > 0 && !(len(keep) == 1 && weather)
 		d.FilterChats, _ = s.Store.ChatsSeen(ctx)
 		d.FilterSenders, _ = s.Store.SendersSeen(ctx, false)
 		d.ViewPath = photosURL(path, keep) // "back to the newest photos" keeps the filter
@@ -256,10 +294,15 @@ func (s *Server) adminPhotos(hidden bool) http.HandlerFunc {
 			ids[i] = p.ID
 		}
 		srcCount, _ := s.Store.SourceCounts(ctx, ids)
+		tags, _ := s.Store.AllPhotoTags(ctx)
 		for i, p := range list {
 			row := photoRow{
 				ID: p.ID, Sender: p.Sender, Group: p.GroupName, Caption: p.Caption, Source: p.Source, Hidden: p.Hidden,
 				When: p.TakenAt.In(s.loc).Format("2 Jan 2006 3:04 PM"), Sources: srcCount[p.ID], Possible: p.DupState == "possible",
+			}
+			if t, ok := tags[p.ID]; ok && (t[0] != "" || t[1] != "") {
+				row.Weather = true
+				row.Tags = strings.ReplaceAll(strings.Trim(t[0]+" · "+t[1], " ·"), "_", " ")
 			}
 			if i+1 < len(list) {
 				row.Next = list[i+1].ID

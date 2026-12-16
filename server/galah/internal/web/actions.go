@@ -18,6 +18,7 @@ import (
 const (
 	pathPhotos   = "/admin/photos"
 	pathHidden   = "/admin/hidden"
+	pathWeather  = "/admin/weather"
 	pathWhatsApp = "/admin/whatsapp"
 	pathAccounts = "/admin/accounts"
 	pathGroups   = "/admin/groups"
@@ -106,6 +107,7 @@ func (s *Server) adminUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sender, caption := r.FormValue("sender"), r.FormValue("caption")
+	condition, daypart := tagValue(r.FormValue("condition")), tagValue(r.FormValue("daypart"))
 	frames, _ := s.Store.Frames(r.Context())
 	chosen := map[string]bool{}
 	for _, id := range r.MultipartForm.Value["frame"] {
@@ -126,20 +128,31 @@ func (s *Server) adminUpload(w http.ResponseWriter, r *http.Request) {
 			errs = append(errs, fh.Filename+": "+err.Error())
 			continue
 		}
-		p, err := s.Ingest.Ingest(r.Context(), data, photos.Meta{Source: "upload", Sender: sender, Caption: caption, TakenAt: time.Now()})
+		o, err := s.Ingest.IngestOutcome(r.Context(), data, photos.Meta{Source: "upload", Sender: sender, Caption: caption, TakenAt: time.Now()})
+		id := ""
 		switch {
-		case err == nil:
+		case err == nil && o.Status != photos.StatusKnown:
 			added++
+			id = o.Photo.ID
+		case err == nil || errors.Is(err, store.ErrDuplicate):
+			dups++
+			id = o.Existing // already held: still tag it and put it on the chosen frames
+		}
+		if id != "" {
+			if condition != "" || daypart != "" {
+				if err := s.Store.SetPhotoTags(r.Context(), id, condition, daypart); err != nil {
+					errs = append(errs, fh.Filename+": tags: "+err.Error())
+				}
+			}
 			if assign { // the upload form is authoritative for which frames show this photo
 				for _, f := range frames {
-					if err := s.Store.SetFrameShown(r.Context(), f.ID, p.ID, chosen[f.ID]); err != nil {
+					if err := s.Store.SetFrameShown(r.Context(), f.ID, id, chosen[f.ID]); err != nil {
 						errs = append(errs, fh.Filename+": frame "+f.Name+": "+err.Error())
 					}
 				}
 			}
-		case errors.Is(err, store.ErrDuplicate):
-			dups++
-		default:
+		}
+		if err != nil && !errors.Is(err, store.ErrDuplicate) {
 			errs = append(errs, fh.Filename+": "+err.Error())
 		}
 	}
@@ -222,6 +235,9 @@ func viewPath(view string) string {
 	if view == "hidden" {
 		return pathHidden
 	}
+	if view == "weather" {
+		return pathWeather
+	}
 	return pathPhotos
 }
 
@@ -231,4 +247,26 @@ func photosURL(path string, q url.Values) string {
 		return path
 	}
 	return path + "?" + q.Encode()
+}
+
+// tagValue normalises an upload tag: lowercase letters, digits and "_", at most 32.
+func tagValue(v string) string {
+	v = strings.ToLower(strings.TrimSpace(v))
+	if len(v) > 32 {
+		return ""
+	}
+	for _, c := range v {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_') {
+			return ""
+		}
+	}
+	return v
+}
+
+// adminWeather is the Photos view limited to the weather library.
+func (s *Server) adminWeather(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	q.Set("library", "weather")
+	r.URL.RawQuery = q.Encode()
+	s.adminPhotos(false)(w, r)
 }

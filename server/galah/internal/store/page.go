@@ -42,7 +42,23 @@ type PhotoQuery struct {
 	Frame     *Frame      // only photos on this frame
 	ChatJID   string      // only photos with a source in this chat
 	SenderKey string      // only photos with a source from this sender
+	Weather   WeatherView // weather-library photos: excluded (default), only them, or all
+	Condition string      // weather library: only this condition
+	Daypart   string      // weather library: only this daypart
 }
+
+// WeatherView selects how the admin listing treats weather-library photos.
+type WeatherView int
+
+const (
+	WeatherExclude WeatherView = iota // family photos only (default Photos view)
+	WeatherOnly                       // the weather library
+	WeatherAny                        // both (a single frame's view)
+)
+
+// weatherSQL is true for weather-library photos: those uploaded with a
+// condition or daypart tag (photo_tags).
+const weatherSQL = `EXISTS (SELECT 1 FROM photo_tags t WHERE t.photo_id = p.id AND (t.condition <> '' OR t.daypart <> ''))`
 
 // ListPhotosPage lists up to limit photos newest first, starting after cursor (nil = from
 // the newest). more reports whether older photos remain.
@@ -69,6 +85,20 @@ func (s *Store) ListPhotosPage(ctx context.Context, q PhotoQuery, limit int, aft
 		sql += ` AND EXISTS (SELECT 1 FROM photo_sources s WHERE s.photo_id = p.id AND s.sender_key = ?)`
 		args = append(args, q.SenderKey)
 	}
+	switch q.Weather {
+	case WeatherExclude:
+		sql += " AND NOT " + weatherSQL
+	case WeatherOnly:
+		sql += " AND " + weatherSQL
+	}
+	if q.Condition != "" {
+		sql += " AND EXISTS (SELECT 1 FROM photo_tags t WHERE t.photo_id = p.id AND t.condition = ?)"
+		args = append(args, q.Condition)
+	}
+	if q.Daypart != "" {
+		sql += " AND EXISTS (SELECT 1 FROM photo_tags t WHERE t.photo_id = p.id AND t.daypart = ?)"
+		args = append(args, q.Daypart)
+	}
 	if after != nil {
 		sql += ` AND (taken_at < ? OR (taken_at = ? AND created_at < ?) OR (taken_at = ? AND created_at = ? AND id < ?))`
 		args = append(args, after.Taken, after.Taken, after.Created, after.Taken, after.Created, after.ID)
@@ -94,4 +124,44 @@ func (s *Store) ListPhotosPage(ctx context.Context, q PhotoQuery, limit int, aft
 		list, more = list[:limit], true
 	}
 	return list, more, nil
+}
+
+// CountWeatherPhotos counts visible weather-library photos.
+func (s *Store) CountWeatherPhotos(ctx context.Context) int {
+	var n int
+	_ = s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM photos p WHERE p.hidden = 0 AND "+weatherSQL).Scan(&n)
+	return n
+}
+
+// WeatherTagCounts lists the conditions and dayparts in the weather library
+// (visible photos), with how many photos carry each.
+func (s *Store) WeatherTagCounts(ctx context.Context) (conditions, dayparts []TagCount, err error) {
+	for _, col := range []string{"condition", "daypart"} {
+		rows, err := s.db.QueryContext(ctx, "SELECT t."+col+", COUNT(*) FROM photo_tags t JOIN photos p ON p.id = t.photo_id WHERE p.hidden = 0 AND t."+col+" <> '' GROUP BY t."+col+" ORDER BY t."+col)
+		if err != nil {
+			return nil, nil, err
+		}
+		var out []TagCount
+		for rows.Next() {
+			var tc TagCount
+			if err := rows.Scan(&tc.Name, &tc.Photos); err != nil {
+				rows.Close()
+				return nil, nil, err
+			}
+			out = append(out, tc)
+		}
+		rows.Close()
+		if col == "condition" {
+			conditions = out
+		} else {
+			dayparts = out
+		}
+	}
+	return conditions, dayparts, nil
+}
+
+// TagCount is one condition or daypart and its photo count.
+type TagCount struct {
+	Name   string
+	Photos int
 }

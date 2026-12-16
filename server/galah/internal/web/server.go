@@ -8,10 +8,13 @@
 //	GET  /livez                     {"ok":true}
 //	GET  /api/v1/photos.json        bearer token required
 //	GET  /api/v1/photos/{id}.jpg    bearer token required
+//	GET  /api/v1/firmware/{board}/latest      bearer token; panel OTA manifest (firmware.go)
+//	GET  /api/v1/firmware/{board}/{id}.bin    bearer token; panel OTA image
 //	     /admin ...                 server-rendered admin UI
 package web
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -115,15 +118,22 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /api/v1/photos.json", s.requireToken(s.apiPhotos))
 	mux.HandleFunc("GET /api/v1/photos/{file}", s.requireToken(s.apiPhotoFile))
+	mux.HandleFunc("GET /api/v1/firmware/{board}/latest", s.requireToken(s.apiFirmwareLatest))
+	mux.HandleFunc("GET /api/v1/firmware/{board}/{file}", s.requireToken(s.apiFirmwareFile))
 
 	mux.HandleFunc("GET /admin", s.admin(s.adminIndex))
 	mux.HandleFunc("GET /admin/{$}", s.admin(s.adminIndex))
 	mux.HandleFunc("GET /admin/static/{file}", s.static)
 	mux.HandleFunc("GET "+pathPhotos, s.admin(s.adminPhotos(false)))
 	mux.HandleFunc("GET "+pathHidden, s.admin(s.adminPhotos(true)))
+	mux.HandleFunc("GET "+pathWeather, s.admin(s.adminWeather))
 	mux.HandleFunc("GET "+pathFrames, s.admin(s.adminFramesPage))
 	mux.HandleFunc("GET "+pathFrames+"/{id}", s.admin(s.adminFramePage))
 	mux.HandleFunc("GET "+pathDuplicates, s.admin(s.adminDuplicatesPage))
+	mux.HandleFunc("GET "+pathFirmware, s.admin(s.adminFirmwarePage))
+	mux.HandleFunc("POST "+pathFirmware, s.admin(s.adminFirmwareUpload))
+	mux.HandleFunc("POST "+pathFirmware+"/{id}/promote", s.admin(s.adminFirmwarePromote))
+	mux.HandleFunc("POST "+pathFirmware+"/{id}/delete", s.admin(s.adminFirmwareDelete))
 	mux.HandleFunc("GET /admin/photos/{id}/info", s.admin(s.adminPhotoInfo))
 	mux.HandleFunc("POST "+pathFrames, s.admin(s.adminFrameCreate))
 	mux.HandleFunc("POST "+pathFrames+"/{id}/rename", s.admin(s.adminFrameRename))
@@ -206,6 +216,9 @@ type APIPhoto struct {
 	TakenAt string `json:"taken_at"`
 	SHA256  string `json:"sha256"`
 	Bytes   int64  `json:"bytes"`
+	// Optional labels set on manual uploads (7" weather photos).
+	Condition string `json:"condition,omitempty"`
+	Daypart   string `json:"daypart,omitempty"`
 }
 
 // APIResponse is the body of GET /api/v1/photos.json.
@@ -236,8 +249,15 @@ func (s *Server) apiPhotos(w http.ResponseWriter, r *http.Request, f store.Frame
 		return
 	}
 	resp := APIResponse{Schema: 1, Frame: s.frameConfig(r.Context()), Photos: make([]APIPhoto, 0, len(list))}
+	tags, err := s.Store.AllPhotoTags(r.Context())
+	if err != nil {
+		s.Logf("api photos: tags: %v", err)
+		tags = nil
+	}
 	for _, p := range list {
+		t := tags[p.ID]
 		resp.Photos = append(resp.Photos, APIPhoto{
+			Condition: t[0], Daypart: t[1],
 			ID: p.ID, URL: "/api/v1/photos/" + p.ID + ".jpg", Sender: p.Sender, Caption: p.Caption,
 			Group: p.GroupName, TakenAt: p.TakenAt.UTC().Format(time.RFC3339), SHA256: p.SHA256, Bytes: p.Bytes,
 		})
@@ -269,6 +289,26 @@ func (s *Server) apiPhotoFile(w http.ResponseWriter, r *http.Request, f store.Fr
 	p, err := s.Store.Photo(r.Context(), id)
 	if err != nil || p.Hidden || !s.Store.PhotoInFrame(r.Context(), f, id) { // each frame sees only its own photos
 		s.notFound(w, r)
+		return
+	}
+	switch size := r.URL.Query().Get("size"); size {
+	case "", "800x1280":
+	case "1024x600": // landscape, for the 7" weather panel
+		b, err := s.Ingest.Landscape(id, p.OrigExt)
+		if err != nil {
+			s.Logf("api photo landscape: %v", err)
+			s.notFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "image/jpeg")
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		if p.SHA256 != "" {
+			w.Header().Set("ETag", "\""+p.SHA256+"-1024x600\"")
+		}
+		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(b))
+		return
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "unsupported size"})
 		return
 	}
 	s.serveJPEG(w, r, s.Ingest.RenderedPath(id), p.SHA256, "public, max-age=86400")

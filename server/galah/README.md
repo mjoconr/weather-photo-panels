@@ -292,3 +292,23 @@ Upgrades: re-run `install.sh` with the new binary; data is untouched.
 
 `go test ./...` covers rendering (portrait / landscape / EXIF / PNG / WebP / baseline JPEG), the store, ingest + dedupe, the WhatsApp message filter, history-sync capture and backfill (synthetic `HistorySync` data, stubbed downloader, 404/410, dedupe against live messages, 30-day purge) and session-store startup (no network), the frame model (selection rules, per-frame tokens, the legacy token, migration from a pre-frames database), source recording and dedupe (identical message via two accounts, recompressed and resized copies, look-alikes kept apart, the grey zone), and the HTTP server end to end (401s, per-frame feeds, hidden exclusion, upload, hide/restore via fetch and without JS, CSRF).
 Not covered by automated tests: a real paired WhatsApp session (needs a phone with a real WhatsApp account) and systemd hardening on the target VM.
+
+
+## Firmware for the weather panels (OTA)
+
+galah also hands out firmware to the weather panels (`firmware/` in this
+repository). In **/admin/firmware**, upload a panel's app image
+(`firmware/build/<board>/weather_panel.bin`) for its board on the `test` or
+`stable` channel. galah reads the version and chip id from the image and
+refuses an image for the wrong chip. *Promote to stable* copies a test image
+to stable. The newest 5 images per board and channel are kept, in the
+database.
+
+Panels use their frame token:
+
+- `GET /api/v1/firmware/{board}/latest?channel=stable&current=..&slot=..&state=..&device=..`
+  returns `{"schema":1,"board","channel","version","url","size","sha256","created_at"}`,
+  or `204` when the board has no image. A panel on `test` gets the newest
+  image of either channel. The query is the panel's report, shown under
+  *Panels* on the same page.
+- `GET /api/v1/firmware/{board}/{id}.bin` is the image.
