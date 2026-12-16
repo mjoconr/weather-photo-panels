@@ -74,11 +74,33 @@ static bool decode(const photo_data_t *d, int kind, photo_slot_t *slot)
         return false;
     }
     memcpy(in, d->jpeg, d->jpeg_len);
+    /* The decoder writes the picture rounded up to whole MCU blocks (8 or 16 px,
+     * depending on the chroma sampling), so e.g. a 4:2:0 1024x600 JPEG needs
+     * 1024x608. Size the buffer for that, then crop back to the visible size. */
+    int mcu_w = 8, mcu_h = 8;
+    switch (info.sample_method) {
+    case JPEG_DOWN_SAMPLING_YUV420:
+        mcu_w = 16;
+        mcu_h = 16;
+        break;
+    case JPEG_DOWN_SAMPLING_YUV422:
+        mcu_w = 16;
+        break;
+    default: /* YUV444, grayscale */
+        break;
+    }
+    int dec_w = (int)((info.width + mcu_w - 1) / mcu_w) * mcu_w;
+    int dec_h = (int)((info.height + mcu_h - 1) / mcu_h) * mcu_h;
+    size_t need = (size_t)dec_w * dec_h * 2;
+    if (slot->buf && slot->buf_size < need) {
+        heap_caps_free(slot->buf);
+        slot->buf = NULL;
+    }
     if (!slot->buf) {
         mc.buffer_direction = JPEG_DEC_ALLOC_OUTPUT_BUFFER;
-        slot->buf = jpeg_alloc_decoder_mem(PHOTO_W * PHOTO_H * 2, &mc, &slot->buf_size);
+        slot->buf = jpeg_alloc_decoder_mem(need, &mc, &slot->buf_size);
         if (!slot->buf) {
-            ESP_LOGE(TAG, "no memory for the picture (%u bytes)", PHOTO_W * PHOTO_H * 2);
+            ESP_LOGE(TAG, "no memory for the picture (%u bytes)", (unsigned)need);
             heap_caps_free(in);
             return false;
         }
@@ -97,6 +119,17 @@ static bool decode(const photo_data_t *d, int kind, photo_slot_t *slot)
         ESP_LOGE(TAG, "photo %d: decode failed: %s", kind, esp_err_to_name(err));
         return false;
     }
+    /* Drop the MCU padding: keep the top-left PHOTO_W x PHOTO_H pixels, packed
+     * with stride PHOTO_W * 2, so the scrim, crossfade and LVGL see 1024x600. */
+    if (dec_w != PHOTO_W) {
+        uint16_t *px16 = (uint16_t *)slot->buf;
+        for (int y = 1; y < PHOTO_H; ++y) {
+            memmove(px16 + (size_t)y * PHOTO_W, px16 + (size_t)y * dec_w, PHOTO_W * 2);
+        }
+    }
+    if (dec_w != PHOTO_W || dec_h != PHOTO_H) {
+        ESP_LOGD(TAG, "photo %d: decoded %dx%d (MCU padded), cropped to %dx%d", kind, dec_w, dec_h, PHOTO_W, PHOTO_H);
+    }
     memset(&slot->dsc, 0, sizeof(slot->dsc));
     slot->dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
     slot->dsc.header.cf = LV_COLOR_FORMAT_RGB565;
@@ -113,10 +146,12 @@ static bool decode(const photo_data_t *d, int kind, photo_slot_t *slot)
     return true;
 }
 
-static bool load_from(const photo_source_t *src, const photo_req_t *req, photo_slot_t *slot)
+static bool load_from(const photo_source_t *src, const photo_req_t *req, photo_slot_t *slot, bool *none)
 {
     photo_data_t d = {0};
+    *none = false;
     if (!src->get(req, &d) || !d.jpeg || d.jpeg_len == 0) {
+        *none = true;
         return false;
     }
     bool ok = decode(&d, req->kind, slot);
@@ -128,17 +163,31 @@ static bool load_from(const photo_source_t *src, const photo_req_t *req, photo_s
 
 bool photo_load(const photo_req_t *req, photo_slot_t *slot)
 {
+    return photo_load_ex(req, slot, NULL);
+}
+
+bool photo_load_ex(const photo_req_t *req, photo_slot_t *slot, bool *fallback)
+{
+    if (fallback) {
+        *fallback = true;
+    }
     if (req == NULL || req->kind < 0 || req->kind >= PHOTO_COUNT) {
         return false;
     }
     const photo_source_t *emb = photo_embedded_source();
-    if (s_src && s_src != emb && load_from(s_src, req, slot)) {
+    bool none = false;
+    if (s_src && s_src != emb) {
+        if (load_from(s_src, req, slot, &none)) {
+            if (fallback) {
+                *fallback = false;
+            }
+            return true;
+        }
+    }
+    if (s_fallback && s_fallback != emb && s_fallback != s_src && load_from(s_fallback, req, slot, &none)) {
         return true;
     }
-    if (s_fallback && s_fallback != emb && s_fallback != s_src && load_from(s_fallback, req, slot)) {
-        return true;
-    }
-    return load_from(emb, req, slot);
+    return load_from(emb, req, slot, &none);
 }
 
 photo_daypart_t photo_daypart(int now_min, int rise_min, int set_min)

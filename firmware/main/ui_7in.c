@@ -130,6 +130,7 @@ static photo_slot_t s_slot[2];
 static int s_front;
 static int s_photo = -1;
 static uint32_t s_photo_gen; /* photo_sources_generation() at the last load */
+static bool s_photo_fallback = true; /* the background is a built-in or SD photo */
 
 /* Now */
 static lv_obj_t *n_icon, *n_cond, *n_feels, *n_inside;
@@ -892,19 +893,33 @@ static photo_daypart_t daypart_now(const weather_t *wx)
 static void show_photo(int photo)
 {
     uint32_t gen = photo_sources_generation();
-    bool reload = gen != s_photo_gen && s_photo >= 0; /* sources changed: load again, same kind */
-    if (photo == s_photo && !reload) {
+    /* Sources changed: load again, same kind, but only while a fallback (built-in
+     * or SD) shows because galah had no photo yet or its photo failed to decode.
+     * A galah photo on screen is left alone until the weather kind changes. */
+    bool retry = gen != s_photo_gen && s_photo >= 0 && s_photo_fallback && photo == s_photo;
+    if (photo == s_photo && !retry) {
         return;
     }
     bool first = s_photo < 0;
     int n = first ? s_front : (s_front ^ 1);
     s_photo = photo; /* one attempt per photo: no retry loop if the decode fails */
     const photo_req_t req = {.kind = photo, .daypart = s_daypart};
-    if (!photo_load(&req, &s_slot[n])) {
+    bool fallback = true;
+    if (!photo_load_ex(&req, &s_slot[n], &fallback)) {
         s_photo_gen = gen;
         return; /* keep the current photo; the scrim and text still work */
     }
+    if (retry && fallback) {
+        /* Still a fallback: keep the current background, no needless crossfade.
+         * A later cache fill bumps the generation again and retries. */
+        s_photo_gen = gen;
+        return;
+    }
     s_photo_gen = gen;
+    s_photo_fallback = fallback;
+    if (retry) {
+        ESP_LOGI("ui7", "background reloaded after a photo source change: %s", fallback ? "still a fallback" : "galah photo");
+    }
     int64_t t_bake = esp_timer_get_time();
     bake_scrim(&s_slot[n].dsc);
     ESP_LOGI("ui7", "photo %d (%s light): scrim baked in %d ms", photo, photo_daypart_name(s_daypart), (int)((esp_timer_get_time() - t_bake) / 1000));

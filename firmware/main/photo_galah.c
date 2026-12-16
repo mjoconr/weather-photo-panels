@@ -323,16 +323,10 @@ static int fill_cache(void)
         snprintf(s_cache[slot].id, ID_MAX, "%s", e.id);
         snprintf(s_cache[slot].caption, PHOTO_JSON_MAX, "%s", e.json);
         s_cache[slot].used = ++s_clock;
-        bool first_cached = true;
-        for (int i = 0; i < CACHE_N; ++i) {
-            if (i != slot && s_cache[i].jpeg != NULL) {
-                first_cached = false;
-            }
-        }
         xSemaphoreGive(s_lock);
-        if (first_cached) {
-            photo_sources_changed(); /* the UI can show a galah photo from now on */
-        }
+        /* Every new photo: the UI shows the first one, and retries on a later
+         * one if an earlier galah photo failed to decode. */
+        photo_sources_changed();
         ESP_LOGI(TAG, "cached photo %d (%d bytes, landscape)", slot, n);
         got++;
     }

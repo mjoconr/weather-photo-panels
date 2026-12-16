@@ -87,7 +87,9 @@ void photo_set_fallback(const photo_source_t *src);
 /* Counts changes of the photo sources: a new source or fallback, or a source
  * that had no photo and now has one (photo_sources_changed()). The UI reloads
  * the background when it changes, so e.g. the first cached galah photo
- * replaces the embedded sample without waiting for the weather kind to change. */
+ * replaces the embedded sample without waiting for the weather kind to change.
+ * It also changes whenever galah caches another photo, so the UI can retry a
+ * galah photo that failed to decode or was not there yet. */
 uint32_t photo_sources_generation(void);
 
 /* Called by a source when it gets its first photo. */
@@ -99,4 +101,8 @@ const photo_source_t *photo_embedded_source(void);
 /* Get a photo for req from the active source (falling back to the embedded samples),
  * decode it into slot. Returns false (and logs) on failure. */
 bool photo_load(const photo_req_t *req, photo_slot_t *slot);
+
+/* As photo_load(); *fallback is set false when the preferred source (galah)
+ * supplied the photo, true when a fallback (microSD or embedded) did. */
+bool photo_load_ex(const photo_req_t *req, photo_slot_t *slot, bool *fallback);
 
