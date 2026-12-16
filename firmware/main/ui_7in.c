@@ -33,6 +33,7 @@
 #include "station.h"
 #include "ui.h"
 #include "ui_photos.h"
+#include "ui_wifi.h"
 #include "weather.h"
 
 #define W 1024
@@ -132,7 +133,7 @@ static lv_obj_t *n_icon, *n_cond, *n_feels, *n_inside;
 static vu_t n_temp;
 static lv_obj_t *n_k[4];
 static lv_obj_t *n_val[4], *n_unit[4], *n_trend;
-static lv_obj_t *n_band_hi_v, *n_band_hi_t, *n_band_lo_v, *n_band_lo_t, *n_band_tom_p, *n_band_tom_t, *n_band_sun;
+static lv_obj_t *n_band, *n_band_hi_v, *n_band_hi_t, *n_band_lo_v, *n_band_lo_t, *n_band_tom_p, *n_band_tom_t, *n_band_sun;
 /* Today */
 static lv_obj_t *t_k[6], *t_d[6];
 static vu_t t_v[6];
@@ -863,6 +864,21 @@ static void bake_scrim(const lv_image_dsc_t *dsc)
     }
 }
 
+static photo_daypart_t s_daypart = PHOTO_MIDDAY;
+
+/* Light at the panel now, from the station's sunrise and sunset. */
+static photo_daypart_t daypart_now(const weather_t *wx)
+{
+    struct tm tm;
+    int cur = local_time(&tm) ? tm.tm_hour * 60 + tm.tm_min : minutes_of(wx->iso_clock);
+    if (cur < 0) {
+        return PHOTO_MIDDAY;
+    }
+    return photo_daypart(cur, minutes_of(wx->sun_rise), minutes_of(wx->sun_set));
+}
+
+/* The photo is chosen by kind; the daypart rides along in the request for
+ * sources that tag photos by light (none yet), so it does not trigger a change. */
 static void show_photo(int photo)
 {
     if (photo == s_photo) {
@@ -871,12 +887,13 @@ static void show_photo(int photo)
     bool first = s_photo < 0;
     int n = first ? s_front : (s_front ^ 1);
     s_photo = photo; /* one attempt per photo: no retry loop if the decode fails */
-    if (!photo_load(photo, &s_slot[n])) {
+    const photo_req_t req = {.kind = photo, .daypart = s_daypart};
+    if (!photo_load(&req, &s_slot[n])) {
         return; /* keep the current photo; the scrim and text still work */
     }
     int64_t t_bake = esp_timer_get_time();
     bake_scrim(&s_slot[n].dsc);
-    ESP_LOGI("ui7", "scrim baked in %d ms", (int)((esp_timer_get_time() - t_bake) / 1000));
+    ESP_LOGI("ui7", "photo %d (%s light): scrim baked in %d ms", photo, photo_daypart_name(s_daypart), (int)((esp_timer_get_time() - t_bake) / 1000));
     lv_image_set_src(s_bg[n], &s_slot[n].dsc);
     set_caption(n, &s_slot[n]);
     lv_obj_set_hidden(s_bg[n], false);
@@ -971,6 +988,7 @@ static void build_now(lv_obj_t *page)
 
     /* band: bottom -4 px of the main area */
     lv_obj_t *band = flex(page, LV_FLEX_FLOW_ROW, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, 34);
+    n_band = band;
     lv_obj_align(band, LV_ALIGN_TOP_LEFT, 0, 456 - 29);
     lv_obj_t *it;
     it = flex(band, LV_FLEX_FLOW_ROW, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_END, 0);
@@ -1153,6 +1171,25 @@ static void user_touched(void)
     s_touch_at = now_ms();
 }
 
+/* The Wi-Fi setup gesture (long-press) and view (ui_wifi.c) take raw touch
+ * points; poll LVGL's pointer each tick. While it owns the touch, the screen's
+ * click and swipe handlers stand down. */
+static bool s_wifi_owned;
+
+static void wifi_touch_poll(void)
+{
+    lv_indev_t *in = lv_indev_get_next(NULL);
+    while (in != NULL && lv_indev_get_type(in) != LV_INDEV_TYPE_POINTER) {
+        in = lv_indev_get_next(in);
+    }
+    if (in != NULL) {
+        lv_point_t p;
+        lv_indev_get_point(in, &p);
+        s_wifi_owned = ui_wifi_pointer(p.x, p.y, lv_indev_get_state(in) == LV_INDEV_STATE_PRESSED);
+    }
+    ui_wifi_tick();
+}
+
 static void on_tab(lv_event_t *e)
 {
     user_touched();
@@ -1172,7 +1209,7 @@ static void on_screen_clicked(lv_event_t *e)
     (void)e;
     lv_point_t p;
     lv_indev_get_point(lv_indev_active(), &p);
-    if (abs(p.x - s_press_x) > 30) {
+    if (abs(p.x - s_press_x) > 30 || s_wifi_owned) {
         return;
     }
     user_touched();
@@ -1187,6 +1224,9 @@ static void on_screen_gesture(lv_event_t *e)
 {
     (void)e;
     lv_dir_t dir = lv_indev_get_gesture_dir(lv_indev_active());
+    if (s_wifi_owned) {
+        return;
+    }
     if (dir == LV_DIR_LEFT) {
         user_touched();
         show_page(s_cur + 1);
@@ -1497,6 +1537,21 @@ static void update_now(const weather_t *wx, scene_t scene, bool night)
     clock12(wx->sun_set, d, sizeof(d));
     snprintf(b, sizeof(b), "%s \xE2\x80\x93 %s", c, d);
     set_text(n_band_sun, b);
+    /* Real forecasts can be wordier than the preview's ("Mostly sunny 20-33"):
+     * close the gaps first, then drop tomorrow's range, so the row never runs
+     * off the right edge. */
+    const int32_t avail = lv_obj_get_content_width(lv_obj_get_parent(n_band));
+    lv_obj_set_style_pad_column(n_band, 34, 0);
+    lv_obj_update_layout(n_band);
+    int32_t over = lv_obj_get_width(n_band) - avail;
+    if (over > 0) {
+        int32_t gap = 34 - (over + 2) / 3;
+        lv_obj_set_style_pad_column(n_band, gap < 14 ? 14 : gap, 0);
+        lv_obj_update_layout(n_band);
+        if (lv_obj_get_width(n_band) > avail) {
+            set_text(n_band_tom_t, "");
+        }
+    }
     (void)night;
 }
 
@@ -1704,6 +1759,7 @@ static void ui_tick_body(void)
     int key = (int)(gen * 2654435761u) ^ (minute * 31) ^ (s_cur << 24);
     bool night = is_night(&s_wx);
     scene_t scene = pick_scene(&s_wx);
+    s_daypart = daypart_now(&s_wx);
     show_photo(photo_for_scene(scene));
     if (key == s_drawn_key && gen == s_gen) {
         return;
@@ -1732,6 +1788,7 @@ static void ui_tick_body(void)
 
 void ui_tick(void)
 {
+    wifi_touch_poll();
     ui_tick_body();
     if (s_fade_pending >= 0) {
         int n = s_fade_pending;

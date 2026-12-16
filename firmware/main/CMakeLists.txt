@@ -12,22 +12,31 @@ endif()
 
 if(WEATHER_BOARD STREQUAL "jc1060p470")
     # 7" ESP32-P4: JD9165 over MIPI-DSI, GT911, LVGL through esp_lvgl_port.
-    # The network layer is a placeholder (station_demo.c) until esp_hosted
-    # to the ESP32-C6 is wired in.
+    # Wi-Fi goes through the onboard ESP32-C6 (esp_wifi_remote + esp_hosted).
+    # station.c, wifi_setup.c, wifi_portal.c and ui_wifi.c are shared with the
+    # 4.3" board. WEATHER_DEMO=1 builds the offline demo data (station_demo.c)
+    # instead of station.c, for screenshots and bench tests.
     # assets/: Inter bitmap fonts (compiled in), icon PNGs and sample photos
     # (embedded in flash). Regenerate with tools/gen_assets.js.
     file(GLOB UI_FONTS "assets/fonts/*.c")
     file(GLOB UI_PNGS "assets/icons/*.png")
     file(GLOB UI_JPGS "assets/photos/*.jpg")
     file(GLOB UI_JSONS "assets/photos/*.json")
-    idf_component_register(SRCS "p4_main.c" "ui_7in.c" "ui_photos.c" "photo_embedded.c" "station_demo.c" ${UI_FONTS}
+    if("$ENV{WEATHER_DEMO}" STREQUAL "1")
+        set(P4_STATION "station_demo.c")
+    else()
+        set(P4_STATION "station.c")
+    endif()
+    idf_component_register(SRCS "p4_main.c" "ui_7in.c" "ui_photos.c" "photo_embedded.c" ${P4_STATION}
+                                "wifi_setup.c" "wifi_portal.c" "ui_wifi.c" ${UI_FONTS}
                            INCLUDE_DIRS "."
                            PRIV_INCLUDE_DIRS "../boards/jc1060p470"
                            EMBED_FILES ${UI_PNGS} ${UI_JPGS}
                            EMBED_TXTFILES ${UI_JSONS}
                            REQUIRES esp_lcd esp_driver_gpio esp_driver_i2c esp_driver_ledc esp_driver_jpeg esp_driver_ppa
                                     esp_hw_support esp_psram esp_timer lvgl esp_lvgl_port
-                                    esp_lcd_jd9165 esp_lcd_touch esp_lcd_touch_gt911)
+                                    esp_lcd_jd9165 esp_lcd_touch esp_lcd_touch_gt911
+                                    nvs_flash esp_wifi esp_netif esp_event esp_http_server esp_http_client lwip cjson)
     # snprintf into fixed buffers truncates on purpose; GCC's static guess at the
     # worst case is not useful here.
     target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-format-truncation)

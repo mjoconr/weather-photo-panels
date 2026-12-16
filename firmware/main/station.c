@@ -50,6 +50,15 @@ static weather_t s_wx;
 static char s_body[BODY_CAP];
 static bool s_clock_started;
 
+/* Pressure history for the 7" sparkline: one sample every 30 minutes, the
+ * last 24 hours. Starts empty at boot. */
+#define PHIST_N 48
+#define PHIST_MS (30 * 60 * 1000)
+static float s_phist[PHIST_N];
+static int s_phist_n;
+static int s_phist_head;
+static int64_t s_phist_at;
+
 static void publish_status(const char *status)
 {
     xSemaphoreTake(s_lock, portMAX_DELAY);
@@ -69,6 +78,17 @@ static void publish_weather(const weather_t *next)
     memcpy(kept, s_wx.day, sizeof(kept));
     memcpy(place, s_wx.forecast_place, sizeof(place));
     s_wx = *next;
+    if (next->baro.has && !next->baro_sim) {
+        int64_t now = esp_timer_get_time() / 1000;
+        if (s_phist_n == 0 || now - s_phist_at >= PHIST_MS) {
+            s_phist[s_phist_head] = next->baro.value;
+            s_phist_head = (s_phist_head + 1) % PHIST_N;
+            if (s_phist_n < PHIST_N) {
+                s_phist_n++;
+            }
+            s_phist_at = now;
+        }
+    }
     if (s_wx.days == 0 && days > 0) {
         s_wx.days = days;
         memcpy(s_wx.day, kept, sizeof(kept));
@@ -90,6 +110,25 @@ uint32_t station_copy(weather_t *out)
     uint32_t seq = s_seq;
     xSemaphoreGive(s_lock);
     return seq;
+}
+
+int station_pressure_history(float *out, int max)
+{
+    if (s_lock == NULL) {
+        return 0;
+    }
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    int n = s_phist_n < max ? s_phist_n : max;
+    int start = (s_phist_head - n + PHIST_N) % PHIST_N; /* oldest of the last n */
+    for (int i = 0; i < n; ++i) {
+        out[i] = s_phist[(start + i) % PHIST_N];
+    }
+    /* End on the current reading so the line reaches "now". */
+    if (n >= 1 && n < max && s_wx.baro.has && !s_wx.baro_sim) {
+        out[n++] = s_wx.baro.value;
+    }
+    xSemaphoreGive(s_lock);
+    return n;
 }
 
 static void start_clock(void)

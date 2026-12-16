@@ -89,28 +89,61 @@ static bool decode(const photo_data_t *d, int kind, photo_slot_t *slot)
     return true;
 }
 
-static bool load_from(const photo_source_t *src, int kind, photo_slot_t *slot)
+static bool load_from(const photo_source_t *src, const photo_req_t *req, photo_slot_t *slot)
 {
     photo_data_t d = {0};
-    if (!src->get(kind, &d) || !d.jpeg || d.jpeg_len == 0) {
+    if (!src->get(req, &d) || !d.jpeg || d.jpeg_len == 0) {
         return false;
     }
-    bool ok = decode(&d, kind, slot);
+    bool ok = decode(&d, req->kind, slot);
     if (src->release) {
         src->release(&d);
     }
     return ok;
 }
 
-bool photo_load(int kind, photo_slot_t *slot)
+bool photo_load(const photo_req_t *req, photo_slot_t *slot)
 {
-    if (kind < 0 || kind >= PHOTO_COUNT) {
+    if (req == NULL || req->kind < 0 || req->kind >= PHOTO_COUNT) {
         return false;
     }
     const photo_source_t *emb = photo_embedded_source();
-    if (s_src && s_src != emb && load_from(s_src, kind, slot)) {
+    if (s_src && s_src != emb && load_from(s_src, req, slot)) {
         return true;
     }
-    return load_from(emb, kind, slot);
+    return load_from(emb, req, slot);
+}
+
+photo_daypart_t photo_daypart(int now_min, int rise_min, int set_min)
+{
+    if (rise_min < 0) {
+        rise_min = 6 * 60;
+    }
+    if (set_min < 0 || set_min <= rise_min) {
+        set_min = 20 * 60;
+    }
+    const int noon = (rise_min + set_min) / 2;
+    if (now_min < rise_min - 45 || now_min >= set_min + 45) {
+        return PHOTO_NIGHTTIME;
+    }
+    if (now_min < rise_min + 30) {
+        return PHOTO_DAWN;
+    }
+    if (now_min < noon - 120) {
+        return PHOTO_MORNING;
+    }
+    if (now_min < set_min - 75) {
+        return PHOTO_MIDDAY;
+    }
+    if (now_min < set_min - 15) {
+        return PHOTO_GOLDEN;
+    }
+    return PHOTO_DUSK;
+}
+
+const char *photo_daypart_name(photo_daypart_t d)
+{
+    static const char *N[PHOTO_DAYPART_COUNT] = {"dawn", "morning", "midday", "golden", "dusk", "night"};
+    return (unsigned)d < PHOTO_DAYPART_COUNT ? N[d] : "?";
 }
 

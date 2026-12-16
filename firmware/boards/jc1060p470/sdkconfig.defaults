@@ -17,13 +17,31 @@ CONFIG_CACHE_L2_CACHE_256KB=y
 CONFIG_CACHE_L2_CACHE_LINE_128B=y
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=10240
 
-# Network layer is a placeholder on this board until esp_hosted is wired in.
-# CONFIG_WEATHER_WIFI_SETUP is not set
+# Wi-Fi: the P4 has no radio. esp_wifi_remote + esp_hosted drive the onboard
+# ESP32-C6 over SDIO slot 1 (4-bit, 40 MHz): CLK 18, CMD 19, D0-D3 14-17,
+# C6 reset on GPIO54 (active high). Same wiring as the supplier's demo.
+CONFIG_SLAVE_IDF_TARGET_ESP32C6=y
+CONFIG_ESP_HOSTED_SDIO_HOST_INTERFACE=y
+CONFIG_ESP_HOSTED_SDIO_SLOT_1=y
+CONFIG_ESP_HOSTED_SDIO_4_BIT_BUS=y
+CONFIG_ESP_HOSTED_SDIO_CLOCK_FREQ_KHZ=40000
+CONFIG_ESP_HOSTED_SDIO_PIN_CLK=18
+CONFIG_ESP_HOSTED_SDIO_PIN_CMD=19
+CONFIG_ESP_HOSTED_SDIO_PIN_D0=14
+CONFIG_ESP_HOSTED_SDIO_PIN_D1=15
+CONFIG_ESP_HOSTED_SDIO_PIN_D2=16
+CONFIG_ESP_HOSTED_SDIO_PIN_D3=17
+CONFIG_ESP_HOSTED_SDIO_GPIO_RESET_SLAVE=54
+CONFIG_ESP_HOSTED_SDIO_RESET_ACTIVE_HIGH=y
+CONFIG_ESP_HOSTED_SLAVE_RESET_ON_EVERY_HOST_BOOTUP=y
 
 # LVGL: 16-bit colour (matches the DSI frame buffer). The UI uses the Inter
 # bitmap fonts in main/assets/fonts; Montserrat 14 stays as LVGL's default font.
 CONFIG_LV_COLOR_DEPTH_16=y
 CONFIG_LV_FONT_MONTSERRAT_14=y
+# The Wi-Fi setup view (main/ui_wifi.c, shared with the 4.3") uses Montserrat 28 and 48.
+CONFIG_LV_FONT_MONTSERRAT_28=y
+CONFIG_LV_FONT_MONTSERRAT_48=y
 # Render with both CPU cores: the OS layer lets LVGL run two software draw units.
 CONFIG_LV_OS_FREERTOS=y
 CONFIG_LV_DRAW_SW_DRAW_UNIT_CNT=2

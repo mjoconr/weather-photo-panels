@@ -9,3 +9,18 @@ dependencies:
     version: ">=2.6,<3"
     rules:
       - if: "target == esp32p4"
+  # 7" board: Wi-Fi goes through the onboard ESP32-C6 (esp_hosted over SDIO).
+  # 2.11.7 matches the supplier's IDF 6.1 demo for this board.
+  espressif/esp_wifi_remote:
+    version: ">=1.0"
+    rules:
+      - if: "target == esp32p4"
+  espressif/esp_hosted:
+    version: "2.11.7"
+    rules:
+      - if: "target == esp32p4"
+  # cJSON left ESP-IDF in 6.0; the 4.3" build (IDF 5.5) uses the built-in json.
+  espressif/cjson:
+    version: "^1.7"
+    rules:
+      - if: "target == esp32p4"

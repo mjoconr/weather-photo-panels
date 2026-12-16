@@ -10,5 +10,6 @@ void station_start(void);
 /* Copy the latest snapshot. Returns a generation that changes when it updates. */
 uint32_t station_copy(weather_t *out);
 /* Pressure samples for the 7" sparkline, oldest first, at most max. Returns
- * how many were written (0 = none yet). Only the 7" board's station provides it. */
+ * how many were written (0 = none yet). station.c keeps one sample every
+ * 30 minutes since boot; station_demo.c makes up a day. */
 int station_pressure_history(float *out, int max);

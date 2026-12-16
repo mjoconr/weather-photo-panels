@@ -28,6 +28,7 @@
 #include "freertos/task.h"
 #include "lvgl.h"
 #include "station.h"
+#include "wifi_setup.h"
 #include "ui.h"
 
 static const char *TAG = "weather_p4";
@@ -286,6 +287,12 @@ static void ui_task(void *arg)
             if (sec % 12 == 6 && sec != snap_last) {
                 snap_last = sec;
                 ui_snapshot_dump(snap_seq++);
+            }
+            /* Open the phone setup once so its view is captured too. */
+            static bool setup_opened;
+            if (sec >= 50 && !setup_opened) {
+                setup_opened = true;
+                wifi_setup_open();
             }
 #endif
             lvgl_port_unlock();

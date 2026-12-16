@@ -15,8 +15,9 @@ EMB(rain_json)
 EMB(storm_json)
 EMB(night_json)
 
-static bool embedded_get(int kind, photo_data_t *out)
+static bool embedded_get(const photo_req_t *req, photo_data_t *out)
 {
+    const int kind = req->kind; /* one sample per kind: the daypart is ignored */
     const uint8_t *js[PHOTO_COUNT] = {emb_sunny_jpg_s, emb_rain_jpg_s, emb_storm_jpg_s, emb_night_jpg_s};
     const uint8_t *je[PHOTO_COUNT] = {emb_sunny_jpg_e, emb_rain_jpg_e, emb_storm_jpg_e, emb_night_jpg_e};
     const uint8_t *cs[PHOTO_COUNT] = {emb_sunny_json_s, emb_rain_json_s, emb_storm_json_s, emb_night_json_s};
