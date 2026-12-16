@@ -24,6 +24,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "moon.h"
 #include "ota.h"
 #include "assets/fonts/inter_fonts.h"
 #include "driver/ppa.h"
@@ -128,6 +129,7 @@ static lv_obj_t *s_cap[2], *s_cap_pin[2], *s_cap_txt[2];
 static photo_slot_t s_slot[2];
 static int s_front;
 static int s_photo = -1;
+static uint32_t s_photo_gen; /* photo_sources_generation() at the last load */
 
 /* Now */
 static lv_obj_t *n_icon, *n_cond, *n_feels, *n_inside;
@@ -138,6 +140,13 @@ static lv_obj_t *n_band, *n_band_hi_v, *n_band_hi_t, *n_band_lo_v, *n_band_lo_t,
 /* Today */
 static lv_obj_t *t_k[6], *t_d[6];
 static vu_t t_v[6];
+/* Today page, last cell: the Sun tile shows the moon from dusk to dawn
+ * (moon.c; see moon_visible()). */
+#define MOON7_PX 64
+static lv_obj_t *t_moon_icon;
+static uint8_t *t_moon_px; /* ARGB8888, PSRAM */
+static lv_image_dsc_t t_moon_dsc;
+static float t_moon_drawn = -1;
 /* Forecast */
 static lv_obj_t *f_none, *f_col[5], *f_day[5], *f_icon[5], *f_lo[5], *f_txt[5], *f_rain[5];
 static vu_t f_hi[5];
@@ -882,7 +891,9 @@ static photo_daypart_t daypart_now(const weather_t *wx)
  * sources that tag photos by light (none yet), so it does not trigger a change. */
 static void show_photo(int photo)
 {
-    if (photo == s_photo) {
+    uint32_t gen = photo_sources_generation();
+    bool reload = gen != s_photo_gen && s_photo >= 0; /* sources changed: load again, same kind */
+    if (photo == s_photo && !reload) {
         return;
     }
     bool first = s_photo < 0;
@@ -890,8 +901,10 @@ static void show_photo(int photo)
     s_photo = photo; /* one attempt per photo: no retry loop if the decode fails */
     const photo_req_t req = {.kind = photo, .daypart = s_daypart};
     if (!photo_load(&req, &s_slot[n])) {
+        s_photo_gen = gen;
         return; /* keep the current photo; the scrim and text still work */
     }
+    s_photo_gen = gen;
     int64_t t_bake = esp_timer_get_time();
     bake_scrim(&s_slot[n].dsc);
     ESP_LOGI("ui7", "photo %d (%s light): scrim baked in %d ms", photo, photo_daypart_name(s_daypart), (int)((esp_timer_get_time() - t_bake) / 1000));
@@ -1029,6 +1042,12 @@ static void build_today(lv_obj_t *page)
         lv_obj_set_style_pad_top(c, 8, 0);
         t_k[i] = key_label(c);
         set_text(t_k[i], K[i]);
+        if (i == 5) {
+            /* Moon picture above the phase name; hidden while the Sun shows. */
+            t_moon_px = heap_caps_calloc(MOON7_PX * MOON7_PX, 4, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+            t_moon_icon = image(c, &t_moon_dsc);
+            lv_obj_set_hidden(t_moon_icon, true);
+        }
         vu_init(&t_v[i], c, FNT(b54), 54, 1.05f, FNT(s24), 24, 4, 255, 0, 0);
         t_d[i] = T(c, FNT(r19), 19, 230);
     }
@@ -1556,6 +1575,50 @@ static void update_now(const weather_t *wx, scene_t scene, bool night)
     (void)night;
 }
 
+/* Moon window: the dusk, night and dawn dayparts, i.e. from 15 min before
+ * sunset until 30 min after sunrise (station sunrise/sunset; 06:00/20:00 when
+ * unknown). Needs the clock. */
+static bool moon_visible(void)
+{
+    struct tm tm;
+    if (!local_time(&tm)) {
+        return false;
+    }
+    return s_daypart == PHOTO_DUSK || s_daypart == PHOTO_NIGHTTIME || s_daypart == PHOTO_DAWN;
+}
+
+static void today_show_moon(bool moon)
+{
+    double phase = moon ? moon_phase_at(time(NULL)) : -1.0;
+    if (phase < 0) {
+        moon = false;
+    }
+    lv_obj_set_hidden(t_moon_icon, !moon || t_moon_px == NULL);
+    if (!moon) {
+        set_text(t_k[5], "Sun");
+        return;
+    }
+    set_text(t_k[5], "Moon");
+    if (t_moon_px != NULL && fabsf((float)phase - t_moon_drawn) > 0.0005f) {
+        moon_paint(t_moon_px, MOON7_PX, (float)phase, false, 0);
+        t_moon_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
+        t_moon_dsc.header.cf = LV_COLOR_FORMAT_ARGB8888;
+        t_moon_dsc.header.flags = 0;
+        t_moon_dsc.header.w = MOON7_PX;
+        t_moon_dsc.header.h = MOON7_PX;
+        t_moon_dsc.header.stride = MOON7_PX * 4;
+        t_moon_dsc.data_size = MOON7_PX * MOON7_PX * 4;
+        t_moon_dsc.data = t_moon_px;
+        lv_image_set_src(t_moon_icon, &t_moon_dsc);
+        lv_obj_invalidate(t_moon_icon);
+        t_moon_drawn = (float)phase;
+    }
+    char b[48];
+    vu_set(&t_v[5], moon_phase_name((float)phase), "");
+    snprintf(b, sizeof(b), "%d%% lit", moon_illumination((float)phase));
+    set_text(t_d[5], b);
+}
+
 static void update_today(const weather_t *wx)
 {
     char b[48], c[48];
@@ -1590,6 +1653,11 @@ static void update_today(const weather_t *wx)
     vu_set(&t_v[4], b, "%");
     set_text(t_d[4], "lowest to highest");
 
+    if (moon_visible()) {
+        today_show_moon(true);
+        return;
+    }
+    today_show_moon(false);
     clock12(wx->sun_rise, b, sizeof(b));
     vu_set(&t_v[5], b, "");
     clock12(wx->sun_set, c, sizeof(c));

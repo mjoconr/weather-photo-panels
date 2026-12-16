@@ -325,6 +325,38 @@
   function cell(k, v, unit, detail) {
     return '<div class="cell"><div class="k">' + k + '</div><div class="v">' + v + (unit ? "<small>" + unit + "</small>" : "") + '</div><div class="d">' + (detail || "&nbsp;") + "</div></div>";
   }
+  // Moon phase, as the firmware's moon.c: fraction of the synodic month since 2000-01-06.
+  function moonPhase(ms) {
+    var jd = ms / 86400000 + 2440587.5;
+    var p = ((jd - 2451550.1) / 29.530588853) % 1;
+    return p < 0 ? p + 1 : p;
+  }
+  var MOON_NAMES = ["New", "Waxing crescent", "First quarter", "Waxing gibbous", "Full", "Waning gibbous", "Last quarter", "Waning crescent"];
+  function moonName(p) { return MOON_NAMES[Math.round(p * 8) % 8]; }
+  function moonLit(p) { return Math.round((1 - Math.cos(p * 2 * Math.PI)) / 2 * 100); }
+  // Moon window: dusk, night and dawn, from 15 min before sunset to 30 min after sunrise.
+  function moonVisible() {
+    var sun = (state.data && state.data.sun) || {};
+    var np = nowParts(), t = np.h * 60 + np.m;
+    var rise = minutesOf(sun.rise, 6 * 60), set = minutesOf(sun.set, 20 * 60);
+    if (set <= rise) set = 20 * 60;
+    return t < rise + 30 || t >= set - 15;
+  }
+  // Disc picture, southern sky (a waxing moon is bright on the left).
+  function moonSvg(p, px) {
+    var r = px / 2 - 1, c = px / 2, k = Math.cos(p * 2 * Math.PI);
+    var pts = [], N = 48;
+    for (var i = 0; i <= N; i++) { var y = -r + 2 * r * i / N; pts.push([Math.sqrt(Math.max(0, r * r - y * y)), y]); }
+    var limb = pts.map(function (q, i) { return (i ? "L" : "M") + (c + q[0]).toFixed(2) + " " + (c + q[1]).toFixed(2); }).join(" ");
+    var term = pts.slice().reverse().map(function (q) { return "L" + (c + k * q[0]).toFixed(2) + " " + (c + q[1]).toFixed(2); }).join(" ");
+    var lit = '<path d="' + limb + " " + term + ' Z" fill="#F4F0DC"/>';
+    var flip = p < 0.5 ? ' transform="translate(' + px + ' 0) scale(-1 1)"' : "";
+    return '<svg class="moonpic" width="' + px + '" height="' + px + '" viewBox="0 0 ' + px + " " + px + '"><circle cx="' + c + '" cy="' + c + '" r="' + r + '" fill="#3A4656"/><g' + flip + ">" + lit + "</g></svg>";
+  }
+  function moonCell() {
+    var p = moonPhase(Date.now());
+    return '<div class="cell moon">' + '<div class="k">Moon</div>' + moonSvg(p, 64) + '<div class="v">' + moonName(p) + '</div><div class="d">' + moonLit(p) + "% lit</div></div>";
+  }
   function viewToday() {
     var d = state.data || {}, t = d.today || {}, sun = d.sun || {}, f = forecastDays()[0] || {};
     return '<div class="today">' +
@@ -333,7 +365,7 @@
       cell("Strongest gust", f0(t.windGustMax), esc(units().wind || "km/h"), compass(t.windGustMaxDir) + " at " + hhmmTo12(t.windGustMaxTime)) +
       cell("Rain since midnight", mm(rainMm(t.rain)), "mm", "max rate " + mm(rateMm(t.rainRateMax)) + " mm/h") +
       cell("Humidity", f0(t.outHumidityMin) + "–" + f0(t.outHumidityMax), "%", "lowest to highest") +
-      cell("Sun", hhmmTo12(sun.rise), "", "sets " + hhmmTo12(sun.set)) +
+      (moonVisible() ? moonCell() : cell("Sun", hhmmTo12(sun.rise), "", "sets " + hhmmTo12(sun.set))) +
       "</div>";
   }
   function viewForecast() {

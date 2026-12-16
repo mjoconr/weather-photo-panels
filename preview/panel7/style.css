@@ -90,3 +90,6 @@ footer .stale { color: #ff8a80; font-weight: 700; }
 .pwr .big small { font-size: 26px; font-weight: 600; margin-left: 4px; }
 .pwr .d { font-size: 20px; opacity: 0.92; white-space: nowrap; }
 .rise { color: #ff9e80; } .fall { color: #80c8ff; }
+
+/* Today page at night: the Sun cell shows the moon (picture above "Moon"). */
+.cell.moon .moonpic { display: block; margin: 4px 0 2px; }

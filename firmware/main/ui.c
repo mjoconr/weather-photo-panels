@@ -6,6 +6,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "moon.h"
 #include "ota.h"
 #include "esp_timer.h"
 #include "lvgl.h"
@@ -689,27 +690,10 @@ static void render_hero(const char *big, uint32_t color, const char *strong, con
 static uint16_t s_moon_px[MOON_PX * MOON_PX];
 static lv_image_dsc_t s_moon_dsc;
 
+/* The phase, the picture and the names come from moon.c, shared with the 7". */
 static void paint_moon(float phase)
 {
-    uint16_t bg = lv_color_to_u16(lv_color_hex(COL_BG));
-    uint16_t dark = lv_color_to_u16(lv_color_hex(0x3a4656));
-    uint16_t lit = lv_color_to_u16(lv_color_hex(0xf4f0dc));
-    float k = cosf(phase * 2.0f * 3.14159265f);
-    for (int y = 0; y < MOON_PX; y++) {
-        for (int x = 0; x < MOON_PX; x++) {
-            float nx = (x + 0.5f - MOON_PX / 2.0f) / (MOON_PX / 2.0f - 1.0f);
-            float ny = (y + 0.5f - MOON_PX / 2.0f) / (MOON_PX / 2.0f - 1.0f);
-            /* Lyndoch looks at a southern sky: a waxing moon is bright on the left. */
-            nx = -nx;
-            uint16_t px = bg;
-            if (nx * nx + ny * ny <= 1.0f) {
-                float edge = sqrtf(1.0f - ny * ny);
-                bool on = phase < 0.5f ? nx > k * edge : nx < -k * edge;
-                px = on ? lit : dark;
-            }
-            s_moon_px[y * MOON_PX + x] = px;
-        }
-    }
+    moon_paint_rgb565(s_moon_px, MOON_PX, phase, lv_color_to_u16(lv_color_hex(COL_BG)));
     s_moon_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
     s_moon_dsc.header.cf = LV_COLOR_FORMAT_RGB565;
     s_moon_dsc.header.flags = 0;
@@ -718,19 +702,6 @@ static void paint_moon(float phase)
     s_moon_dsc.header.stride = MOON_PX * 2;
     s_moon_dsc.data_size = sizeof(s_moon_px);
     s_moon_dsc.data = (const uint8_t *)s_moon_px;
-}
-
-static const char *moon_name(float phase)
-{
-    static const char *name[] = {
-        "New", "Waxing crescent", "First quarter", "Waxing gibbous",
-        "Full", "Waning gibbous", "Last quarter", "Waning crescent",
-    };
-    int bin = (int)(phase * 8.0f + 0.5f) % 8;
-    if (bin < 0) {
-        bin += 8;
-    }
-    return name[bin];
 }
 
 static void add_moon_row(void)
@@ -750,17 +721,13 @@ static void add_moon_row(void)
         make_label(row, "--", &lv_font_montserrat_28, COL_TEXT);
         return;
     }
-    double jd = (double)now / 86400.0 + 2440587.5;
-    double phase = fmod((jd - 2451550.1) / 29.530588853, 1.0);
-    if (phase < 0.0) {
-        phase += 1.0;
-    }
+    double phase = moon_phase_at(now);
     paint_moon((float)phase);
     lv_obj_t *icon = lv_image_create(row);
     lv_image_set_src(icon, &s_moon_dsc);
     lv_obj_set_style_pad_right(icon, 8, 0);
     lv_obj_remove_flag(icon, LV_OBJ_FLAG_CLICKABLE);
-    make_label(row, moon_name((float)phase), &lv_font_montserrat_14, COL_TEXT);
+    make_label(row, moon_phase_name((float)phase), &lv_font_montserrat_14, COL_TEXT);
 }
 
 static void render_pressure(const weather_t *wx)
