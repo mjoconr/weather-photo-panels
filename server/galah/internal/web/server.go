@@ -215,6 +215,9 @@ type APIPhoto struct {
 	TakenAt string `json:"taken_at"`
 	SHA256  string `json:"sha256"`
 	Bytes   int64  `json:"bytes"`
+	// Optional labels set on manual uploads (7" weather photos).
+	Condition string `json:"condition,omitempty"`
+	Daypart   string `json:"daypart,omitempty"`
 }
 
 // APIResponse is the body of GET /api/v1/photos.json.
@@ -245,8 +248,15 @@ func (s *Server) apiPhotos(w http.ResponseWriter, r *http.Request, f store.Frame
 		return
 	}
 	resp := APIResponse{Schema: 1, Frame: s.frameConfig(r.Context()), Photos: make([]APIPhoto, 0, len(list))}
+	tags, err := s.Store.AllPhotoTags(r.Context())
+	if err != nil {
+		s.Logf("api photos: tags: %v", err)
+		tags = nil
+	}
 	for _, p := range list {
+		t := tags[p.ID]
 		resp.Photos = append(resp.Photos, APIPhoto{
+			Condition: t[0], Daypart: t[1],
 			ID: p.ID, URL: "/api/v1/photos/" + p.ID + ".jpg", Sender: p.Sender, Caption: p.Caption,
 			Group: p.GroupName, TakenAt: p.TakenAt.UTC().Format(time.RFC3339), SHA256: p.SHA256, Bytes: p.Bytes,
 		})
