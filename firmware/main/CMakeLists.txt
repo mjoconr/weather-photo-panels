@@ -28,7 +28,7 @@ if(WEATHER_BOARD STREQUAL "jc1060p470")
         set(P4_STATION "station.c")
     endif()
     idf_component_register(SRCS "p4_main.c" "ui_7in.c" "ui_photos.c" "photo_embedded.c" ${P4_STATION}
-                                "photo_sd.c" "photo_galah.c" "wifi_setup.c" "wifi_portal.c" "ui_wifi.c" ${UI_FONTS}
+                                "photo_sd.c" "photo_galah.c" "ota.c" "wifi_setup.c" "wifi_portal.c" "ui_wifi.c" ${UI_FONTS}
                            INCLUDE_DIRS "."
                            PRIV_INCLUDE_DIRS "../boards/jc1060p470"
                            EMBED_FILES ${UI_PNGS} ${UI_JPGS}
@@ -37,7 +37,7 @@ if(WEATHER_BOARD STREQUAL "jc1060p470")
                                     esp_hw_support esp_psram esp_timer lvgl esp_lvgl_port
                                     esp_lcd_jd9165 esp_lcd_touch esp_lcd_touch_gt911
                                     nvs_flash esp_wifi esp_netif esp_event esp_http_server esp_http_client lwip cjson mbedtls
-                                    fatfs sdmmc esp_driver_sdmmc)
+                                    fatfs sdmmc esp_driver_sdmmc app_update esp_app_format)
     # snprintf into fixed buffers truncates on purpose; GCC's static guess at the
     # worst case is not useful here.
     target_compile_options(${COMPONENT_LIB} PRIVATE -Wno-format-truncation)
@@ -47,13 +47,19 @@ if(WEATHER_BOARD STREQUAL "jc1060p470")
         target_compile_definitions(${COMPONENT_LIB} PRIVATE UI_SNAPSHOT_DEBUG)
     endif()
 elseif(WEATHER_BOARD STREQUAL "jc4827w543")
-    idf_component_register(SRCS "app_main.c" "station.c" "ui.c" "ui_wifi.c" "wifi_setup.c" "wifi_portal.c"
+    idf_component_register(SRCS "app_main.c" "station.c" "ui.c" "ui_wifi.c" "wifi_setup.c" "wifi_portal.c" "ota.c"
                            INCLUDE_DIRS "."
                            REQUIRES esp_lcd_nv3041a esp_lcd spi_flash esp_psram esp_timer driver
                                     lvgl esp_lcd_touch esp_lcd_touch_gt911
                                     nvs_flash esp_wifi esp_netif esp_event esp_http_client json
-                                    esp_http_server lwip)
+                                    esp_http_server lwip mbedtls app_update esp_app_format)
 else()
     message(FATAL_ERROR "WEATHER_BOARD '${WEATHER_BOARD}' has no firmware yet (jc4827w543 or jc1060p470)")
 endif()
 
+# OTA (ota.c): the board id galah files images under, and a test-only build
+# whose health check always fails (WEATHER_OTA_FAIL_HEALTH=1), to check rollback.
+target_compile_definitions(${COMPONENT_LIB} PRIVATE WEATHER_BOARD_ID="${WEATHER_BOARD}")
+if("$ENV{WEATHER_OTA_FAIL_HEALTH}" STREQUAL "1")
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE WEATHER_OTA_FAIL_HEALTH)
+endif()

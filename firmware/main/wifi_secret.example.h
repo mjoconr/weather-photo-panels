@@ -25,3 +25,9 @@
  * (1024x600). Leave unset to use the microSD card or the embedded samples. */
 /* #define GALAH_URL          "https://galah.example.com" */
 /* #define GALAH_FRAME_TOKEN  "your-frame-token" */
+
+/* Optional: over-the-air updates from galah. With GALAH_URL and
+ * GALAH_FRAME_TOKEN set, the panel asks galah for new firmware after Wi-Fi
+ * joins and every 4 hours (firmware/README.md, "Over-the-air updates").
+ * The channel is "stable" (default) or "test". */
+/* #define GALAH_OTA_CHANNEL  "stable" */

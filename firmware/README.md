@@ -189,11 +189,54 @@ version, git commit, dirty flag, sizes, SHA-256).
 
 ## Partitioning
 
-- `jc4827w543`: 4 MB flash, one factory app (about 3 MB) and SPIFFS. **No OTA.**
-- `jc1060p470` and `jc8012p4a1`: 16 MB flash, 6 MB factory app and SPIFFS.
-  OTA is not configured yet.
+All boards have two app slots for over-the-air updates (`ota_0`, `ota_1`),
+`otadata`, and the bootloader's rollback on.
 
-Do not add OTA to the 4 MB board without confirming the app fits two slots.
+- `jc4827w543`: 4 MB flash, two 1.94 MiB slots (`0x1F0000`), no SPIFFS.
+- `jc1060p470` and `jc8012p4a1`: 16 MB flash, two 6 MiB slots and a
+  3.9 MB SPIFFS `storage` partition (unused for now).
+
+Moving a panel from the older single-app layout needs one USB flash of the
+bootloader, partition table, `otadata` and app (`flash.sh` does all of it).
+`nvs` keeps its offset, so the saved Wi-Fi network survives. After that,
+updates come over Wi-Fi.
+
+## Over-the-air updates
+
+The panel asks galah (`server/galah`) for new firmware 30 seconds after
+boot and then every 4 hours:
+
+```
+GET {GALAH_URL}/api/v1/firmware/{board}/latest?channel=stable&current=<version>&slot=ota_0&state=valid&device=<mac>
+Authorization: Bearer {GALAH_FRAME_TOKEN}
+```
+
+galah answers `204` when nothing is published, or with
+`{"version","url","size","sha256"}`. The query doubles as the panel's report,
+which galah shows under **/admin/firmware**. The check is off unless
+`GALAH_URL` and `GALAH_FRAME_TOKEN` are set in `wifi_secret.h`;
+`GALAH_OTA_CHANNEL` picks `stable` (default) or `test`.
+
+- **Versions** are `<UTC build stamp>-<commit>` (set by `scripts/build.sh`).
+  The panel installs only a version with a newer stamp, so uploading an older
+  build does nothing.
+- **Install**: the image streams into the inactive slot while the panel keeps
+  running, with a small "Updating..." note at the bottom of the screen. Its
+  SHA-256 must match the manifest, and ESP-IDF checks the image itself, before
+  the boot slot is switched and the panel restarts.
+- **Health check and rollback**: a new app starts on probation. It marks itself
+  good once the UI is ticking, Wi-Fi has an address and the station data or
+  galah has answered, within 4 minutes. Otherwise it restarts and the
+  bootloader goes back to the previous app; a crash or watchdog reset on
+  probation does the same. The version that failed is remembered in NVS and not
+  installed again, so publish a fixed build with a newer stamp.
+- **Publishing**: upload `build/<board>/weather_panel.bin` (the app image, not
+  the bootloader) in galah's **/admin/firmware**, on the `test` channel first,
+  then *Promote to stable*.
+- **Testing rollback**: `WEATHER_OTA_FAIL_HEALTH=1 WEATHER_BUILD_DIR=... ./firmware/scripts/build.sh jc1060p470`
+  builds an app that never passes its health check.
+- Images are not signed yet: HTTPS to galah and the SHA-256 check guard the
+  download.
 
 ## Optional: build from a VM agent
 

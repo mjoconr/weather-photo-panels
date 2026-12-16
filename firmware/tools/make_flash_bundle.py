@@ -139,6 +139,9 @@ def main() -> int:
     }
     (dest / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
 
+    # The ESP32-P4 boards drop into download mode on the USB (RTS) reset, so
+    # reset them with the watchdog instead (as scripts/flash.sh does).
+    after = "watchdog-reset" if args.target == "esp32p4" else "hard_reset"
     flash_sh = dest / "flash.sh"
     flash_sh.write_text(
         "#!/usr/bin/env sh\n"
@@ -146,7 +149,7 @@ def main() -> int:
         'PORT="${1:?usage: flash.sh /dev/cu.xxx}"\n'
         'DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)\n'
         f'exec esptool.py --chip {args.target} -p "$PORT" -b 460800 '
-        f'--before default_reset --after hard_reset write_flash "@$DIR/flash_args"\n'
+        f'--before default_reset --after {after} write_flash "@$DIR/flash_args"\n'
     )
     flash_sh.chmod(0o755)
 

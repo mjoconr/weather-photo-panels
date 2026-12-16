@@ -6,6 +6,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "ota.h"
 #include "esp_timer.h"
 #include "lvgl.h"
 #include "station.h"
@@ -1037,6 +1038,7 @@ void ui_init(void)
 
 void ui_tick(void)
 {
+    ota_ui_poll();
     ui_wifi_tick();
     weather_t latest;
     uint32_t seq = station_copy(&latest);

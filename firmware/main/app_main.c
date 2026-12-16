@@ -1,6 +1,7 @@
 #include <inttypes.h>
 #include <string.h>
 
+#include "ota.h"
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "driver/spi_master.h"
@@ -486,6 +487,7 @@ void app_main(void)
         abort();
     }
     station_start();
+    ota_start(); /* after Wi-Fi and NVS are up */
 }
 
 static void ui_task(void *arg)

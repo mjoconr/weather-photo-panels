@@ -1,5 +1,10 @@
 # Common project defaults. Board-specific values live in boards/<board>/.
 CONFIG_PARTITION_TABLE_CUSTOM=y
+
+# Over-the-air updates (main/ota.c): two app slots per board, and the
+# bootloader goes back to the previous app unless a new one passes its
+# health check.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 CONFIG_COMPILER_OPTIMIZATION_PERF=y
 CONFIG_FREERTOS_HZ=1000
 

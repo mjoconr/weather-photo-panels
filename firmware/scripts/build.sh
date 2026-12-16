@@ -83,6 +83,17 @@ export SDKCONFIG_DEFAULTS="$FW/sdkconfig.defaults;$FW/boards/$BOARD/sdkconfig.de
 echo "board=$BOARD target=$TARGET idf=$IDF"
 echo "build=$BUILD_DIR"
 cd "$FW"
+# Firmware version for OTA (see firmware/CMakeLists.txt): UTC build stamp and
+# commit, plus "d" when firmware/ has uncommitted changes.
+if [[ -z "${WEATHER_VERSION:-}" ]]; then
+  commit="$(git -C "$ROOT" rev-parse --short=7 HEAD 2>/dev/null || echo nogit)"
+  dirty=""
+  if [[ -n "$(git -C "$ROOT" status --porcelain -- firmware 2>/dev/null)" ]]; then
+    dirty="d"
+  fi
+  WEATHER_VERSION="$(date -u +%Y%m%d%H%M)-${commit}${dirty}"
+fi
+echo "version=$WEATHER_VERSION"
 # set-target wipes the build directory. WEATHER_FAST=1 skips it when the
 # directory is already configured for this target (incremental rebuilds); it
 # does not re-apply edits to sdkconfig.defaults.
@@ -92,7 +103,7 @@ if [[ "${WEATHER_FAST:-0}" == "1" && -f "$BUILD_DIR/CMakeCache.txt" ]] \
 else
   idf.py -B "$BUILD_DIR" -D SDKCONFIG="$BUILD_DIR/sdkconfig" -D WEATHER_BOARD="$BOARD" set-target "$TARGET"
 fi
-idf.py -B "$BUILD_DIR" -D SDKCONFIG="$BUILD_DIR/sdkconfig" -D WEATHER_BOARD="$BOARD" build
+idf.py -B "$BUILD_DIR" -D SDKCONFIG="$BUILD_DIR/sdkconfig" -D WEATHER_BOARD="$BOARD" -D WEATHER_VERSION="$WEATHER_VERSION" build
 
 BUNDLE="$("$PYTHON" "$FW/tools/make_flash_bundle.py" \
   --build-dir "$BUILD_DIR" \

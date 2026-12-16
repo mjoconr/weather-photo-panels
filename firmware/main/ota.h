@@ -1,0 +1,20 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+
+/* Over-the-air updates from galah (see ota.c and firmware/README.md).
+ *
+ * ota_start() runs the health check of a freshly updated app and starts the
+ * update check. Settings come from the gitignored wifi_secret.h (GALAH_URL,
+ * GALAH_FRAME_TOKEN, optional GALAH_OTA_CHANNEL); without GALAH_URL and a
+ * token the update check is off, but a pending app is still verified. */
+void ota_start(void);
+
+/* Called from the UI task on every tick: proves the UI is alive for the
+ * health check and draws the small "Updating..." note on the top layer.
+ * Call with the LVGL lock held (the UI tick already holds it). */
+void ota_ui_poll(void);
+
+/* The running firmware version (esp_app_desc_t.version). */
+const char *ota_version(void);

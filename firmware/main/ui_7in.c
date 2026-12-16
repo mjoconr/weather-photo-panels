@@ -24,6 +24,7 @@
 #include <string.h>
 #include <time.h>
 
+#include "ota.h"
 #include "assets/fonts/inter_fonts.h"
 #include "driver/ppa.h"
 #include "esp_heap_caps.h"
@@ -1788,6 +1789,7 @@ static void ui_tick_body(void)
 
 void ui_tick(void)
 {
+    ota_ui_poll();
     wifi_touch_poll();
     ui_tick_body();
     if (s_fade_pending >= 0) {

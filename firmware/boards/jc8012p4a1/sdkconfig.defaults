@@ -1,2 +1,4 @@
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="boards/jc8012p4a1/partitions.csv"
+# As on the 7-inch: room below the table for the ESP32-P4 v3 bootloader at 0x2000.
+CONFIG_PARTITION_TABLE_OFFSET=0x10000

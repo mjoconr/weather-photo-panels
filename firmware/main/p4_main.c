@@ -7,6 +7,7 @@
 #include <inttypes.h>
 #include <string.h>
 
+#include "ota.h"
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "driver/ledc.h"
@@ -356,6 +357,7 @@ void app_main(void)
     photo_sd_start();
     station_start(); /* starts Wi-Fi */
     photo_galah_start();
+    ota_start(); /* after Wi-Fi and NVS are up */
     backlight_set(BACKLIGHT_PERCENT);
     ESP_LOGI(TAG, "JD9165 + GT911 + LVGL ready");
 
