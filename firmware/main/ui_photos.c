@@ -20,14 +20,32 @@ static jpeg_decoder_handle_t s_dec;
 static const photo_source_t *s_src; /* NULL = embedded samples */
 static const photo_source_t *s_fallback; /* tried when s_src has no photo (galah -> microSD) */
 
+static uint32_t s_generation;
+
+uint32_t photo_sources_generation(void)
+{
+    return s_generation;
+}
+
+void photo_sources_changed(void)
+{
+    s_generation++;
+}
+
 void photo_set_source(const photo_source_t *src)
 {
-    s_src = src;
+    if (src != s_src) {
+        s_src = src;
+        s_generation++;
+    }
 }
 
 void photo_set_fallback(const photo_source_t *src)
 {
-    s_fallback = src;
+    if (src != s_fallback) {
+        s_fallback = src;
+        s_generation++;
+    }
 }
 
 static bool decode(const photo_data_t *d, int kind, photo_slot_t *slot)

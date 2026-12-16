@@ -84,6 +84,15 @@ void photo_set_source(const photo_source_t *src);
  * (galah first, microSD as fallback). NULL = none. */
 void photo_set_fallback(const photo_source_t *src);
 
+/* Counts changes of the photo sources: a new source or fallback, or a source
+ * that had no photo and now has one (photo_sources_changed()). The UI reloads
+ * the background when it changes, so e.g. the first cached galah photo
+ * replaces the embedded sample without waiting for the weather kind to change. */
+uint32_t photo_sources_generation(void);
+
+/* Called by a source when it gets its first photo. */
+void photo_sources_changed(void);
+
 /* The embedded samples (assets/photos). */
 const photo_source_t *photo_embedded_source(void);
 
