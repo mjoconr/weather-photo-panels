@@ -53,7 +53,7 @@ footer .stale { color: #ff8a80; font-weight: 700; }
 .now .temp small { font-size: 64px; letter-spacing: -1px; }
 .now .cond { font-size: 32px; font-weight: 600; margin-top: 8px; }
 .now .feels { font-size: 22px; opacity: 0.9; margin-top: 4px; }
-.now .side { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 14px; }
+.now .side { flex: 0 0 360px; width: 360px; margin-left: auto; display: flex; flex-direction: column; justify-content: center; gap: 14px; }
 .row { display: flex; align-items: baseline; justify-content: space-between; border-bottom: 1px solid rgba(255,255,255,0.22); padding-bottom: 10px; }
 .row:last-child { border-bottom: 0; }
 .row .k { font-size: 20px; opacity: 0.85; }
@@ -102,3 +102,5 @@ footer .stale { color: #ff8a80; font-weight: 700; }
 .now .outlook small { font-size: 17px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; opacity: 0.8; }
 .now .outlook span { font-size: 19px; font-weight: 500; opacity: 0.85; }
 .now .outlook.storm { color: #ffd166; }
+/* Wind gust text a little smaller so the value fits the narrower stats column. */
+.now .side .row .v small.gust { font-size: 18px; }

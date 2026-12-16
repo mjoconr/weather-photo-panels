@@ -389,7 +389,7 @@
       '<div class="feels">Feels like ' + f1(feels) + "° · Dew point " + f1(c.dewpoint) + "°</div></div>" +
       '<div class="side">' +
       '<div class="row"><span class="k">Humidity</span><span class="v">' + f0(c.outHumidity) + "<small>%</small></span></div>" +
-      '<div class="row"><span class="k">Wind ' + compass(c.windDir) + '</span><span class="v">' + f0(c.windSpeed) + "<small>" + esc(units().wind || "km/h") + (num(c.windGust) !== null ? " · gust " + f0(c.windGust) : "") + "</small></span></div>" +
+      '<div class="row"><span class="k">Wind ' + compass(c.windDir) + '</span><span class="v">' + f0(c.windSpeed) + "<small>" + esc(units().wind || "km/h") + (num(c.windGust) !== null ? "<span class=\"gust\"> · gust " + f0(c.windGust) + "</span>" : "") + "</small></span></div>" +
       '<div class="row"><span class="k">Pressure</span><span class="v nowrap">' + f0(c.barometer) + "<small>" + esc(pressureUnit()) + "</small> " + '<small class="tarrow ' + (ol ? ol.cls : tr.cls) + '">' + (ol ? ol.arrow : tr.arrow) + "</small></span></div>" +
       '<div class="row"><span class="k">Rain today</span><span class="v">' + mm(rainMm(num(c.rainToday) !== null ? c.rainToday : t.rain)) + "<small>mm</small></span></div>" +
       "</div>" +
