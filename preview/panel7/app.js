@@ -337,6 +337,23 @@
     return { text: text, arrow: arrow, cls: cls, d: d, dh: dh };
   }
 
+  // Icon version of the outlook: a strip of five forecast icons, as on home
+  // weather station displays. The expected one is lit, the others are dim.
+  var OUTLOOK_ICONS = [
+    { key: "Improving", icon: "sun" },
+    { key: "Settled", icon: "partly" },
+    { key: "Change coming", icon: "cloud" },
+    { key: "Rain or wind likely", icon: "rain" },
+    { key: "Storms possible", icon: "storm" }
+  ];
+  function outlookStrip(o) {
+    return '<div class="outlook icons ' + o.cls + '" role="img" aria-label="Outlook: ' + esc(o.text) + '">' +
+      OUTLOOK_ICONS.map(function (it) {
+        return '<span class="fi' + (it.key === o.text ? " on" : "") + '">' + icon(it.icon, 40) + "</span>";
+      }).join("") +
+      '<span class="ta ' + o.cls + '">' + o.arrow + "</span></div>";
+  }
+
   // Demo readings for ?outlook=<name>, one per outlook state. Placeholders only.
   var OUTLOOK_DEMOS = {
     settled:   { barometer: 1018.4, barometerTrend3h: 0.3,  outHumidity: 48, humidityTrend3h: -1, outTemp: 23.4, precis: "Partly cloudy" },
@@ -396,8 +413,7 @@
       '<div class="row"><span class="k">Pressure</span><span class="v nowrap">' + f0(c.barometer) + "<small>" + esc(pressureUnit()) + "</small> " + '<small class="tarrow ' + (ol ? ol.cls : tr.cls) + '">' + (ol ? ol.arrow : tr.arrow) + "</small></span></div>" +
       '<div class="row"><span class="k">Rain today</span><span class="v">' + mm(rainMm(num(c.rainToday) !== null ? c.rainToday : t.rain)) + "<small>mm</small></span></div>" +
       "</div>" +
-      (ol ? '<div class="outlook ' + ol.cls + '"><small>Outlook</small>' + esc(ol.text) +
-        "<span>" + (ol.d > 0 ? "+" : "") + ol.d.toFixed(1) + " hPa in 3 h</span></div>" : "") +
+      (ol ? outlookStrip(ol) : "") +
       '<div class="band"><span>High <b>' + f0(t.outTempMax) + "°</b> " + hhmmTo12(t.outTempMaxTime) + "</span><span>Low <b>" + f0(t.outTempMin) + "°</b> " + hhmmTo12(t.outTempMinTime) + "</span>" +
       (tomorrow ? "<span>Tomorrow <b>" + esc(String(tomorrow.precis || "").replace(/\.$/, "")) + "</b> " + f0(tomorrow.min) + "–" + f0(tomorrow.max) + "°</span>" : "") +
       "<span>☀ " + hhmmTo12(sun.rise) + " – " + hhmmTo12(sun.set) + "</span></div>" +

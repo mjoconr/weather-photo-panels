@@ -106,3 +106,13 @@ footer .stale { color: #ff8a80; font-weight: 700; }
 .now .outlook.storm { color: #ffd166; }
 /* Wind gust text a little smaller so the value fits the narrower stats column. */
 .now .side .row .v small.gust { font-size: 18px; }
+
+/* Pressure-outlook icon strip (mockup): five forecast icons, the expected one
+   lit and the rest dim, plus the pressure tendency arrow. No text. */
+.now .outlook.icons { align-items: center; gap: 8px; bottom: 36px; }
+.now .outlook .fi { display: inline-flex; opacity: 0.26; filter: grayscale(0.6); line-height: 0; }
+.now .outlook .fi.on { opacity: 1; filter: none; padding: 3px; border-radius: 12px; background: rgba(255,255,255,0.16); box-shadow: 0 0 0 1px rgba(255,255,255,0.35), 0 0 14px rgba(255,255,255,0.25); }
+.now .outlook .ta { font-size: 30px; font-weight: 700; margin-left: 8px; line-height: 1; }
+.now .outlook .ta.rise { color: #ff9e80; }
+.now .outlook .ta.fall { color: #80c8ff; }
+.now .outlook .ta.storm { color: #ffd166; }
