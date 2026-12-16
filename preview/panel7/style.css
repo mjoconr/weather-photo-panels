@@ -93,3 +93,12 @@ footer .stale { color: #ff8a80; font-weight: 700; }
 
 /* Today page at night: the Sun cell shows the moon (picture above "Moon"). */
 .cell.moon .moonpic { display: block; margin: 4px 0 2px; }
+
+/* Pressure-trend outlook (mockup): tendency arrow beside the hPa on the Now
+   page, and one outlook line above the High/Low band. */
+.row .v small.tarrow { font-size: 30px; font-weight: 700; margin-left: 8px; }
+.tarrow.storm { color: #ffd166; }
+.now .outlook { position: absolute; left: 0; bottom: 40px; display: flex; align-items: baseline; gap: 12px; font-size: 26px; font-weight: 700; white-space: nowrap; }
+.now .outlook small { font-size: 17px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; opacity: 0.8; }
+.now .outlook span { font-size: 19px; font-weight: 500; opacity: 0.85; }
+.now .outlook.storm { color: #ffd166; }

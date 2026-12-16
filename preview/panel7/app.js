@@ -29,6 +29,7 @@
   var state = { data: null, sceneMode: "auto", viewMode: "auto", view: "now", shownBg: null, bgFlip: false, error: null,
     bgChoice: null, bgDefault: "samples", galah: null, galahPhotos: [], galahIndex: 0, bgNote: null };
   var GALAH_BG_MS = 60000;   // with galah backgrounds, move to the next photo every minute
+  state.outlookDemo = null;
   var stage = document.getElementById("stage");
   // URL options for sharing a state: /7in?scene=storm&view=forecast
   (function () {
@@ -37,6 +38,8 @@
     if (vw && VIEWS.some(function (v) { return v.id === vw; })) { state.view = vw; state.viewMode = vw; }
     var bg = q.get("bg");   // /7in?bg=galah or /7in?bg=samples; otherwise the serve.py default
     if (bg === "galah" || bg === "samples") state.bgChoice = bg;
+    var ol = q.get("outlook");   // /7in?outlook=storms: pressure-outlook mockup with demo data
+    if (ol && ["settled", "improving", "change", "rain", "storms"].indexOf(ol) >= 0) state.outlookDemo = ol;
   })();
   function bgMode() { return state.bgChoice || state.bgDefault || "samples"; }
 
@@ -287,11 +290,85 @@
       "<span>" + (fsrc ? "Forecast: " + esc(fsrc) : "") + "</span>";
   }
 
+  // ---------- pressure-trend outlook (mockup) ----------
+  // Uses the 3-hour pressure change, current.barometerTrend3h (hPa), which the
+  // WeeWX display.json.tmpl fills from $trend.barometer. Humidity change is
+  // current.humidityTrend3h (percentage points over 3 h). Nothing sends that
+  // field today, so "Storms possible" needs the panel to keep its own humidity
+  // samples, the way it already keeps pressure samples for the sparkline.
+  // Thresholds are in hPa per 3 hours:
+  var OUTLOOK = { steady: 1.0, fastFall: 3.0, humidRise: 5 };
+  var HUM_N = 6, HUM_MS = 30 * 60 * 1000;   // humidity kept every 30 min, last 3 h
+  var humHist = [];
+  function noteHumidity(d) {
+    var h = d && d.current ? num(d.current.outHumidity) : null;
+    var t = d && d.time ? num(d.time.epoch) : null;
+    if (h === null) return;
+    if (t === null) t = Date.now() / 1000;
+    var last = humHist[humHist.length - 1];
+    if (last && t <= last.t) return;
+    if (!last || t - last.t >= HUM_MS / 1000) humHist.push({ t: t, h: h });
+    while (humHist.length > HUM_N + 1) humHist.shift();
+  }
+  function humidityChange3h(c) {
+    var given = num(c.humidityTrend3h);
+    if (given !== null) return given;
+    var now = num(c.outHumidity);
+    if (now === null || !humHist.length) return null;
+    var t0 = humHist[humHist.length - 1].t, old = null;
+    for (var i = 0; i < humHist.length; i++) {
+      if (t0 - humHist[i].t >= 2.5 * 3600) old = humHist[i];
+    }
+    return old ? now - old.h : null;   // needs about 3 h of samples
+  }
+  // Returns null when there is no 3 h trend yet.
+  function outlook() {
+    var c = (state.data && state.data.current) || {}, d = num(c.barometerTrend3h);
+    if (d === null || c.barometerSimulated) return null;
+    var dh = humidityChange3h(c), text, arrow, cls = "";
+    if (d > OUTLOOK.steady) { text = "Improving"; arrow = "↑"; cls = "rise"; }
+    else if (d >= -OUTLOOK.steady) { text = "Settled"; arrow = "→"; }
+    else if (d > -OUTLOOK.fastFall) { text = "Change coming"; arrow = "↘"; cls = "fall"; }
+    else if (dh !== null && dh >= OUTLOOK.humidRise) { text = "Storms possible"; arrow = "↓"; cls = "storm"; }
+    else { text = "Rain or wind likely"; arrow = "↓"; cls = "fall"; }
+    return { text: text, arrow: arrow, cls: cls, d: d, dh: dh };
+  }
+
+  // Demo readings for ?outlook=<name>, one per outlook state. Placeholders only.
+  var OUTLOOK_DEMOS = {
+    settled:   { barometer: 1018.4, barometerTrend3h: 0.3,  outHumidity: 48, humidityTrend3h: -1, outTemp: 23.4, precis: "Partly cloudy" },
+    improving: { barometer: 1022.1, barometerTrend3h: 2.2,  outHumidity: 41, humidityTrend3h: -6, outTemp: 21.8, precis: "Mostly sunny" },
+    change:    { barometer: 1013.6, barometerTrend3h: -1.9, outHumidity: 58, humidityTrend3h: 3,  outTemp: 22.1, precis: "Cloudy" },
+    rain:      { barometer: 1007.2, barometerTrend3h: -3.8, outHumidity: 71, humidityTrend3h: 2,  outTemp: 18.9, precis: "Cloudy" },
+    storms:    { barometer: 1004.5, barometerTrend3h: -4.6, outHumidity: 84, humidityTrend3h: 12, outTemp: 24.2, precis: "Cloudy" }
+  };
+  function outlookDemoData(name) {
+    var m = OUTLOOK_DEMOS[name], now = new Date();
+    function p2(n) { return (n < 10 ? "0" : "") + n; }
+    var off = -now.getTimezoneOffset(), iso = now.getFullYear() + "-" + p2(now.getMonth() + 1) + "-" + p2(now.getDate()) +
+      "T" + p2(now.getHours()) + ":" + p2(now.getMinutes()) + ":00" + (off >= 0 ? "+" : "-") + p2(Math.floor(Math.abs(off) / 60)) + ":" + p2(Math.abs(off) % 60);
+    return {
+      source: "demo", error: null,
+      station: { location: "Sample Town, SA" },
+      time: { epoch: Math.floor(now.getTime() / 1000) - 120, iso: iso },
+      units: { temp: "°C", pressure: "hPa", wind: "km/h", rain: "mm", rainRate: "mm/h" },
+      current: { outTemp: m.outTemp, heatindex: m.outTemp, windchill: m.outTemp - 1.2, dewpoint: m.outTemp - 8,
+        outHumidity: m.outHumidity, humidityTrend3h: m.humidityTrend3h, windSpeed: 12, windGust: 24, windDir: 250,
+        barometer: m.barometer, barometerTrend3h: m.barometerTrend3h, rainToday: 0, rainRate: 0 },
+      today: { outTempMax: Math.round(m.outTemp + 3), outTempMaxTime: "15:10", outTempMin: Math.round(m.outTemp - 9), outTempMinTime: "05:40",
+        windGustMax: 31, windGustMaxTime: "13:20", rain: 0, rainRateMax: 0 },
+      sun: { rise: "05:52", set: "20:26" },
+      forecast: { location: { name: "Sample Town" }, days: [
+        { precis: m.precis, min: Math.round(m.outTemp - 9), max: Math.round(m.outTemp + 3), rainChance: 20 },
+        { precis: "Partly cloudy", min: 13, max: 25, rainChance: 10 } ] }
+    };
+  }
+
   function trend() {
-    var c = (state.data && state.data.current) || {}, t = num(c.barometerTrend3h);
-    if (t === null) return { arrow: "", word: "", cls: "" };
-    if (t > 0.5) return { arrow: "↑", word: "Rising", cls: "rise" };
-    if (t < -0.5) return { arrow: "↓", word: "Falling", cls: "fall" };
+    var o = outlook();
+    if (!o) return { arrow: "", word: "", cls: "" };
+    if (o.d > OUTLOOK.steady) return { arrow: "↑", word: "Rising", cls: "rise" };
+    if (o.d < -OUTLOOK.steady) return { arrow: "↓", word: "Falling", cls: "fall" };
     return { arrow: "→", word: "Steady", cls: "" };
   }
   function pressureUnit() { var u = units().pressure || "hPa"; return u === "mbar" ? "hPa" : u; }
@@ -302,7 +379,7 @@
     var whole = temp === null ? "--" : String(Math.trunc(temp));
     var dec = temp === null ? "" : "." + Math.abs(Math.round(temp * 10) % 10);
     var feels = num(c.heatindex) !== null && num(c.outTemp) !== null && c.heatindex > c.outTemp + 0.5 ? c.heatindex : (num(c.windchill) !== null ? c.windchill : c.outTemp);
-    var tr = trend();
+    var tr = trend(), ol = outlook();
     var days = forecastDays(), tomorrow = days[1];
     var sun = d.sun || {};
     var iconKind = scene === "night" ? "moon" : scene === "storm" ? "storm" : scene === "rain" ? "rain" : iconForPrecis((days[0] || {}).precis, false);
@@ -313,9 +390,11 @@
       '<div class="side">' +
       '<div class="row"><span class="k">Humidity</span><span class="v">' + f0(c.outHumidity) + "<small>%</small></span></div>" +
       '<div class="row"><span class="k">Wind ' + compass(c.windDir) + '</span><span class="v">' + f0(c.windSpeed) + "<small>" + esc(units().wind || "km/h") + (num(c.windGust) !== null ? " · gust " + f0(c.windGust) : "") + "</small></span></div>" +
-      '<div class="row"><span class="k">Pressure</span><span class="v nowrap">' + f0(c.barometer) + "<small>" + esc(pressureUnit()) + "</small> " + '<small class="' + tr.cls + '">' + tr.arrow + "</small></span></div>" +
+      '<div class="row"><span class="k">Pressure</span><span class="v nowrap">' + f0(c.barometer) + "<small>" + esc(pressureUnit()) + "</small> " + '<small class="tarrow ' + (ol ? ol.cls : tr.cls) + '">' + (ol ? ol.arrow : tr.arrow) + "</small></span></div>" +
       '<div class="row"><span class="k">Rain today</span><span class="v">' + mm(rainMm(num(c.rainToday) !== null ? c.rainToday : t.rain)) + "<small>mm</small></span></div>" +
       "</div>" +
+      (ol ? '<div class="outlook ' + ol.cls + '"><small>Outlook</small>' + esc(ol.text) +
+        "<span>" + (ol.d > 0 ? "+" : "") + ol.d.toFixed(1) + " hPa in 3 h</span></div>" : "") +
       '<div class="band"><span>High <b>' + f0(t.outTempMax) + "°</b> " + hhmmTo12(t.outTempMaxTime) + "</span><span>Low <b>" + f0(t.outTempMin) + "°</b> " + hhmmTo12(t.outTempMinTime) + "</span>" +
       (tomorrow ? "<span>Tomorrow <b>" + esc(String(tomorrow.precis || "").replace(/\.$/, "")) + "</b> " + f0(tomorrow.min) + "–" + f0(tomorrow.max) + "°</span>" : "") +
       "<span>☀ " + hhmmTo12(sun.rise) + " – " + hhmmTo12(sun.set) + "</span></div>" +
@@ -491,9 +570,10 @@
   window.addEventListener("resize", fit);
 
   function load() {
+    if (state.outlookDemo) { state.data = outlookDemoData(state.outlookDemo); state.error = null; render(); return; }
     fetch("/api/weather", { cache: "no-store" }).then(function (r) {
       if (!r.ok) throw new Error("HTTP " + r.status); return r.json();
-    }).then(function (d) { state.data = d; state.error = null; render(); })
+    }).then(function (d) { state.data = d; state.error = null; noteHumidity(d); render(); })
       .catch(function (err) { state.error = "Weather did not load (" + err.message + ")"; render(); });
   }
   fit(); render(); load();
