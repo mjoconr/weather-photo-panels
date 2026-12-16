@@ -347,9 +347,9 @@
     { key: "Storms possible", icon: "storm" }
   ];
   function outlookStrip(o) {
-    return '<div class="outlook icons ' + o.cls + '" role="img" aria-label="Outlook: ' + esc(o.text) + '">' +
+    return '<div class="outlook icons ' + o.cls + '" role="img" aria-label="Next 12 h outlook: ' + esc(o.text) + '"><span class="lbl">Next 12 h</span>' +
       OUTLOOK_ICONS.map(function (it) {
-        return '<span class="fi' + (it.key === o.text ? " on" : "") + '">' + icon(it.icon, 40) + "</span>";
+        return '<span class="fi' + (it.key === o.text ? " on" : "") + '">' + icon(it.icon, 60) + "</span>";
       }).join("") +
       '<span class="ta ' + o.cls + '">' + o.arrow + "</span></div>";
   }

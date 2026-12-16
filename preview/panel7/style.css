@@ -116,3 +116,10 @@ footer .stale { color: #ff8a80; font-weight: 700; }
 .now .outlook .ta.rise { color: #ff9e80; }
 .now .outlook .ta.fall { color: #80c8ff; }
 .now .outlook .ta.storm { color: #ffd166; }
+
+/* Bigger outlook icon strip (about 60 px icons) with a small muted
+   "Next 12 h" label in front, so it reads as a forecast from across the room. */
+.now .outlook.icons { gap: 10px; bottom: 32px; }
+.now .outlook .lbl { align-self: center; margin-right: 6px; font-size: 16px; font-weight: 600; letter-spacing: 1.4px; text-transform: uppercase; font-variant: small-caps; color: rgba(255,255,255,0.72); white-space: nowrap; }
+.now .outlook .fi.on { padding: 4px; border-radius: 14px; }
+.now .outlook .ta { font-size: 44px; margin-left: 10px; }
