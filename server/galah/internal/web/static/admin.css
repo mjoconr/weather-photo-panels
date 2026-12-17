@@ -209,3 +209,6 @@ table.sk td.err{max-width:260px;word-break:break-word;color:var(--mute)}
 .filters label.frame-filter{font-weight:600;color:var(--ink)}
 .filters label.frame-filter select{border-color:#9fb3a6}
 p.note{margin:-8px 0 14px;font-size:.85rem;color:var(--mute)}
+.item a.grow.link,.item a.pill{text-decoration:none;color:inherit}
+.wxtags{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px;font-size:.8rem}
+.wxtags select{font:inherit;max-width:100%}

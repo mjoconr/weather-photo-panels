@@ -1,6 +1,6 @@
 {{define "body"}}
 {{range .Frames}}
-<a class="item link" href="/admin/frames/{{.ID}}"><span class="grow"><strong>{{.Name}}</strong><small>{{.Summary}}</small></span><span class="pill">{{.Photos}} photo{{if ne .Photos 1}}s{{end}}</span></a>
+<div class="item"><a class="grow link" href="/admin/frames/{{.ID}}"><strong>{{.Name}}</strong><small>{{.Summary}}</small></a>{{if .Weather}}<a class="pill" href="/admin/weather?frame={{.ID}}">{{.Weather}} weather photo{{if ne .Weather 1}}s{{end}}</a>{{end}}<span class="pill">{{.Photos}} photo{{if ne .Photos 1}}s{{end}}</span></div>
 {{end}}
 <form method="post" action="/admin/frames" class="item">
 <span class="grow"><strong>Add a frame</strong><small>It starts empty; choose its groups on the next page.</small>

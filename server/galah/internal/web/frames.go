@@ -52,6 +52,7 @@ type frameRow struct {
 	Name    string
 	Photos  int
 	Summary string
+	Weather int // weather-library photos on this frame
 }
 
 type pick struct {
@@ -68,6 +69,7 @@ type frameDetail struct {
 	Chats                     []pick
 	Senders                   []pick
 	Photos                    int
+	Weather                   int // weather-library photos on this frame
 	CanDelete                 bool
 }
 
@@ -101,7 +103,8 @@ func (s *Server) adminFramesPage(w http.ResponseWriter, r *http.Request) {
 	d := s.base(r, "frames", "Frames", "Each photo frame has its own token and its own choice of groups and people. Hiding a photo removes it from every frame.")
 	frames, _ := s.Store.Frames(ctx)
 	for _, f := range frames {
-		d.Frames = append(d.Frames, frameRow{ID: f.ID, Name: f.Name, Photos: s.Store.CountFramePhotos(ctx, f), Summary: ruleSummary(f)})
+		d.Frames = append(d.Frames, frameRow{ID: f.ID, Name: f.Name, Photos: s.Store.CountFramePhotos(ctx, f), Summary: ruleSummary(f),
+			Weather: s.Store.CountFrameWeatherPhotos(ctx, f)})
 	}
 	s.render(w, "frames.html", "layout", d)
 }
@@ -114,7 +117,7 @@ func (s *Server) adminFramePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d := s.base(r, "frames", f.Name, "Choose which photos this frame shows. A photo is shown when any of its sources (a group and sender it came from, or an upload) matches.")
-	fd := &frameDetail{ID: f.ID, Name: f.Name, Token: f.Token, AllGroups: f.AllGroups, Uploads: f.IncludeUploads, Photos: s.Store.CountFramePhotos(ctx, f)}
+	fd := &frameDetail{ID: f.ID, Name: f.Name, Token: f.Token, AllGroups: f.AllGroups, Uploads: f.IncludeUploads, Photos: s.Store.CountFramePhotos(ctx, f), Weather: s.Store.CountFrameWeatherPhotos(ctx, f)}
 	frames, _ := s.Store.Frames(ctx)
 	fd.CanDelete = len(frames) > 1
 	fd.Endpoint = s.apiURL(r)

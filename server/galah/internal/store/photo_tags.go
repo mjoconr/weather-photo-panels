@@ -60,3 +60,29 @@ func (s *Store) AllPhotoTags(ctx context.Context) (map[string][2]string, error) 
 	}
 	return out, rows.Err()
 }
+
+// ReplacePhotoTags sets a photo's condition and daypart exactly ("" clears one).
+// With both empty the photo leaves the weather library.
+func (s *Store) ReplacePhotoTags(ctx context.Context, photoID, condition, daypart string) error {
+	if _, err := s.Photo(ctx, photoID); err != nil {
+		return err
+	}
+	if condition == "" && daypart == "" {
+		_, err := s.db.ExecContext(ctx, `DELETE FROM photo_tags WHERE photo_id = ?`, photoID)
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO photo_tags (photo_id, condition, daypart) VALUES (?,?,?)
+ON CONFLICT(photo_id) DO UPDATE SET condition = excluded.condition, daypart = excluded.daypart`,
+		photoID, condition, daypart)
+	return err
+}
+
+// CountFrameWeatherPhotos counts the visible weather-library photos a frame shows.
+func (s *Store) CountFrameWeatherPhotos(ctx context.Context, f Frame) int {
+	clause, args := selectClause(f)
+	var n int
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM photos p WHERE p.hidden = 0 AND `+weatherSQL+` AND `+clause, args...).Scan(&n); err != nil {
+		return 0
+	}
+	return n
+}

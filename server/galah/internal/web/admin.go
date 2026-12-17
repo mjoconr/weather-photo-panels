@@ -43,18 +43,20 @@ type groupRow struct {
 }
 
 type photoRow struct {
-	ID       string
-	Sender   string
-	Group    string
-	Caption  string
-	When     string
-	Source   string
-	Hidden   bool
-	Next     string // id of the following card: the no-JS redirect anchor after hide/restore
-	Sources  int    // how many places this photo came from
-	Possible bool   // flagged as a possible duplicate
-	Weather  bool   // weather-library photo
-	Tags     string // "clear · dawn" for weather-library photos
+	ID                      string
+	Sender                  string
+	Group                   string
+	Caption                 string
+	When                    string
+	Source                  string
+	Hidden                  bool
+	Next                    string // id of the following card: the no-JS redirect anchor after hide/restore
+	Sources                 int    // how many places this photo came from
+	Possible                bool   // flagged as a possible duplicate
+	Weather                 bool   // weather-library photo
+	Tags                    string // "clear · dawn" for weather-library photos
+	Condition, Daypart      string
+	CondChoices, DayChoices []tagChoice
 }
 
 // filterState is the Photos/Hidden filter bar (all values are query parameters).
@@ -128,6 +130,10 @@ type adminData struct {
 	SkipExport  string
 	SkipRetryOn bool
 	SkipTotal   int
+
+	// upload: weather tag choices
+	UploadConditions []tagChoice
+	UploadDayparts   []tagChoice
 
 	// photos
 	View     string // "photos" or "hidden"
@@ -306,6 +312,9 @@ func (s *Server) adminPhotos(hidden bool) http.HandlerFunc {
 			if t, ok := tags[p.ID]; ok && (t[0] != "" || t[1] != "") {
 				row.Weather = true
 				row.Tags = strings.ReplaceAll(strings.Trim(t[0]+" · "+t[1], " ·"), "_", " ")
+				row.Condition, row.Daypart = t[0], t[1]
+				row.CondChoices = tagChoices(weatherConditions, t[0])
+				row.DayChoices = tagChoices(weatherDayparts, t[1])
 			}
 			if i+1 < len(list) {
 				row.Next = list[i+1].ID
@@ -334,6 +343,7 @@ func (s *Server) adminUploadPage(w http.ResponseWriter, r *http.Request) {
 	for _, f := range frames {
 		d.UploadFrames = append(d.UploadFrames, pick{Value: f.ID, Label: f.Name, Checked: f.IncludeUploads})
 	}
+	d.UploadConditions, d.UploadDayparts = weatherConditions, weatherDayparts
 	s.render(w, "upload.html", "layout", d)
 }
 

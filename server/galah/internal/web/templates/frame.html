@@ -1,6 +1,7 @@
 {{define "body"}}
 {{with .Frame}}
 <p class="crumb"><a href="/admin/frames">&larr; All frames</a> &middot; <a href="/admin/photos?frame={{.ID}}">See this frame's {{.Photos}} photo{{if ne .Photos 1}}s{{end}}</a></p>
+{{if .Weather}}<p class="note">This frame shows <a href="/admin/weather?frame={{.ID}}">{{.Weather}} weather photo{{if ne .Weather 1}}s{{end}}</a>. Weather-tagged uploads live under <a href="/admin/weather">Weather library</a>, not the family Photos page, so a weather frame can show &ldquo;No groups&rdquo; here and still have photos.</p>{{end}}
 
 <form method="post" action="/admin/frames/{{.ID}}/rename" class="item">
 <span class="grow"><strong>Name</strong><input type="text" name="name" value="{{.Name}}" maxlength="60" required></span>

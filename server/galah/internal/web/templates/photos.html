@@ -6,6 +6,12 @@
 <input type="hidden" name="view" value="{{$.View}}"><input type="hidden" name="next" value="{{.Next}}">
 <button type="submit" class="mini {{if .Hidden}}sec{{else}}bad{{end}}">{{if .Hidden}}Restore{{else}}Hide{{end}}</button>
 </form>
+{{if and .Weather (eq $.View "weather")}}{{$c := .Condition}}{{$d := .Daypart}}<form class="wxtags" method="post" action="/admin/weather/tags">
+<input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="frame" value="{{$.Filter.Frame}}">
+<label>Condition <select name="condition"><option value="">(none)</option>{{range .CondChoices}}<option value="{{.Value}}"{{if eq .Value $c}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+<label>Time of day <select name="daypart"><option value="">(none)</option>{{range .DayChoices}}<option value="{{.Value}}"{{if eq .Value $d}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
+<button type="submit" class="mini sec">Save</button>
+</form>{{end}}
 </article>
 {{end}}{{end}}
 {{define "more"}}{{if .MoreURL}}<a class="more" data-more href="{{.MoreURL}}">Load more photos</a>{{end}}{{end}}

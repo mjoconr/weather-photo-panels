@@ -108,6 +108,11 @@ func (s *Server) adminUpload(w http.ResponseWriter, r *http.Request) {
 	}
 	sender, caption := r.FormValue("sender"), r.FormValue("caption")
 	condition, daypart := tagValue(r.FormValue("condition")), tagValue(r.FormValue("daypart"))
+	// The upload form's dropdowns send known values or ""; anything else is refused.
+	if !knownTag(weatherConditions, condition) || !knownTag(weatherDayparts, daypart) {
+		redirectTo(w, r, pathUpload, "Choose a weather condition and time of day from the lists.", "")
+		return
+	}
 	frames, _ := s.Store.Frames(r.Context())
 	chosen := map[string]bool{}
 	for _, id := range r.MultipartForm.Value["frame"] {
@@ -163,7 +168,71 @@ func (s *Server) adminUpload(w http.ResponseWriter, r *http.Request) {
 	if len(errs) > 0 {
 		msg += " Problems: " + strings.Join(errs, "; ")
 	}
+	if condition != "" || daypart != "" {
+		msg += " Weather tags set: the photos are in Weather library."
+	}
 	redirectTo(w, r, pathUpload, msg, "")
+}
+
+// Weather tag values the 7" panel understands (firmware/main/photo_match.c).
+var (
+	weatherConditions = []tagChoice{{"clear", "clear"}, {"partlycloudy", "partly cloudy"}, {"overcast", "overcast"},
+		{"rain", "rain"}, {"storm", "storm"}, {"fog", "fog"}, {"winddust", "wind/dust"}}
+	weatherDayparts = []tagChoice{{"dawn", "dawn"}, {"morning", "morning"}, {"midday", "midday"},
+		{"golden", "golden hour"}, {"dusk", "dusk"}, {"night", "night"}}
+)
+
+type tagChoice struct{ Value, Label string }
+
+func knownTag(list []tagChoice, v string) bool {
+	if v == "" {
+		return true
+	}
+	for _, c := range list {
+		if c.Value == v {
+			return true
+		}
+	}
+	return false
+}
+
+// tagChoices lists the known values, plus current when it is some other stored value.
+func tagChoices(list []tagChoice, current string) []tagChoice {
+	out := append([]tagChoice(nil), list...)
+	if current != "" && !knownTag(list, current) {
+		out = append(out, tagChoice{current, current})
+	}
+	return out
+}
+
+// adminWeatherTags re-tags one weather-library photo from its card.
+func (s *Server) adminWeatherTags(w http.ResponseWriter, r *http.Request) {
+	_ = r.ParseForm()
+	id := r.PostForm.Get("id")
+	back := pathWeather
+	if f := r.PostForm.Get("frame"); f != "" {
+		back += "?" + url.Values{"frame": {f}}.Encode()
+	}
+	condition, daypart := tagValue(r.PostForm.Get("condition")), tagValue(r.PostForm.Get("daypart"))
+	if !idRe.MatchString(id) {
+		redirectTo(w, r, back, "No such photo.", "")
+		return
+	}
+	oldC, oldD, _ := s.Store.PhotoTags(r.Context(), id)
+	// a stored value outside the lists may be kept, but not introduced
+	if (!knownTag(weatherConditions, condition) && condition != oldC) || (!knownTag(weatherDayparts, daypart) && daypart != oldD) {
+		redirectTo(w, r, back, "Choose a weather condition and time of day from the lists.", "")
+		return
+	}
+	if err := s.Store.ReplacePhotoTags(r.Context(), id, condition, daypart); err != nil {
+		redirectTo(w, r, back, "Could not save the tags: "+err.Error(), "")
+		return
+	}
+	msg := "Tags saved."
+	if condition == "" && daypart == "" {
+		msg = "Tags cleared: the photo is back with the family photos."
+	}
+	redirectTo(w, r, back, msg, "")
 }
 
 // wantsJSON is true for the fetch() variant of a POST (Accept: application/json).

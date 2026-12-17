@@ -6,6 +6,10 @@
 <input type="text" name="sender" maxlength="80" placeholder="optional"></span></label>
 <label class="item"><span class="grow"><strong>Caption</strong><small>Shown on the frame if set</small>
 <input type="text" name="caption" maxlength="300" placeholder="optional"></span></label>
+<label class="item"><span class="grow"><strong>Weather condition</strong><small>Only for weather-panel photos. Weather-tagged photos go to Weather library, not the family Photos page.</small>
+<select name="condition"><option value="">(none &mdash; family photo)</option>{{range .UploadConditions}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select></span></label>
+<label class="item"><span class="grow"><strong>Time of day</strong><small>Only for weather-panel photos.</small>
+<select name="daypart"><option value="">(none)</option>{{range .UploadDayparts}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select></span></label>
 <div class="item col"><strong>Show on these frames</strong><small>Frames set to include manual uploads start ticked.</small>
 <input type="hidden" name="frames_set" value="1">
 <div class="picks">

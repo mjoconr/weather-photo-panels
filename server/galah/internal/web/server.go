@@ -130,6 +130,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET "+pathPhotos, s.admin(s.adminPhotos(false)))
 	mux.HandleFunc("GET "+pathHidden, s.admin(s.adminPhotos(true)))
 	mux.HandleFunc("GET "+pathWeather, s.admin(s.adminWeather))
+	mux.HandleFunc("POST "+pathWeather+"/tags", s.admin(s.adminWeatherTags))
 	mux.HandleFunc("GET "+pathFrames, s.admin(s.adminFramesPage))
 	mux.HandleFunc("GET "+pathFrames+"/{id}", s.admin(s.adminFramePage))
 	mux.HandleFunc("GET "+pathDuplicates, s.admin(s.adminDuplicatesPage))
@@ -269,8 +270,8 @@ func (s *Server) apiPhotos(w http.ResponseWriter, r *http.Request, f store.Frame
 		t := tags[p.ID]
 		resp.Photos = append(resp.Photos, APIPhoto{
 			Condition: t[0], Daypart: t[1],
-			ID: p.ID, URL: "/api/v1/photos/" + p.ID + ".jpg", Sender: p.Sender, Caption: p.Caption,
-			Group: p.GroupName, TakenAt: p.TakenAt.UTC().Format(time.RFC3339), SHA256: p.SHA256, Bytes: p.Bytes,
+			ID: p.ID, URL: "/api/v1/photos/" + p.ID + ".jpg", Sender: asciiPunct(p.Sender), Caption: asciiPunct(p.Caption),
+			Group: asciiPunct(p.GroupName), TakenAt: p.TakenAt.UTC().Format(time.RFC3339), SHA256: p.SHA256, Bytes: p.Bytes,
 		})
 	}
 	body, _ := json.Marshal(resp)

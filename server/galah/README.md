@@ -188,6 +188,8 @@ In tests, the same picture at JPEG quality 20-95 and widths 320-1600 stays withi
 Server-rendered pages with a fixed sidebar (a top menu on phones): **Photos** (landing page: thumbnail grid first, filter by frame / group / sender), **Frames**, **Duplicates**, **WhatsApp accounts**, **Groups**, **Upload**, **Frame settings**, **Hidden photos**.
 Built so nothing jumps: thumbnails sit in fixed-aspect boxes (lazy-loaded), Hide/Restore are `fetch()` POSTs that fade the card out and let the others reflow with the scroll position held (a non-blocking toast offers Undo), and "Load more" appends without moving anything. Clicking a photo opens a native `<dialog>` lightbox over the grid (Esc / backdrop / X to close, arrow keys or buttons for previous/next, Hide/Restore, per-frame switches and the photo's sources); the grid is exactly where you left it. Everything also works without JavaScript (plain form posts redirect back to the same view; photo links open the image). All assets are embedded; the Content-Security-Policy allows no inline script or style and no external origin; every POST still has to pass the Origin / Sec-Fetch-Site check.
 
+**Weather tags.** The **Upload** page has optional *Weather condition* and *Time of day* dropdowns (default *(none)*: an ordinary family photo). A photo uploaded with either set goes to the **Weather library** (`/admin/weather`), not the family Photos page. On each Weather library card, compact condition and time-of-day dropdowns (preselected) and **Save** re-tag the photo (`POST /admin/weather/tags`, same Origin / Sec-Fetch-Site check as every admin POST); setting both to *(none)* clears the tags and the photo goes back to the family photos. Unknown values are refused. The **Frames** list and each frame's page show how many weather-library photos that frame shows (for example *91 weather photos*), linking to `/admin/weather?frame=…`, so a weather frame that says "No groups" is not mistaken for an empty one.
+
 ## HTTP surface
 
 | Route | Auth | Notes |
@@ -206,6 +208,8 @@ Built so nothing jumps: thumbnails sit in fixed-aspect boxes (lazy-loaded), Hide
 All requests: `Authorization: Bearer <frame_token>` (64 hex chars; each frame has its own, copy it from **/admin -> Frames**; the first frame's token is the original device token). Wrong or missing token gives `401` with `WWW-Authenticate: Bearer`.
 
 `GET /api/v1/photos.json[?limit=N]` (default 200, max 1000). Sends an `ETag`; send `If-None-Match` to get a cheap `304`.
+
+In the list, `caption`, `sender` and `group` are sent with typographic punctuation swapped for ASCII (curly quotes to `'` or `"`, `…` to `...`), because some panel fonts draw a missing-character box for curly quotes. Stored values are unchanged.
 
 ```json
 {

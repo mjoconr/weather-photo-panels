@@ -347,12 +347,47 @@ static bool json_field(const char *json, const char *key, char *out, size_t n)
     return i > 0;
 }
 
+/* Some panel fonts lack curly quotes (they draw a missing-character box), so
+ * swap typographic punctuation for ASCII, in place: curly single quotes -> ',
+ * curly double quotes -> ", ellipsis -> ... (same 3 bytes, never grows). */
+static void ascii_punct(char *s)
+{
+    char *w = s;
+    for (const unsigned char *r = (const unsigned char *)s; *r;) {
+        if (r[0] == 0xE2 && r[1] == 0x80 && r[2]) {
+            unsigned char c = r[2];
+            if (c >= 0x98 && c <= 0x9B) { /* U+2018..U+201B */
+                *w++ = '\'';
+                r += 3;
+                continue;
+            }
+            if (c >= 0x9C && c <= 0x9E) { /* U+201C..U+201E */
+                *w++ = '"';
+                r += 3;
+                continue;
+            }
+            if (c == 0xA6) { /* U+2026 */
+                *w++ = '.';
+                *w++ = '.';
+                *w++ = '.';
+                r += 3;
+                continue;
+            }
+        }
+        *w++ = (char)*r++;
+    }
+    *w = 0;
+}
+
 void ui_7in_caption_from_json(const char *json, char *out, size_t n)
 {
     char loc[64] = "", cred[64] = "", lic[32] = "";
     json_field(json, "location", loc, sizeof(loc));
     json_field(json, "credit", cred, sizeof(cred));
     json_field(json, "licence", lic, sizeof(lic));
+    ascii_punct(loc);
+    ascii_punct(cred);
+    ascii_punct(lic);
     ui_7in_caption_format(loc, cred, lic, out, n);
 }
 
