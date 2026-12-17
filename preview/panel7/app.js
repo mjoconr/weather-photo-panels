@@ -453,7 +453,7 @@
   }
   function moonCell() {
     var p = state.moonDemo != null ? state.moonDemo : moonPhase(Date.now());
-    return '<div class="cell moon">' + '<div class="k">Moon</div>' + moonSvg(p, 64) + '<div class="v">' + moonName(p) + '</div><div class="d">' + moonLit(p) + "% lit</div></div>";
+    return '<div class="cell moon">' + '<div class="k">Moon</div>' + moonSvg(p, 72) + '<div class="v">' + moonName(p) + '</div><div class="d">' + moonLit(p) + "% lit</div></div>";
   }
   function viewToday() {
     var d = state.data || {}, t = d.today || {}, sun = d.sun || {}, f = forecastDays()[0] || {};
@@ -474,7 +474,7 @@
       var hi = num(day.max) !== null ? day.max : (i === 0 ? t.outTempMax : null);
       var lo = num(day.min) !== null ? day.min : (i === 0 ? t.outTempMin : null);
       var wet = num(day.rainChance) !== null && day.rainChance >= 30;
-      return '<div class="day"><div class="n">' + name + "</div>" + icon(iconForPrecis(day.precis, i === 0 && isNight()), 74) +
+      return '<div class="day"><div class="n">' + name + "</div>" + icon(iconForPrecis(day.precis, i === 0 && isNight()), 120) +
         '<div class="hi">' + f0(hi) + '°</div><div class="lo">' + f0(lo) + "°</div>" +
         '<div class="p">' + esc(String(day.precis || "").replace(/\.$/, "")) + "</div>" +
         '<div class="r' + (wet ? " wet" : "") + '">' + (num(day.rainChance) !== null ? f0(day.rainChance) + "% rain" : "") + (day.rainRange ? "<br>" + esc(day.rainRange) : "") + "</div></div>";

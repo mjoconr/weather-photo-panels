@@ -65,21 +65,22 @@ footer .stale { color: #ff8a80; font-weight: 700; }
 /* Today */
 .today { display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: 1fr 1fr; height: 100%; column-gap: 28px; row-gap: 8px; }
 .cell { display: flex; flex-direction: column; justify-content: center; border-top: 1px solid rgba(255,255,255,0.25); padding-top: 8px; }
-.cell .k { font-size: 20px; opacity: 0.85; }
-.cell .v { font-size: 54px; font-weight: 700; line-height: 1.05; white-space: nowrap; }
-.cell .v small { font-size: 24px; font-weight: 600; margin-left: 4px; }
-.cell .d { font-size: 19px; opacity: 0.9; white-space: nowrap; }
+.cell .k { font-size: 26px; font-weight: 600; opacity: 0.85; }
+.cell .v { font-size: 64px; font-weight: 700; line-height: 1.05; white-space: nowrap; }
+.cell .v small { font-size: 32px; font-weight: 600; margin-left: 6px; }
+.cell .d { font-size: 24px; opacity: 0.9; white-space: nowrap; }
 
 /* Forecast */
 .fc { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; height: 100%; }
-.day { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 4px; border-left: 1px solid rgba(255,255,255,0.22); }
+.day { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: 14px; text-align: center; gap: 4px; border-left: 1px solid rgba(255,255,255,0.22); }
+.day svg { display: block; flex: none; }
 .day:first-child { border-left: 0; }
-.day .n { font-size: 24px; font-weight: 700; }
-.day .hi { font-size: 48px; font-weight: 700; line-height: 1; }
-.day .lo { font-size: 24px; opacity: 0.85; }
-.day .p { font-size: 17px; min-height: 46px; padding: 0 6px; }
-.day .r { font-size: 18px; white-space: nowrap; }
-.day .r.wet { color: #8fd3ff; font-weight: 700; }
+.day .n { font-size: 32px; font-weight: 700; height: 45px; line-height: 45px; }
+.day .hi { font-size: 64px; font-weight: 700; height: 64px; line-height: 64px; }
+.day .lo { font-size: 32px; font-weight: 600; opacity: 0.85; height: 45px; line-height: 45px; }
+.day .p { font-size: 22px; height: 60px; padding: 0 6px; }
+.day .r { font-size: 22px; white-space: nowrap; height: 68px; }
+.day .r.wet { color: #8fd3ff; font-weight: 600; font-size: 24px; }
 .empty { display: flex; height: 100%; align-items: center; justify-content: center; font-size: 30px; }
 
 /* Pressure / Wind / Rain */
@@ -94,7 +95,7 @@ footer .stale { color: #ff8a80; font-weight: 700; }
 /* Today page at night: the Sun cell shows the moon (picture above "Moon"). */
 .cell.moon .moonpic { display: block; margin: 4px 0 2px; }
 /* Phase names are words: 32 px keeps "Waning crescent" inside the cell (54 px overflowed). */
-.cell.moon .v { font-size: 32px; line-height: 1.77; }
+.cell.moon .v { font-size: 36px; line-height: 1.87; }
 
 /* Pressure-trend outlook (mockup): tendency arrow beside the hPa on the Now
    page, and one outlook line above the High/Low band. */

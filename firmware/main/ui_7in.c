@@ -148,7 +148,7 @@ static lv_obj_t *t_k[6], *t_d[6];
 static vu_t t_v[6];
 /* Today page, last cell: the Sun tile shows the moon from dusk to dawn
  * (moon.c; see moon_visible()). */
-#define MOON7_PX 64
+#define MOON7_PX 72
 static lv_obj_t *t_moon_icon;
 static uint8_t *t_moon_px; /* ARGB8888, PSRAM */
 static lv_image_dsc_t t_moon_dsc;
@@ -1181,6 +1181,7 @@ static void build_today(lv_obj_t *page)
         top_rule(c, 64);
         lv_obj_set_style_pad_top(c, 8, 0);
         t_k[i] = key_label(c);
+        lv_obj_set_style_text_font(t_k[i], FNT(s26), 0); /* Today labels: 26 px for ~2 m viewing */
         set_text(t_k[i], K[i]);
         if (i == 5) {
             /* Moon picture above the phase name; hidden while the Sun shows. */
@@ -1188,8 +1189,8 @@ static void build_today(lv_obj_t *page)
             t_moon_icon = image(c, &t_moon_dsc);
             lv_obj_set_hidden(t_moon_icon, true);
         }
-        vu_init(&t_v[i], c, FNT(b54), 54, 1.05f, FNT(s24), 24, 4, 255, 0, 0);
-        t_d[i] = T(c, FNT(r19), 19, 230);
+        vu_init(&t_v[i], c, FNT(b64), 64, 1.05f, FNT(s32), 32, 6, 255, 0, 0);
+        t_d[i] = T(c, FNT(r24), 24, 230);
     }
 }
 
@@ -1199,7 +1200,10 @@ static void build_forecast(lv_obj_t *page)
     set_text(f_none, "No forecast available.");
     lv_obj_center(f_none);
     for (int i = 0; i < 5; ++i) {
-        lv_obj_t *c = flex(page, LV_FLEX_FLOW_COLUMN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, 4);
+        /* Top-aligned, fixed row heights: every day lines up even when a rain
+         * amount adds a second line under the rain chance. */
+        lv_obj_t *c = flex(page, LV_FLEX_FLOW_COLUMN, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, 4);
+        lv_obj_set_style_pad_top(c, 14, 0);
         lv_obj_set_pos(c, i * (184 + 14), 0);
         lv_obj_set_size(c, 184, 452);
         if (i > 0) {
@@ -1209,18 +1213,21 @@ static void build_forecast(lv_obj_t *page)
             lv_obj_set_style_border_opa(c, 56, 0);
         }
         f_col[i] = c;
-        f_day[i] = T(c, FNT(b24), 24, 255);
-        f_icon[i] = image(c, &s_icon[ICON_SUN][1]);
-        vu_init(&f_hi[i], c, FNT(bn48), 48, 1.0f, NULL, 0, 0, 255, 0, 0);
-        f_lo[i] = T(c, FNT(r24), 24, 217);
-        f_txt[i] = T(c, FNT(r17), 17, 255);
-        lv_obj_set_size(f_txt[i], 172, 46);
+        f_day[i] = T(c, FNT(b32), 32, 255);
+        lv_obj_set_height(f_day[i], 45);
+        f_icon[i] = image(c, &s_icon[ICON_SUN][0]); /* 120 px icon */
+        vu_init(&f_hi[i], c, FNT(bn64), 64, 1.0f, NULL, 0, 0, 255, 0, 0);
+        f_lo[i] = T(c, FNT(s32), 32, 217);
+        lv_obj_set_height(f_lo[i], 45);
+        f_txt[i] = T(c, FNT(r22), 22, 255);
+        lv_obj_set_size(f_txt[i], 172, 60);
         lv_obj_set_style_pad_top(f_txt[i], 0, 0);
         lv_obj_set_style_pad_bottom(f_txt[i], 0, 0);
         lv_obj_set_style_text_line_space(f_txt[i], 2, 0);
         lv_obj_set_style_text_align(f_txt[i], LV_TEXT_ALIGN_CENTER, 0);
         lv_label_set_long_mode(f_txt[i], LV_LABEL_LONG_MODE_DOTS);
-        f_rain[i] = T(c, FNT(r18), 18, 255);
+        f_rain[i] = T(c, FNT(r22), 22, 255);
+        lv_obj_set_height(f_rain[i], 68); /* room for the rain chance and the amount under it */
         lv_obj_set_style_text_align(f_rain[i], LV_TEXT_ALIGN_CENTER, 0);
     }
 }
@@ -1326,15 +1333,19 @@ static void show_page(int page)
 
 static void user_touched(void)
 {
-    ESP_LOGI("ui7", "touch: auto-rotate paused");
+    if (!s_paused) {
+        ESP_LOGI("ui7", "touch: auto-rotate paused");
+    }
     s_paused = true;
     s_touch_at = now_ms();
+    s_shown_at = s_touch_at; /* the 12 s rotation timer starts again from this touch */
 }
 
 /* The Wi-Fi setup gesture (long-press) and view (ui_wifi.c) take raw touch
  * points; poll LVGL's pointer each tick. While it owns the touch, the screen's
  * click and swipe handlers stand down. */
 static bool s_wifi_owned;
+static bool s_finger_down;
 
 static void wifi_touch_poll(void)
 {
@@ -1345,7 +1356,25 @@ static void wifi_touch_poll(void)
     if (in != NULL) {
         lv_point_t p;
         lv_indev_get_point(in, &p);
-        s_wifi_owned = ui_wifi_pointer(p.x, p.y, lv_indev_get_state(in) == LV_INDEV_STATE_PRESSED);
+        bool down = lv_indev_get_state(in) == LV_INDEV_STATE_PRESSED;
+        s_wifi_owned = ui_wifi_pointer(p.x, p.y, down);
+        /* A tap switches page on release (CLICKED). If the finger lands near the
+         * end of the 12 s rotation, the old timer could change the page while the
+         * finger was still down, and the release then changed it again: the page
+         * jumped away almost instantly. Hold the rotation while touched and
+         * restart the timers from the touch. */
+        if (down) {
+            if (!s_finger_down) {
+                user_touched();
+            } else {
+                s_touch_at = now_ms();
+                s_shown_at = s_touch_at;
+            }
+            s_finger_down = true;
+        } else if (s_finger_down) {
+            s_finger_down = false;
+            s_touch_at = now_ms();
+        }
     }
     ui_wifi_tick();
 }
@@ -1790,8 +1819,9 @@ static void today_show_moon(bool moon)
     /* Phase names are words, not numbers: "Waning crescent" in the 54 px value
      * font is about 450 px wide and runs past the 307 px cell and the screen
      * edge. Inter Bold 32 px keeps the longest name (about 267 px) inside the
-     * cell. The Sun cell goes back to 54 px below. */
-    lv_obj_set_style_text_font(t_v[5].v, moon ? FNT(b32) : FNT(b54), 0);
+     * cell; Inter Bold 36 px (about 297 px) still fits. The Sun cell goes back
+     * to 64 px below. */
+    lv_obj_set_style_text_font(t_v[5].v, moon ? FNT(b36) : FNT(b64), 0);
     if (!moon) {
         set_text(t_k[5], "Sun");
         return;
@@ -1887,7 +1917,7 @@ static void update_forecast(const weather_t *wx, bool night)
             snprintf(b, sizeof(b), "%s", nm);
         }
         set_text(f_day[i], b);
-        lv_image_set_src(f_icon[i], &s_icon[icon_for(d->precis, i == 0 && night)][1]);
+        lv_image_set_src(f_icon[i], &s_icon[icon_for(d->precis, i == 0 && night)][0]);
         opt_f hi = d->max_c.has ? d->max_c : (i == 0 ? wx->tmax : d->max_c);
         opt_f lo = d->min_c.has ? d->min_c : (i == 0 ? wx->tmin : d->min_c);
         put_f(b, sizeof(b), hi, "%.0f\xC2\xB0");
@@ -1908,7 +1938,7 @@ static void update_forecast(const weather_t *wx, bool night)
         }
         set_text(f_rain[i], c);
         lv_obj_set_style_text_color(f_rain[i], lv_color_hex(wet ? COL_WET : 0xffffff), 0);
-        lv_obj_set_style_text_font(f_rain[i], wet ? FNT(s20) : FNT(r18), 0);
+        lv_obj_set_style_text_font(f_rain[i], wet ? FNT(s24) : FNT(r22), 0);
     }
 }
 
