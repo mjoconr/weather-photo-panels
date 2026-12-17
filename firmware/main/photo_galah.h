@@ -1,6 +1,6 @@
 #pragma once
 /* galah photo source (photo_galah.c): landscape 1024x600 photos from a galah
- * server, using GALAH_URL and GALAH_FRAME_TOKEN from wifi_secret.h. */
+ * server at GALAH_URL (wifi_secret.h), with the token from galah_pair.h. */
 #include <stdbool.h>
 
 #include "ui_photos.h"

@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "esp_timer.h"
+#include "galah_pair.h"
 #include "lvgl.h"
 #include "sdkconfig.h"
 #include "wifi_setup.h"
@@ -47,6 +48,7 @@ typedef enum {
     ACT_FORGET,
     ACT_CANCEL,
     ACT_CLOSE_SETUP,
+    ACT_PAIR,
 } action_t;
 
 static bool s_down;
@@ -66,6 +68,13 @@ static bool s_view_creds;
 static uint32_t s_seq = UINT32_MAX;
 static int64_t s_poll_at;
 
+/* galah pairing view */
+static lv_obj_t *s_pview;
+static lv_obj_t *s_pstatus;
+static char s_pview_code[16];
+static uint32_t s_pseq = UINT32_MAX;
+static bool s_portal_up;
+
 static int64_t now_ms(void)
 {
     return esp_timer_get_time() / 1000;
@@ -73,7 +82,7 @@ static int64_t now_ms(void)
 
 bool ui_wifi_pointer(int x, int y, bool down)
 {
-    bool busy = s_view != NULL || s_dialog != NULL;
+    bool busy = s_view != NULL || s_dialog != NULL || s_pview != NULL;
     if (down) {
         if (!s_down) {
             s_down = true;
@@ -128,6 +137,9 @@ static void on_action(lv_event_t *event)
         break;
     case ACT_CLOSE_SETUP:
         wifi_setup_close();
+        break;
+    case ACT_PAIR:
+        galah_pair_request(false);
         break;
     case ACT_CANCEL:
     default:
@@ -186,6 +198,9 @@ static void open_dialog(int kind)
         }
         lv_msgbox_add_text(s_dialog, text);
         add_button(s_dialog, "Set up", ACT_SETUP, true);
+        if (galah_configured() && st.sta_connected) {
+            add_button(s_dialog, galah_token_kind() == GALAH_TOKEN_PANEL ? "Re-pair galah" : "Pair galah", ACT_PAIR, false);
+        }
         if (st.has_credentials) {
             add_button(s_dialog, "Forget Wi-Fi", ACT_FORGET_ASK, false);
         }
@@ -365,6 +380,150 @@ static void refresh_status(const wifi_setup_status_t *st)
     lv_obj_set_style_text_color(s_status, lv_color_hex(color), 0);
 }
 
+/* ---- galah pairing view (galah_pair.h) ---- */
+
+static void destroy_pair_view(void)
+{
+    if (s_pview != NULL) {
+        lv_obj_delete(s_pview);
+        s_pview = NULL;
+        s_pstatus = NULL;
+    }
+    s_pview_code[0] = '\0';
+}
+
+static void on_pair_close(lv_event_t *event)
+{
+    (void)event;
+    galah_pair_cancel();
+}
+
+static void on_pair_new(lv_event_t *event)
+{
+    (void)event;
+    galah_pair_new_code();
+}
+
+static void pair_button(lv_obj_t *parent, const char *text, lv_event_cb_t cb, bool big, const lv_font_t *font)
+{
+    lv_obj_t *btn = lv_button_create(parent);
+    lv_obj_set_style_bg_color(btn, lv_color_hex(0x2c3846), 0);
+    lv_obj_set_style_pad_hor(btn, big ? 24 : 12, 0);
+    lv_obj_set_style_pad_ver(btn, big ? 12 : 4, 0);
+    lv_obj_add_event_cb(btn, cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *t = lv_label_create(btn);
+    lv_label_set_text(t, text);
+    lv_obj_set_style_text_font(t, font, 0);
+}
+
+/* Same layout as the Wi-Fi setup view: text on the left (or on top of a
+ * portrait panel) and the QR code with a white quiet zone. No secret is shown:
+ * the QR code is galah's approve link and the code only identifies the panel. */
+static void build_pair_view(const galah_pair_status_t *ps)
+{
+    destroy_pair_view();
+    close_dialog();
+
+    const int32_t w = lv_display_get_horizontal_resolution(NULL);
+    const int32_t h = lv_display_get_vertical_resolution(NULL);
+    const bool big = w >= 800 || h >= 800;
+    const int32_t pad = big ? 32 : 10;
+    const lv_font_t *title_font = big ? FONT_L : FONT_M;
+    const lv_font_t *body_font = big ? FONT_M : FONT_S;
+    const lv_font_t *value_font = big ? FONT_L : FONT_M;
+    const bool portrait = h > w;
+    int32_t qr = portrait ? w / 2 : (h - 2 * pad) * 3 / 5;
+    if (!portrait && qr > w / 3) {
+        qr = w / 3;
+    }
+
+    s_pview = lv_obj_create(lv_layer_top());
+    plain(s_pview);
+    lv_obj_set_size(s_pview, w, h);
+    lv_obj_set_style_bg_color(s_pview, lv_color_hex(COL_BG), 0);
+    lv_obj_set_style_bg_opa(s_pview, LV_OPA_COVER, 0);
+    lv_obj_set_style_pad_all(s_pview, pad, 0);
+    lv_obj_set_clickable(s_pview, true);
+    lv_obj_set_layout(s_pview, LV_LAYOUT_FLEX);
+    lv_obj_set_flex_flow(s_pview, portrait ? LV_FLEX_FLOW_COLUMN : LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(s_pview, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(s_pview, pad, 0);
+    lv_obj_set_style_pad_row(s_pview, pad, 0);
+
+    lv_obj_t *left = lv_obj_create(s_pview);
+    plain(left);
+    lv_obj_set_flex_grow(left, 1);
+    if (portrait) {
+        lv_obj_set_width(left, LV_PCT(100));
+        lv_obj_set_height(left, LV_SIZE_CONTENT);
+    } else {
+        lv_obj_set_height(left, LV_PCT(100));
+    }
+    lv_obj_set_layout(left, LV_LAYOUT_FLEX);
+    lv_obj_set_flex_flow(left, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(left, big ? 10 : 2, 0);
+
+    const bool have_code = ps->user_code[0] != '\0';
+    label(left, "Pair with galah", title_font, COL_TEXT);
+    label(left, "Scan with your phone on your home network to approve this panel.", body_font, COL_DIM);
+    if (have_code) {
+        label(left, ps->user_code, value_font, COL_TEXT);
+        label(left, "Check that galah shows the same code.", body_font, COL_DIM);
+    }
+    s_pstatus = label(left, "", body_font, COL_BUSY);
+
+    lv_obj_t *row = lv_obj_create(left);
+    plain(row);
+    lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_layout(row, LV_LAYOUT_FLEX);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(row, big ? 16 : 8, 0);
+    lv_obj_set_style_pad_top(row, big ? 12 : 4, 0);
+    if (have_code) {
+        pair_button(row, "New code", on_pair_new, big, body_font);
+    }
+    pair_button(row, "Close", on_pair_close, big, body_font);
+
+#if LV_USE_QRCODE
+    if (have_code && ps->approve_url[0] != '\0') {
+        lv_obj_t *code = lv_qrcode_create(s_pview);
+        lv_qrcode_set_size(code, qr);
+        lv_qrcode_set_dark_color(code, lv_color_hex(0x000000));
+        lv_qrcode_set_light_color(code, lv_color_hex(0xffffff));
+        lv_qrcode_update(code, ps->approve_url, (uint32_t)strlen(ps->approve_url));
+        /* Quiet zone: a white border so phone cameras find the code. */
+        lv_obj_set_style_border_color(code, lv_color_hex(0xffffff), 0);
+        lv_obj_set_style_border_width(code, big ? 16 : 6, 0);
+    }
+#else
+    (void)qr;
+#endif
+    snprintf(s_pview_code, sizeof(s_pview_code), "%s", ps->user_code);
+}
+
+static void pair_tick(bool portal)
+{
+    galah_pair_status_t ps;
+    uint32_t seq = galah_pair_status(&ps);
+    if (portal || ps.phase == GALAH_PAIR_OFF) {
+        destroy_pair_view(); /* the Wi-Fi setup view comes first */
+        s_pseq = UINT32_MAX;
+        return;
+    }
+    if (seq == s_pseq && s_pview != NULL) {
+        return;
+    }
+    s_pseq = seq;
+    if (s_pview == NULL || strcmp(s_pview_code, ps.user_code) != 0) {
+        build_pair_view(&ps);
+    }
+    if (s_pstatus != NULL) {
+        uint32_t color = ps.phase == GALAH_PAIR_PAIRED ? COL_OK : ps.phase == GALAH_PAIR_RETRY ? COL_BAD : COL_BUSY;
+        lv_label_set_text(s_pstatus, ps.message);
+        lv_obj_set_style_text_color(s_pstatus, lv_color_hex(color), 0);
+    }
+}
+
 void ui_wifi_tick(void)
 {
     if (s_want_dialog) {
@@ -378,17 +537,18 @@ void ui_wifi_tick(void)
     s_poll_at = now;
     wifi_setup_status_t st;
     uint32_t seq = wifi_setup_status(&st);
-    if (seq == s_seq) {
-        return;
+    if (seq != s_seq) {
+        s_seq = seq;
+        s_portal_up = st.portal;
+        if (!st.portal) {
+            destroy_view();
+        } else {
+            if (s_view == NULL || strcmp(s_view_pass, st.ap_pass) != 0 || s_view_creds != st.has_credentials) {
+                build_view(&st);
+            }
+            refresh_status(&st);
+        }
     }
-    s_seq = seq;
-    if (!st.portal) {
-        destroy_view();
-        return;
-    }
-    if (s_view == NULL || strcmp(s_view_pass, st.ap_pass) != 0 || s_view_creds != st.has_credentials) {
-        build_view(&st);
-    }
-    refresh_status(&st);
     memset(&st, 0, sizeof(st));
+    pair_tick(s_portal_up);
 }

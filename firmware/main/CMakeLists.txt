@@ -28,7 +28,7 @@ if(WEATHER_BOARD STREQUAL "jc1060p470")
         set(P4_STATION "station.c")
     endif()
     idf_component_register(SRCS "p4_main.c" "ui_7in.c" "ui_photos.c" "photo_embedded.c" ${P4_STATION}
-                                "photo_sd.c" "photo_galah.c" "photo_match.c" "ota.c" "moon.c" "wifi_setup.c" "wifi_portal.c" "ui_wifi.c" ${UI_FONTS}
+                                "photo_sd.c" "photo_galah.c" "photo_match.c" "ota.c" "galah_pair.c" "moon.c" "wifi_setup.c" "wifi_portal.c" "ui_wifi.c" ${UI_FONTS}
                            INCLUDE_DIRS "."
                            PRIV_INCLUDE_DIRS "../boards/jc1060p470"
                            EMBED_FILES ${UI_PNGS} ${UI_JPGS}
@@ -47,7 +47,7 @@ if(WEATHER_BOARD STREQUAL "jc1060p470")
         target_compile_definitions(${COMPONENT_LIB} PRIVATE UI_SNAPSHOT_DEBUG)
     endif()
 elseif(WEATHER_BOARD STREQUAL "jc4827w543")
-    idf_component_register(SRCS "app_main.c" "station.c" "ui.c" "ui_wifi.c" "wifi_setup.c" "wifi_portal.c" "ota.c" "moon.c"
+    idf_component_register(SRCS "app_main.c" "station.c" "ui.c" "ui_wifi.c" "wifi_setup.c" "wifi_portal.c" "ota.c" "galah_pair.c" "moon.c"
                            INCLUDE_DIRS "."
                            REQUIRES esp_lcd_nv3041a esp_lcd spi_flash esp_psram esp_timer driver
                                     lvgl esp_lcd_touch esp_lcd_touch_gt911

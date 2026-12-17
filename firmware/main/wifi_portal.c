@@ -11,6 +11,7 @@
 #include "freertos/task.h"
 #include "lwip/sockets.h"
 #include "sdkconfig.h"
+#include "galah_pair.h"
 #include "wifi_setup.h"
 
 #if CONFIG_WEATHER_WIFI_SETUP
@@ -57,6 +58,11 @@ static const char PAGE[] =
     "<button class=\"go\" id=\"save\" type=\"submit\">Save and connect</button>\n"
     "</form>\n"
     "<div id=\"msg\"></div>\n"
+    "<div id=\"pair\" style=\"display:none;margin-top:2rem\">\n"
+    "<h1>galah photos</h1>\n"
+    "<p id=\"pairtxt\"></p>\n"
+    "<button class=\"go\" id=\"pairgo\" type=\"button\">Pair with galah</button>\n"
+    "</div>\n"
     "</main><script>\n"
     "var $=function(i){return document.getElementById(i)},polling=null,misses=0,ap='';\n"
     "function esc(s){var d=document.createElement('div');d.textContent=s;return d.innerHTML}\n"
@@ -83,6 +89,12 @@ static const char PAGE[] =
     "$('save').disabled=true;show('Sending&hellip;');\n"
     "fetch('/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ssid:s,pass:p})}).then(function(r){\n"
     "if(!r.ok)throw r;misses=0;polling=setInterval(poll,1000);poll()}).catch(function(){$('save').disabled=false;show('The panel is busy. Wait a moment and try again.','bad')})};\n"
+    "fetch('/status',{cache:'no-store'}).then(function(r){return r.json()}).then(function(j){if(!j.galah)return;$('pair').style.display='block';\n"
+    "$('pairtxt').textContent=j.paired?'This panel has its own galah token. Pair again to replace it.':'Give this panel its own galah token instead of the shared frame token.';\n"
+    "$('pairgo').textContent=j.paired?'Re-pair panel':'Pair with galah'}).catch(function(){});\n"
+    "$('pairgo').onclick=function(){$('pairgo').disabled=true;fetch('/pair',{method:'POST'}).then(function(r){if(!r.ok)throw r;\n"
+    "show('The panel closes this hotspot and shows a QR code. Rejoin your home Wi-Fi, then scan the code with your phone to approve the panel in galah.','ok')}).catch(function(){\n"
+    "$('pairgo').disabled=false;show('The panel is not on your home Wi-Fi yet. Connect it first, then pair.','bad')})};\n"
     "scan();\n"
     "</script></body></html>\n";
 
@@ -230,7 +242,29 @@ static esp_err_t status_get(httpd_req_t *req)
     cJSON_AddStringToObject(root, "message", st.message);
     cJSON_AddStringToObject(root, "target", s_target);
     cJSON_AddBoolToObject(root, "connected", st.sta_connected);
+    cJSON_AddBoolToObject(root, "galah", galah_configured());
+    cJSON_AddBoolToObject(root, "paired", galah_token_kind() == GALAH_TOKEN_PANEL);
     return send_json(req, root);
+}
+
+/* "Pair with galah": close the hotspot and show the pairing QR code. Needs the
+ * home network (the phone approves the panel on galah's admin page). */
+static esp_err_t pair_post(httpd_req_t *req)
+{
+    if (!from_hotspot(req)) {
+        return refuse(req);
+    }
+    wifi_setup_status_t st;
+    wifi_setup_status(&st);
+    bool ok = galah_configured() && st.sta_connected;
+    memset(&st, 0, sizeof(st));
+    if (!ok) {
+        httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "not on the home network");
+        return ESP_OK;
+    }
+    galah_pair_request(true);
+    httpd_resp_set_type(req, "application/json");
+    return httpd_resp_sendstr(req, "{\"ok\":true}");
 }
 
 static esp_err_t save_post(httpd_req_t *req)
@@ -380,6 +414,7 @@ esp_err_t wifi_portal_start(uint32_t ap_ip)
         {.uri = "/scan", .method = HTTP_GET, .handler = scan_get},
         {.uri = "/status", .method = HTTP_GET, .handler = status_get},
         {.uri = "/save", .method = HTTP_POST, .handler = save_post},
+        {.uri = "/pair", .method = HTTP_POST, .handler = pair_post},
         {.uri = "/*", .method = HTTP_GET, .handler = redirect_get},
     };
     for (size_t i = 0; i < sizeof(uris) / sizeof(uris[0]); i++) {

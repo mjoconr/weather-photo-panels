@@ -25,6 +25,9 @@
  * (1024x600). Leave unset to use the microSD card or the embedded samples. */
 /* #define GALAH_URL          "https://galah.example.com" */
 /* #define GALAH_FRAME_TOKEN  "your-frame-token" */
+/* GALAH_FRAME_TOKEN is optional: without it the panel shows a QR code to
+ * pair with galah and keeps its own token in flash (firmware/README.md,
+ * "Pairing with galah"). A paired token wins over GALAH_FRAME_TOKEN. */
 
 /* Optional: over-the-air updates from galah. With GALAH_URL and
  * GALAH_FRAME_TOKEN set, the panel asks galah for new firmware after Wi-Fi

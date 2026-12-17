@@ -1,6 +1,7 @@
 #include <inttypes.h>
 #include <string.h>
 
+#include "galah_pair.h"
 #include "ota.h"
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
@@ -487,6 +488,7 @@ void app_main(void)
         abort();
     }
     station_start();
+    galah_pair_start(); /* galah token and pairing */
     ota_start(); /* after Wi-Fi and NVS are up */
 }
 

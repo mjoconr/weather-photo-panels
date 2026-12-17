@@ -7,8 +7,8 @@
  *
  * ota_start() runs the health check of a freshly updated app and starts the
  * update check. Settings come from the gitignored wifi_secret.h (GALAH_URL,
- * GALAH_FRAME_TOKEN, optional GALAH_OTA_CHANNEL); without GALAH_URL and a
- * token the update check is off, but a pending app is still verified. */
+ * optional GALAH_OTA_CHANNEL) and the token from galah_pair.h; without
+ * GALAH_URL the update check is off, but a pending app is still verified. */
 void ota_start(void);
 
 /* Called from the UI task on every tick: proves the UI is alive for the

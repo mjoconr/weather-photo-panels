@@ -238,6 +238,27 @@ which galah shows under **/admin/firmware**. The check is off unless
 - Images are not signed yet: HTTPS to galah and the SHA-256 check guard the
   download.
 
+## Pairing with galah (the panel's own token)
+
+A panel can use its own revocable galah token instead of the frame's shared
+`GALAH_FRAME_TOKEN`. The token used for photos and updates is the panel's own
+(saved in NVS) when it has one, otherwise `GALAH_FRAME_TOKEN`, so panels
+flashed before pairing keep working.
+
+- **New panel:** set only `GALAH_URL` in `wifi_secret.h`. Once it is on Wi-Fi
+  it shows **Pair with galah** with a QR code and a code like `ABCD-EFGH`.
+- **Running panel:** hold the screen for 5 seconds and tap **Pair galah**
+  (or **Re-pair galah**), or tap **Pair with galah** on the setup hotspot
+  page (192.168.4.1). Wi-Fi settings are kept.
+- **Revoked token:** when galah answers 401 the panel stops using that token
+  and shows the pairing screen.
+
+Scan the QR code with a phone on the home network: it opens galah's
+*Panels* page, where you pick the frame and approve. The panel checks every
+4 seconds, saves its token and loads photos. An expired or rejected code is
+replaced by itself; **New code** gets one at once and **Close** hides the
+screen until the next restart or request. The token is never logged.
+
 ## Optional: build from a VM agent
 
 [../docs/BUILD-MCP-HANDOFF.md](../docs/BUILD-MCP-HANDOFF.md) describes how an

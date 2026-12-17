@@ -6,7 +6,8 @@
  *
  * Update check, after Wi-Fi is up and then every OTA_CHECK_MS:
  *   GET {GALAH_URL}/api/v1/firmware/{board}/latest?channel=..&current=..&slot=..&state=..&device=..
- *   (bearer GALAH_FRAME_TOKEN). The query is also the panel's report to galah.
+ *   (bearer token from galah_pair.c: the panel's own token, or GALAH_FRAME_TOKEN).
+ *   The query is also the panel's report to galah. HTTP 401 starts pairing.
  *   200 {"version","url","size","sha256"} or 204 (nothing published).
  * The update is taken when the offered version is newer (versions start with
  * a UTC build stamp, YYYYMMDDHHMM, see firmware/CMakeLists.txt) and it is not
@@ -38,6 +39,7 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "galah_pair.h"
 #include "lvgl.h"
 #include "mbedtls/build_info.h"
 #include "nvs.h"
@@ -86,7 +88,7 @@ static volatile note_t s_note = NOTE_NONE;
 static volatile int s_percent = -1;
 static volatile int64_t s_note_until_us;
 static char s_base[160];
-static char s_auth[200];
+static TaskHandle_t s_ota_task;
 static char s_device[13];
 static char s_state[12] = "valid";
 
@@ -223,7 +225,13 @@ static int fetch_manifest(manifest_t *m)
     if (c == NULL) {
         return -1;
     }
-    esp_http_client_set_header(c, "Authorization", s_auth);
+    char auth[200];
+    if (!galah_auth_header(auth, sizeof(auth))) {
+        esp_http_client_cleanup(c);
+        return -1; /* no token yet: pairing */
+    }
+    esp_http_client_set_header(c, "Authorization", auth);
+    memset(auth, 0, sizeof(auth));
     int ret = -1;
     char body[1024];
     int len = 0;
@@ -260,6 +268,9 @@ static int fetch_manifest(manifest_t *m)
             cJSON_Delete(root);
         } else {
             ESP_LOGW(TAG, "manifest: HTTP %d", status);
+            if (status == 401) {
+                galah_token_refused();
+            }
         }
         if (status == 200 || status == 204) {
             s_galah_ok = true;
@@ -348,7 +359,13 @@ static bool install(const manifest_t *m)
     if (c == NULL) {
         return false;
     }
-    esp_http_client_set_header(c, "Authorization", s_auth);
+    char auth[200];
+    if (!galah_auth_header(auth, sizeof(auth))) {
+        esp_http_client_cleanup(c);
+        return false;
+    }
+    esp_http_client_set_header(c, "Authorization", auth);
+    memset(auth, 0, sizeof(auth));
     uint8_t *buf = malloc(OTA_CHUNK);
     esp_ota_handle_t h = 0;
     bool begun = false;
@@ -511,7 +528,14 @@ static void ota_task(void *arg)
         } else if (r == 0) {
             ESP_LOGI(TAG, "no firmware published for %s", WEATHER_BOARD_ID);
         }
-        vTaskDelay(pdMS_TO_TICKS(wait));
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(wait)); /* a new galah token wakes it early */
+    }
+}
+
+static void ota_token_changed(void)
+{
+    if (s_ota_task != NULL) {
+        xTaskNotifyGive(s_ota_task);
     }
 }
 
@@ -523,19 +547,16 @@ void ota_start(void)
     uint8_t mac[6] = {0};
     esp_read_mac(mac, ESP_MAC_BASE);
     snprintf(s_device, sizeof(s_device), "%02x%02x%02x%02x%02x%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
-    bool galah_on = GALAH_URL[0] != '\0' && GALAH_FRAME_TOKEN[0] != '\0';
+    /* The token comes from galah_pair.c (the panel's own, or the frame token). */
+    bool galah_on = galah_configured();
     if (galah_on) {
-        snprintf(s_base, sizeof(s_base), "%s", GALAH_URL);
-        size_t l = strlen(s_base);
-        while (l > 0 && s_base[l - 1] == '/') {
-            s_base[--l] = 0;
-        }
-        snprintf(s_auth, sizeof(s_auth), "Bearer %s", GALAH_FRAME_TOKEN);
+        snprintf(s_base, sizeof(s_base), "%s", galah_base_url());
+        galah_on_token_change(ota_token_changed);
         ESP_LOGI(TAG, "update check on (%s channel)", GALAH_OTA_CHANNEL);
     } else {
-        ESP_LOGI(TAG, "update check off (GALAH_URL / GALAH_FRAME_TOKEN not set in wifi_secret.h)");
+        ESP_LOGI(TAG, "update check off (GALAH_URL not set in wifi_secret.h)");
     }
-    if (xTaskCreate(ota_task, "ota", 8192, (void *)(uintptr_t)galah_on, 2, NULL) != pdPASS) {
+    if (xTaskCreate(ota_task, "ota", 8192, (void *)(uintptr_t)galah_on, 2, &s_ota_task) != pdPASS) {
         ESP_LOGE(TAG, "ota task failed");
     }
 }

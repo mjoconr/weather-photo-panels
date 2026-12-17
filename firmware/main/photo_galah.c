@@ -2,7 +2,8 @@
  *
  * Settings come from the gitignored wifi_secret.h:
  *   #define GALAH_URL          "https://galah.example.com"
- *   #define GALAH_FRAME_TOKEN  "..."      (a frame token; sent as a bearer token)
+ *   #define GALAH_FRAME_TOKEN  "..."      (optional: the frame's shared token; a
+ *                                          paired panel uses its own, galah_pair.h)
  * Without both, galah is off and photos come from the microSD or the
  * embedded samples.
  *
@@ -37,6 +38,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "photo_match.h"
+#include "galah_pair.h"
 #include "sdkconfig.h"
 #include "wifi_setup.h"
 
@@ -86,7 +88,6 @@ static uint32_t s_clock;
 static SemaphoreHandle_t s_lock;
 static TaskHandle_t s_task;
 static char s_base[160];
-static char s_auth[200];
 
 /* What the UI wants (written by get(), read by the task). */
 static bool s_want_known;
@@ -121,7 +122,13 @@ static int http_get(const char *url, uint8_t **out, size_t max)
     if (c == NULL) {
         return -1;
     }
-    esp_http_client_set_header(c, "Authorization", s_auth);
+    char auth[200];
+    if (!galah_auth_header(auth, sizeof(auth))) {
+        esp_http_client_cleanup(c);
+        return -1; /* no token yet: pairing */
+    }
+    esp_http_client_set_header(c, "Authorization", auth);
+    memset(auth, 0, sizeof(auth));
     int total = -1;
     uint8_t *buf = NULL;
     if (esp_http_client_open(c, 0) == ESP_OK) {
@@ -160,6 +167,9 @@ static int http_get(const char *url, uint8_t **out, size_t max)
             }
         } else {
             ESP_LOGW(TAG, "HTTP %d%s", status, clen >= (int64_t)max ? " (too large)" : "");
+            if (status == 401) {
+                galah_token_refused();
+            }
         }
         esp_http_client_close(c);
     } else {
@@ -686,13 +696,20 @@ static void galah_task(void *arg)
 
 bool photo_galah_configured(void)
 {
-    return GALAH_URL[0] != '\0' && GALAH_FRAME_TOKEN[0] != '\0';
+    return galah_configured(); /* the token may come later, from pairing */
+}
+
+static void token_changed(void)
+{
+    if (s_task != NULL) {
+        xTaskNotifyGive(s_task);
+    }
 }
 
 bool photo_galah_start(void)
 {
     if (!photo_galah_configured()) {
-        ESP_LOGI(TAG, "galah not configured (GALAH_URL / GALAH_FRAME_TOKEN in wifi_secret.h)");
+        ESP_LOGI(TAG, "galah not configured (GALAH_URL in wifi_secret.h)");
         return false;
     }
     snprintf(s_base, sizeof(s_base), "%s", GALAH_URL);
@@ -700,8 +717,8 @@ bool photo_galah_start(void)
     while (l > 0 && s_base[l - 1] == '/') {
         s_base[--l] = 0;
     }
-    snprintf(s_auth, sizeof(s_auth), "Bearer %s", GALAH_FRAME_TOKEN);
     s_lock = xSemaphoreCreateMutex();
+    galah_on_token_change(token_changed);
     if (s_lock == NULL || xTaskCreate(galah_task, "photo_galah", 8192, NULL, 3, &s_task) != pdPASS) {
         ESP_LOGE(TAG, "galah task failed");
         return false;

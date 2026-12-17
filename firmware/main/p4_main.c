@@ -29,6 +29,7 @@
 #include "freertos/task.h"
 #include "lvgl.h"
 #include "station.h"
+#include "galah_pair.h"
 #include "photo_galah.h"
 #include "photo_sd.h"
 #include "wifi_setup.h"
@@ -356,6 +357,7 @@ void app_main(void)
     /* microSD before Wi-Fi: both use the SDMMC controller (slots 0 and 1). */
     photo_sd_start();
     station_start(); /* starts Wi-Fi */
+    galah_pair_start(); /* galah token and pairing, before its users */
     photo_galah_start();
     ota_start(); /* after Wi-Fi and NVS are up */
     backlight_set(BACKLIGHT_PERCENT);
