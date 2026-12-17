@@ -86,6 +86,17 @@
   function minutesOf(s, dflt) { var m = /^(\d{1,2}):(\d{2})/.exec(s || ""); return m ? parseInt(m[1], 10) * 60 + parseInt(m[2], 10) : dflt; }
 
   function forecastDays() { var f = state.data && state.data.forecast; return (f && Array.isArray(f.days)) ? f.days : []; }
+  // True when more than half of the next 12 hours falls between sunset and sunrise.
+  function outlookMostlyNight() {
+    var sun = (state.data && state.data.sun) || {};
+    var rise = minutesOf(sun.rise, 6 * 60), set = minutesOf(sun.set, 20 * 60);
+    var p = nowParts(), cur = p.h * 60 + p.m, dark = 0;
+    for (var m = 0; m < 12 * 60; m += 10) {
+      var t = (cur + m) % (24 * 60);
+      if (t < rise || t >= set) dark++;
+    }
+    return dark * 2 > 12 * 6;
+  }
   function isNight() {
     var sun = (state.data && state.data.sun) || {};
     var p = nowParts(), t = p.h * 60 + p.m;
@@ -127,6 +138,7 @@
     if (kind === "sun") return o + sun + "</svg>";
     if (kind === "moon") return o + '<path d="M62 14a36 36 0 1 0 24 52A30 30 0 0 1 62 14z" fill="#F3E9B5"/><circle cx="24" cy="22" r="2" fill="#fff"/><circle cx="82" cy="30" r="1.6" fill="#fff"/></svg>';
     if (kind === "partly") return o + '<g transform="translate(-14 -14) scale(0.8)">' + sun + "</g>" + '<g transform="translate(8 10) scale(0.9)">' + cloud + "</g></svg>";
+    if (kind === "partlynight") return o + '<g transform="translate(-14 -14) scale(0.8)">' + '<path d="M62 14a36 36 0 1 0 24 52A30 30 0 0 1 62 14z" fill="#F3E9B5"/><circle cx="24" cy="22" r="2" fill="#fff"/><circle cx="82" cy="30" r="1.6" fill="#fff"/>' + "</g>" + '<g transform="translate(8 10) scale(0.9)">' + cloud + "</g></svg>";
     if (kind === "cloud") return o + cloud + "</svg>";
     if (kind === "rain") return o + '<g transform="translate(0 -8)">' + cloud + '</g><g stroke="#7CC8FF" stroke-width="5" stroke-linecap="round"><line x1="34" y1="72" x2="28" y2="88"/><line x1="52" y1="72" x2="46" y2="88"/><line x1="70" y1="72" x2="64" y2="88"/></g></svg>';
     return o + '<g transform="translate(0 -10)">' + cloud.replace("#E4E9F0", "#B9C2CF") + '</g><path d="M52 58L38 80h12l-6 16 20-26H52l6-12z" fill="#FFD24A"/></svg>';
@@ -349,7 +361,12 @@
   function outlookStrip(o) {
     return '<div class="outlook icons ' + o.cls + '" role="img" aria-label="Next 12 h outlook: ' + esc(o.text) + '"><span class="lbl">Next 12 h</span>' +
       OUTLOOK_ICONS.map(function (it) {
-        return '<span class="fi' + (it.key === o.text ? " on" : "") + '">' + icon(it.icon, 60) + "</span>";
+        // When most of the next 12 h is after sunset / before sunrise, the sunny
+        // and partly-cloudy icons use their night versions.
+        var night = outlookMostlyNight(), ic = it.icon;
+        if (night && ic === "sun") ic = "moon";
+        if (night && ic === "partly") ic = "partlynight";
+        return '<span class="fi' + (it.key === o.text ? " on" : "") + '">' + icon(ic, 60) + "</span>";
       }).join("") +
       '<span class="ta ' + o.cls + '">' + o.arrow + "</span></div>";
   }

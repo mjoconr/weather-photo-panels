@@ -65,13 +65,13 @@ static const char *COMPASS[] = {"N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE"
 
 typedef enum { SCENE_SUNNY, SCENE_CLOUDY, SCENE_RAIN, SCENE_STORM, SCENE_NIGHT } scene_t;
 /* Same order as the ICONS() list below. */
-typedef enum { ICON_SUN, ICON_MOON, ICON_PARTLY, ICON_CLOUD, ICON_RAIN, ICON_STORM, ICON_COUNT } icon_t;
+typedef enum { ICON_SUN, ICON_MOON, ICON_PARTLY, ICON_CLOUD, ICON_RAIN, ICON_STORM, ICON_PARTLYNIGHT, ICON_COUNT } icon_t;
 
 /* ---- embedded PNG icons ----------------------------------------------- */
 #define EMB(sym)                                                              \
     extern const uint8_t emb_##sym##_s[] asm("_binary_" #sym "_start");       \
     extern const uint8_t emb_##sym##_e[] asm("_binary_" #sym "_end");
-#define ICONS(X) X(sun) X(moon) X(partly) X(cloud) X(rain) X(storm)
+#define ICONS(X) X(sun) X(moon) X(partly) X(cloud) X(rain) X(storm) X(partlynight)
 #define X(k) EMB(icon_##k##_120_png) EMB(icon_##k##_74_png)
 ICONS(X)
 #undef X
@@ -1626,6 +1626,37 @@ static void arrow_text(const weather_t *wx, char *word, size_t wn, char *arrow, 
 }
 
 
+/* True when more than half of the next 12 hours falls between sunset and sunrise. */
+static bool outlook_mostly_night(const weather_t *wx)
+{
+    int rise = minutes_of(wx->sun_rise);
+    int set = minutes_of(wx->sun_set);
+    if (rise < 0) {
+        rise = 6 * 60;
+    }
+    if (set < 0) {
+        set = 20 * 60;
+    }
+    int cur = -1;
+    struct tm tm;
+    if (local_time(&tm)) {
+        cur = tm.tm_hour * 60 + tm.tm_min;
+    } else {
+        cur = minutes_of(wx->iso_clock);
+    }
+    if (cur < 0) {
+        return is_night(wx);
+    }
+    int dark = 0;
+    for (int m = 0; m < 12 * 60; m += 10) {
+        int t = (cur + m) % (24 * 60);
+        if (t < rise || t >= set) {
+            dark++;
+        }
+    }
+    return dark * 2 > 12 * 6;
+}
+
 /* Next 12 h outlook from the 3 h pressure change (same thresholds as the preview). */
 static void update_outlook(const weather_t *wx)
 {
@@ -1654,6 +1685,12 @@ static void update_outlook(const weather_t *wx)
         arrow = "\xE2\x86\x93";
         col = storm ? 0xffd166 : COL_FALL;
     }
+    /* The outlook covers the next 12 h. When most of that span is after sunset
+     * and before sunrise, the sunny and partly-cloudy icons show their night
+     * versions (moon, moon behind cloud), even if it is still light now. */
+    bool night = outlook_mostly_night(wx);
+    lv_image_set_src(o_icon[0], &s_icon[night ? ICON_MOON : ICON_SUN][1]);
+    lv_image_set_src(o_icon[1], &s_icon[night ? ICON_PARTLYNIGHT : ICON_PARTLY][1]);
     for (int i = 0; i < 5; ++i) {
         bool on = i == lit;
         lv_obj_set_style_image_opa(o_icon[i], on ? 255 : 66, 0);
