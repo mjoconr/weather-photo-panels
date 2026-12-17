@@ -22,14 +22,15 @@ const (
 // frameHandler is an API handler that already knows which frame the bearer token is.
 type frameHandler func(w http.ResponseWriter, r *http.Request, f store.Frame)
 
-// requireToken maps the bearer token to its frame (every frame has its own token; the
-// first frame carries the pre-frames device token, so old firmware keeps working).
+// requireToken maps the bearer token to its frame: a paired panel's own token (see
+// pairing.go), or a frame's shared token (every frame has its own; the first frame
+// carries the pre-frames device token, so old firmware keeps working).
 func (s *Server) requireToken(next frameHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		var f store.Frame
 		if ok {
-			f, ok = s.Store.FrameByToken(r.Context(), strings.TrimSpace(got))
+			f, ok = s.Store.FrameForToken(r.Context(), strings.TrimSpace(got))
 		}
 		if !ok {
 			if n, _ := s.Store.Frames(r.Context()); len(n) == 0 {

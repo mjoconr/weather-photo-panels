@@ -10,6 +10,7 @@
 //	GET  /api/v1/photos/{id}.jpg    bearer token required
 //	GET  /api/v1/firmware/{board}/latest      bearer token; panel OTA manifest (firmware.go)
 //	GET  /api/v1/firmware/{board}/{id}.bin    bearer token; panel OTA image
+//	POST /api/v1/pair/request, /api/v1/pair/poll  no token; panel pairing (pairing.go)
 //	     /admin ...                 server-rendered admin UI
 package web
 
@@ -120,6 +121,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/photos/{file}", s.requireToken(s.apiPhotoFile))
 	mux.HandleFunc("GET /api/v1/firmware/{board}/latest", s.requireToken(s.apiFirmwareLatest))
 	mux.HandleFunc("GET /api/v1/firmware/{board}/{file}", s.requireToken(s.apiFirmwareFile))
+	mux.HandleFunc("POST /api/v1/pair/request", s.apiPairRequest)
+	mux.HandleFunc("POST /api/v1/pair/poll", s.apiPairPoll)
 
 	mux.HandleFunc("GET /admin", s.admin(s.adminIndex))
 	mux.HandleFunc("GET /admin/{$}", s.admin(s.adminIndex))
@@ -135,6 +138,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST "+pathFirmware+"/{id}/promote", s.admin(s.adminFirmwarePromote))
 	mux.HandleFunc("POST "+pathFirmware+"/{id}/delete", s.admin(s.adminFirmwareDelete))
 	mux.HandleFunc("POST "+pathFirmware+"/panels/channel", s.admin(s.adminFirmwarePanelChannel))
+	mux.HandleFunc("GET "+pathPair, s.admin(s.adminPairPage))
+	mux.HandleFunc("POST "+pathPair+"/approve", s.admin(s.adminPairApprove))
+	mux.HandleFunc("POST "+pathPair+"/reject", s.admin(s.adminPairReject))
+	mux.HandleFunc("POST "+pathPair+"/revoke", s.admin(s.adminPairRevoke))
+	mux.HandleFunc("POST "+pathPair+"/delete", s.admin(s.adminPairDelete))
 	mux.HandleFunc("GET /admin/photos/{id}/info", s.admin(s.adminPhotoInfo))
 	mux.HandleFunc("POST "+pathFrames, s.admin(s.adminFrameCreate))
 	mux.HandleFunc("POST "+pathFrames+"/{id}/rename", s.admin(s.adminFrameRename))

@@ -39,7 +39,8 @@ func DSN(path string) string {
 
 // Store wraps the galah SQLite database.
 type Store struct {
-	db *sql.DB
+	db  *sql.DB
+	now func() time.Time // nil = time.Now (tests set it with SetClock)
 }
 
 // Photo is one row of the photos table.
@@ -166,6 +167,9 @@ func (s *Store) migrate(ctx context.Context) error {
 	}
 	if err := s.migrateFirmware(ctx); err != nil {
 		return fmt.Errorf("migrate firmware: %w", err)
+	}
+	if err := s.migratePanels(ctx); err != nil {
+		return fmt.Errorf("migrate panel pairing: %w", err)
 	}
 	if err := s.migrateGroupAccounts(ctx); err != nil {
 		return fmt.Errorf("migrate group accounts: %w", err)

@@ -318,3 +318,19 @@ Panels use their frame token:
   both the channel the panel reports and the one assigned to it. Reports
   without a panel id (the blank row) cannot be assigned a channel.
 - `GET /api/v1/firmware/{board}/{id}.bin` is the image.
+
+### Pairing a panel (its own token)
+
+A panel can get its own revocable token instead of its frame's shared token.
+The panel calls `POST /api/v1/pair/request` with `{"device","board"}` (no
+token) and shows the returned `approve_url` as a QR code, with `user_code` as
+text. Scanning it with a phone on the LAN or VPN opens **/admin/pair** (the
+*Panels* page) at that request; pick the frame, optionally a label, and
+*Approve* (or *Reject*). The panel polls `POST /api/v1/pair/poll` with
+`{"request_id","poll_secret"}` and gets `{"status":"pending"}` until then,
+and once `{"status":"approved","token","frame_id","frame_name"}`. Requests
+and unclaimed approvals expire after 10 minutes, at most 20 can wait at once,
+and the token is minted at pickup with only its SHA-256 stored. *Panels* lists
+paired panels with when each last used its token, and *Revoke* stops one at
+once. Frames' shared tokens keep working alongside panel tokens until every
+panel is paired; regenerate a frame's token afterwards to retire it.
