@@ -21,7 +21,8 @@
 <h3>Panels</h3>
 {{range .Firmware.Devices}}
 <div class="item"><span class="grow"><strong>{{.Frame}} &middot; {{.Board}}</strong>
-<small>runs {{.Version}} from {{.Slot}} ({{.State}}) &middot; {{.Channel}} &middot; last asked {{.When}}{{if .Device}} &middot; {{.Device}}{{end}}</small></span>
+<small>runs {{.Version}} from {{.Slot}} ({{.State}}) &middot; reports {{if .Channel}}{{.Channel}}{{else}}&mdash;{{end}}{{if .Device}} &middot; assigned {{if .Override}}{{.Override}}{{else}}Default{{end}}{{end}} &middot; last asked {{.When}}{{if .Device}} &middot; {{.Device}}{{end}}</small></span>
+{{if .Device}}<form method="post" action="/admin/firmware/panels/channel"><input type="hidden" name="frame" value="{{.FrameID}}"><input type="hidden" name="board" value="{{.Board}}"><input type="hidden" name="device" value="{{.Device}}"><label>Channel <select name="channel"><option value="default"{{if not .Override}} selected{{end}}>Default</option><option value="stable"{{if eq .Override "stable"}} selected{{end}}>stable</option><option value="test"{{if eq .Override "test"}} selected{{end}}>test</option></select></label> <button type="submit">Set</button></form>{{end}}
 {{if .Behind}}<span class="pill">offered {{.Offered}}</span>{{else}}<span class="pill">up to date</span>{{end}}
 </div>
 {{else}}

@@ -120,13 +120,24 @@ func (s *Server) apiFirmwareLatest(w http.ResponseWriter, r *http.Request, f sto
 		return "?"
 	}
 	ctx := r.Context()
-	fw, ok, err := s.Store.LatestFirmware(ctx, board, channel)
+	device := strings.ToLower(clean(q.Get("device"), deviceRe))
+	// A channel set for this panel in /admin/firmware wins over the one it reports.
+	effective := channel
+	if device != "" && device != "?" {
+		ov, err := s.Store.DeviceChannelOverride(ctx, f.ID, board, device)
+		if err != nil {
+			s.Logf("firmware channel override: %v", err)
+		} else if ov != "" {
+			effective = ov
+		}
+	}
+	fw, ok, err := s.Store.LatestFirmware(ctx, board, effective)
 	if err != nil {
 		s.Logf("firmware latest: %v", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal"})
 		return
 	}
-	dev := store.FirmwareDevice{FrameID: f.ID, Board: board, Device: strings.ToLower(clean(q.Get("device"), deviceRe)),
+	dev := store.FirmwareDevice{FrameID: f.ID, Board: board, Device: device,
 		Version: clean(q.Get("current"), reportRe), Slot: clean(q.Get("slot"), reportRe), State: clean(q.Get("state"), reportRe),
 		Channel: channel}
 	if ok {
@@ -177,8 +188,9 @@ type firmwareRow struct {
 }
 
 type deviceRow struct {
-	Frame, Board, Device, Version, Slot, State, Channel, Offered, When string
-	Behind                                                             bool
+	FrameID, Frame, Board, Device, Version, Slot, State, Channel, Offered, When string
+	Override                                                                    string // "", "stable" or "test"
+	Behind                                                                      bool
 }
 
 type firmwarePage struct {
@@ -216,8 +228,8 @@ func (s *Server) adminFirmwarePage(w http.ResponseWriter, r *http.Request) {
 		if name == "" {
 			name = "(deleted frame)"
 		}
-		fp.Devices = append(fp.Devices, deviceRow{Frame: name, Board: v.Board, Device: v.Device, Version: v.Version,
-			Slot: v.Slot, State: v.State, Channel: v.Channel, Offered: v.Offered,
+		fp.Devices = append(fp.Devices, deviceRow{FrameID: v.FrameID, Frame: name, Board: v.Board, Device: v.Device, Version: v.Version,
+			Slot: v.Slot, State: v.State, Channel: v.Channel, Offered: v.Offered, Override: v.ChannelOverride,
 			When: v.SeenAt.In(s.loc).Format("2 Jan 2006 3:04 PM"), Behind: v.Offered != "" && v.Offered != v.Version})
 	}
 	d.Firmware = fp
@@ -277,6 +289,37 @@ func (s *Server) firmwareID(w http.ResponseWriter, r *http.Request) (int64, bool
 		return 0, false
 	}
 	return id, true
+}
+
+// adminFirmwarePanelChannel sets or clears (Default) the channel galah uses for one panel.
+func (s *Server) adminFirmwarePanelChannel(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		redirectTo(w, r, pathFirmware, "Could not read the form.", "")
+		return
+	}
+	frameID, board := r.FormValue("frame"), r.FormValue("board")
+	device := strings.ToLower(strings.TrimSpace(r.FormValue("device")))
+	channel := r.FormValue("channel")
+	if channel == "default" {
+		channel = ""
+	}
+	if device == "" || !deviceRe.MatchString(device) || !boardRe.MatchString(board) {
+		redirectTo(w, r, pathFirmware, "Choose a panel with an id.", "")
+		return
+	}
+	if !store.ValidChannelOverride(channel) {
+		redirectTo(w, r, pathFirmware, "Choose Default, stable or test.", "")
+		return
+	}
+	if err := s.Store.SetDeviceChannelOverride(r.Context(), frameID, board, device, channel); err != nil {
+		redirectTo(w, r, pathFirmware, "Could not set the channel: "+err.Error(), "")
+		return
+	}
+	label := channel
+	if label == "" {
+		label = "Default (the channel it reports)"
+	}
+	redirectTo(w, r, pathFirmware, fmt.Sprintf("Panel %s is set to %s.", device, label), "")
 }
 
 func (s *Server) adminFirmwareDelete(w http.ResponseWriter, r *http.Request) {

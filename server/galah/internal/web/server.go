@@ -134,6 +134,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST "+pathFirmware, s.admin(s.adminFirmwareUpload))
 	mux.HandleFunc("POST "+pathFirmware+"/{id}/promote", s.admin(s.adminFirmwarePromote))
 	mux.HandleFunc("POST "+pathFirmware+"/{id}/delete", s.admin(s.adminFirmwareDelete))
+	mux.HandleFunc("POST "+pathFirmware+"/panels/channel", s.admin(s.adminFirmwarePanelChannel))
 	mux.HandleFunc("GET /admin/photos/{id}/info", s.admin(s.adminPhotoInfo))
 	mux.HandleFunc("POST "+pathFrames, s.admin(s.adminFrameCreate))
 	mux.HandleFunc("POST "+pathFrames+"/{id}/rename", s.admin(s.adminFrameRename))

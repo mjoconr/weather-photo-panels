@@ -85,14 +85,25 @@ type FirmwareDevice struct {
 	Channel string
 	Offered string // version galah offered in its reply ("" = none)
 	SeenAt  time.Time
+	// ChannelOverride is the channel set for this panel in /admin/firmware:
+	// "" (Default: use the channel the panel reports), "stable" or "test".
+	ChannelOverride string
 }
+
+// ValidChannelOverride reports whether c may be stored as a panel's channel override
+// ("" = Default).
+func ValidChannelOverride(c string) bool { return c == "" || ValidChannel(c) }
 
 // ValidChannel reports whether c is a known channel.
 func ValidChannel(c string) bool { return c == ChannelStable || c == ChannelTest }
 
 func (s *Store) migrateFirmware(ctx context.Context) error {
-	_, err := s.db.ExecContext(ctx, schemaFirmware)
-	return err
+	if _, err := s.db.ExecContext(ctx, schemaFirmware); err != nil {
+		return err
+	}
+	// Per-panel channel set from /admin/firmware ("" = use the channel the panel reports).
+	// Added in place so existing databases keep every panel row.
+	return s.addColumn(ctx, "firmware_devices", "channel_override", "TEXT NOT NULL DEFAULT ''")
 }
 
 // AddFirmware stores an image and prunes old images of the same board and channel.
@@ -224,9 +235,52 @@ func (s *Store) RecordDevice(ctx context.Context, d FirmwareDevice) error {
 	return err
 }
 
+// DeviceChannelOverride returns the channel set for one panel in /admin/firmware
+// ("" = Default, or when the panel has never reported). A blank device id (reports
+// without a panel id share one placeholder row) never has an override.
+func (s *Store) DeviceChannelOverride(ctx context.Context, frameID, board, device string) (string, error) {
+	if device == "" {
+		return "", nil
+	}
+	var c string
+	err := s.db.QueryRowContext(ctx, `SELECT channel_override FROM firmware_devices WHERE frame_id = ? AND board = ? AND device = ?`,
+		frameID, board, device).Scan(&c)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if !ValidChannel(c) {
+		return "", nil
+	}
+	return c, nil
+}
+
+// SetDeviceChannelOverride sets (or with "" clears) the channel galah uses for one panel,
+// whatever channel the panel itself reports. Only a panel that has reported can be set.
+func (s *Store) SetDeviceChannelOverride(ctx context.Context, frameID, board, device, channel string) error {
+	device = strings.ToLower(strings.TrimSpace(device))
+	if device == "" {
+		return errors.New("a panel id is required")
+	}
+	if !ValidChannelOverride(channel) {
+		return fmt.Errorf("unknown channel %q", channel)
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE firmware_devices SET channel_override = ? WHERE frame_id = ? AND board = ? AND device = ?`,
+		channel, frameID, board, device)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // FirmwareDevices lists every panel's last report, most recent first.
 func (s *Store) FirmwareDevices(ctx context.Context) ([]FirmwareDevice, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT frame_id, board, device, version, slot, state, channel, offered, seen_at
+	rows, err := s.db.QueryContext(ctx, `SELECT frame_id, board, device, version, slot, state, channel, offered, seen_at, channel_override
 		FROM firmware_devices ORDER BY seen_at DESC`)
 	if err != nil {
 		return nil, err
@@ -236,7 +290,7 @@ func (s *Store) FirmwareDevices(ctx context.Context) ([]FirmwareDevice, error) {
 	for rows.Next() {
 		var d FirmwareDevice
 		var seen int64
-		if err := rows.Scan(&d.FrameID, &d.Board, &d.Device, &d.Version, &d.Slot, &d.State, &d.Channel, &d.Offered, &seen); err != nil {
+		if err := rows.Scan(&d.FrameID, &d.Board, &d.Device, &d.Version, &d.Slot, &d.State, &d.Channel, &d.Offered, &seen, &d.ChannelOverride); err != nil {
 			return nil, err
 		}
 		d.SeenAt = time.Unix(seen, 0).UTC()

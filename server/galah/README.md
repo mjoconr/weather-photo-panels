@@ -311,4 +311,10 @@ Panels use their frame token:
   or `204` when the board has no image. A panel on `test` gets the newest
   image of either channel. The query is the panel's report, shown under
   *Panels* on the same page.
+- Under *Panels*, each panel with an id has a **Channel** setting:
+  *Default* (use the channel the panel reports, as above), `stable` or
+  `test`. A set channel overrides the `channel=` the panel sends, so a panel
+  can be moved between test and stable without reflashing. The page shows
+  both the channel the panel reports and the one assigned to it. Reports
+  without a panel id (the blank row) cannot be assigned a channel.
 - `GET /api/v1/firmware/{board}/{id}.bin` is the image.
