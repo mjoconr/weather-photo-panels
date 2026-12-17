@@ -317,6 +317,10 @@ Panels use their frame token:
   can be moved between test and stable without reflashing. The page shows
   both the channel the panel reports and the one assigned to it. Reports
   without a panel id (the blank row) cannot be assigned a channel.
+- Each panel with an id has one row, whichever frame it uses, so moving a
+  panel to another frame keeps its row and its channel setting. Rows from
+  before this are merged on start. A paired panel's row shows its label.
+  Rows without a panel id have a *Remove* button.
 - `GET /api/v1/firmware/{board}/{id}.bin` is the image.
 
 ### Pairing a panel (its own token)
@@ -334,3 +338,5 @@ and the token is minted at pickup with only its SHA-256 stored. *Panels* lists
 paired panels with when each last used its token, and *Revoke* stops one at
 once. Frames' shared tokens keep working alongside panel tokens until every
 panel is paired; regenerate a frame's token afterwards to retire it.
+Each active paired panel has a frame list and *Switch frame* to move it to
+another frame without pairing again; its token keeps working.
