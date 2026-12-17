@@ -124,7 +124,7 @@ func (s *Server) apiFirmwareLatest(w http.ResponseWriter, r *http.Request, f sto
 	// A channel set for this panel in /admin/firmware wins over the one it reports.
 	effective := channel
 	if device != "" && device != "?" {
-		ov, err := s.Store.DeviceChannelOverride(ctx, f.ID, board, device)
+		ov, err := s.Store.DeviceChannelOverride(ctx, board, device)
 		if err != nil {
 			s.Logf("firmware channel override: %v", err)
 		} else if ov != "" {
@@ -189,6 +189,7 @@ type firmwareRow struct {
 
 type deviceRow struct {
 	FrameID, Frame, Board, Device, Version, Slot, State, Channel, Offered, When string
+	Label                                                                       string // from the panel's active paired token
 	Override                                                                    string // "", "stable" or "test"
 	Behind                                                                      bool
 }
@@ -222,6 +223,14 @@ func (s *Server) adminFirmwarePage(w http.ResponseWriter, r *http.Request) {
 	for _, f := range frames {
 		names[f.ID] = f.Name
 	}
+	labels := map[string]string{}
+	if toks, err := s.Store.PanelTokens(ctx); err == nil {
+		for _, t := range toks { // newest first; keep the newest active label per panel
+			if t.Active() && t.Label != "" && labels[t.DeviceID] == "" {
+				labels[t.DeviceID] = t.Label
+			}
+		}
+	}
 	devs, _ := s.Store.FirmwareDevices(ctx)
 	for _, v := range devs {
 		name := names[v.FrameID]
@@ -229,7 +238,7 @@ func (s *Server) adminFirmwarePage(w http.ResponseWriter, r *http.Request) {
 			name = "(deleted frame)"
 		}
 		fp.Devices = append(fp.Devices, deviceRow{FrameID: v.FrameID, Frame: name, Board: v.Board, Device: v.Device, Version: v.Version,
-			Slot: v.Slot, State: v.State, Channel: v.Channel, Offered: v.Offered, Override: v.ChannelOverride,
+			Slot: v.Slot, State: v.State, Channel: v.Channel, Offered: v.Offered, Override: v.ChannelOverride, Label: labels[v.Device],
 			When: v.SeenAt.In(s.loc).Format("2 Jan 2006 3:04 PM"), Behind: v.Offered != "" && v.Offered != v.Version})
 	}
 	d.Firmware = fp
@@ -297,7 +306,7 @@ func (s *Server) adminFirmwarePanelChannel(w http.ResponseWriter, r *http.Reques
 		redirectTo(w, r, pathFirmware, "Could not read the form.", "")
 		return
 	}
-	frameID, board := r.FormValue("frame"), r.FormValue("board")
+	board := r.FormValue("board")
 	device := strings.ToLower(strings.TrimSpace(r.FormValue("device")))
 	channel := r.FormValue("channel")
 	if channel == "default" {
@@ -311,7 +320,7 @@ func (s *Server) adminFirmwarePanelChannel(w http.ResponseWriter, r *http.Reques
 		redirectTo(w, r, pathFirmware, "Choose Default, stable or test.", "")
 		return
 	}
-	if err := s.Store.SetDeviceChannelOverride(r.Context(), frameID, board, device, channel); err != nil {
+	if err := s.Store.SetDeviceChannelOverride(r.Context(), board, device, channel); err != nil {
 		redirectTo(w, r, pathFirmware, "Could not set the channel: "+err.Error(), "")
 		return
 	}
@@ -320,6 +329,16 @@ func (s *Server) adminFirmwarePanelChannel(w http.ResponseWriter, r *http.Reques
 		label = "Default (the channel it reports)"
 	}
 	redirectTo(w, r, pathFirmware, fmt.Sprintf("Panel %s is set to %s.", device, label), "")
+}
+
+// adminFirmwarePanelRemove removes a report row from a panel without an id.
+func (s *Server) adminFirmwarePanelRemove(w http.ResponseWriter, r *http.Request) {
+	_ = r.ParseForm()
+	if err := s.Store.DeleteDeviceRow(r.Context(), r.PostForm.Get("frame"), r.PostForm.Get("board")); err != nil {
+		redirectTo(w, r, pathFirmware, "Not removed: "+err.Error(), "")
+		return
+	}
+	redirectTo(w, r, pathFirmware, "Removed the old report.", "")
 }
 
 func (s *Server) adminFirmwareDelete(w http.ResponseWriter, r *http.Request) {

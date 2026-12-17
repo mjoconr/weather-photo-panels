@@ -3,6 +3,7 @@ package web
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -123,8 +124,14 @@ type pendingPairRow struct {
 }
 
 type panelTokenRow struct {
-	ID, Label, Device, Board, Frame, Created, LastSeen, Revoked string
-	Active                                                      bool
+	ID, Label, Device, Board, FrameID, Frame, Created, LastSeen, Revoked string
+	Active                                                               bool
+	Frames                                                               []frameChoice
+}
+
+type frameChoice struct {
+	Value, Label string
+	Selected     bool
 }
 
 type pairingPage struct {
@@ -189,8 +196,14 @@ func (s *Server) adminPairPage(w http.ResponseWriter, r *http.Request) {
 		if frame == "" {
 			frame = "(deleted frame)"
 		}
-		pp.Panels = append(pp.Panels, panelTokenRow{ID: t.ID, Label: t.Label, Device: t.DeviceID, Board: t.Board, Frame: frame,
-			Created: when(t.CreatedAt, ""), LastSeen: when(t.LastSeenAt, "never"), Revoked: when(t.RevokedAt, ""), Active: t.Active()})
+		row := panelTokenRow{ID: t.ID, Label: t.Label, Device: t.DeviceID, Board: t.Board, FrameID: t.FrameID, Frame: frame,
+			Created: when(t.CreatedAt, ""), LastSeen: when(t.LastSeenAt, "never"), Revoked: when(t.RevokedAt, ""), Active: t.Active()}
+		if t.Active() {
+			for _, f := range frames {
+				row.Frames = append(row.Frames, frameChoice{Value: f.ID, Label: f.Name, Selected: f.ID == t.FrameID})
+			}
+		}
+		pp.Panels = append(pp.Panels, row)
 	}
 	d.Pairing = pp
 	s.render(w, "pairing.html", "layout", d)
@@ -213,6 +226,25 @@ func (s *Server) adminPairReject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	redirectTo(w, r, pathPair, "Rejected.", "")
+}
+
+// adminPairFrame moves an active paired panel to another frame.
+func (s *Server) adminPairFrame(w http.ResponseWriter, r *http.Request) {
+	_ = r.ParseForm()
+	t, err := s.Store.MovePanelToken(r.Context(), r.PostForm.Get("id"), r.PostForm.Get("frame_id"))
+	if err != nil {
+		redirectTo(w, r, pathPair, "Not moved: "+err.Error(), "")
+		return
+	}
+	name := t.Label
+	if name == "" {
+		name = t.DeviceID
+	}
+	frame := t.FrameID
+	if f, ok, _ := s.Store.Frame(r.Context(), t.FrameID); ok {
+		frame = f.Name
+	}
+	redirectTo(w, r, pathPair, fmt.Sprintf("%s now shows %s.", name, frame), "")
 }
 
 func (s *Server) adminPairRevoke(w http.ResponseWriter, r *http.Request) {

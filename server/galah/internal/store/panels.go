@@ -388,6 +388,35 @@ func (s *Store) RevokePanelToken(ctx context.Context, id string) error {
 	return s.mustAffect(s.db.ExecContext(ctx, `UPDATE panel_tokens SET revoked_at = ? WHERE id = ? AND revoked_at = 0`, s.clock().Unix(), id))
 }
 
+// MovePanelToken switches an active paired panel to another frame. Its token keeps
+// working and serves the new frame's photos from then on.
+func (s *Store) MovePanelToken(ctx context.Context, id, frameID string) (PanelToken, error) {
+	if _, ok, err := s.Frame(ctx, frameID); err != nil {
+		return PanelToken{}, err
+	} else if !ok {
+		return PanelToken{}, errors.New("choose a frame")
+	}
+	var t PanelToken
+	err := s.db.QueryRowContext(ctx, `SELECT id, device_id, board, label FROM panel_tokens WHERE id = ? AND revoked_at = 0`, id).
+		Scan(&t.ID, &t.DeviceID, &t.Board, &t.Label)
+	if errors.Is(err, sql.ErrNoRows) {
+		return PanelToken{}, ErrNotFound
+	}
+	if err != nil {
+		return PanelToken{}, err
+	}
+	if err := s.mustAffect(s.db.ExecContext(ctx, `UPDATE panel_tokens SET frame_id = ? WHERE id = ? AND revoked_at = 0`, frameID, id)); err != nil {
+		return PanelToken{}, err
+	}
+	t.FrameID = frameID
+	if t.DeviceID != "" {
+		if err := s.MoveDeviceFrame(ctx, t.Board, t.DeviceID, frameID); err != nil {
+			return t, err
+		}
+	}
+	return t, nil
+}
+
 // DeletePanelToken removes a revoked token's row.
 func (s *Store) DeletePanelToken(ctx context.Context, id string) error {
 	return s.mustAffect(s.db.ExecContext(ctx, `DELETE FROM panel_tokens WHERE id = ? AND revoked_at <> 0`, id))
