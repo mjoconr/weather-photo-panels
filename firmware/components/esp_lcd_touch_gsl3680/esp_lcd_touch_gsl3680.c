@@ -654,10 +654,10 @@ static esp_err_t esp_lcd_touch_gsl3680_load_fw(esp_lcd_touch_handle_t tp)
         wrbuf[1] = (uint8_t)((GSLX680_FW[source_line].val & 0x0000ff00) >> 8);
         wrbuf[2] = (uint8_t)((GSLX680_FW[source_line].val & 0x00ff0000) >> 16);
         wrbuf[3] = (uint8_t)((GSLX680_FW[source_line].val & 0xff000000) >> 24);
-        if(addr == 0xf0)
-            touch_gsl3680_i2c_write(tp,addr,wrbuf,1);
-        else
-            touch_gsl3680_i2c_write(tp,addr,wrbuf,4);
+        /* Page select (0xf0) is a 32-bit register too. Some GSL3680 revisions
+         * ACK a one-byte selector without switching the RAM page, so the
+         * firmware never lands and does not start. Always write 4 bytes. */
+        touch_gsl3680_i2c_write(tp,addr,wrbuf,4);
         
     }
     ESP_LOGI(TAG,"load fw success");
@@ -671,8 +671,17 @@ static esp_err_t esp_lcd_touch_gsl3680_clear_reg(esp_lcd_touch_handle_t tp)
 
     ESP_LOGI(TAG,"clear reg");
     /* Hardware reset is done by the caller (touch_gsl3680_hw_reset) before this. */
-    addr = 0x88;
-    wrbuf[0] = 0x01;
+    /* 0x88 is the software-reset command value, not a register address. Halt
+     * the core with it, then configure the scan core through the touch-count
+     * register 0x80 (3 contacts, as in the vendor table) before loading the
+     * RAM firmware. Writing 0x88 = 0x01 here left some boots with 0xb0
+     * reading 0,0,0,0 after startup. */
+    addr = 0xe0;
+    wrbuf[0] = 0x88;
+    touch_gsl3680_i2c_write(tp,addr,wrbuf,1);
+    vTaskDelay(pdMS_TO_TICKS(20));
+    addr = 0x80;
+    wrbuf[0] = 0x03;
     touch_gsl3680_i2c_write(tp,addr,wrbuf,1);
     vTaskDelay(pdMS_TO_TICKS(5));
     addr = 0xe4;
