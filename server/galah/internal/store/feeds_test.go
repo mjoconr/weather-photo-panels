@@ -34,16 +34,16 @@ func idSet(ps []Photo) map[string]bool {
 	return m
 }
 
-func frameIDs(t *testing.T, s *Store, f Frame) map[string]bool {
+func feedIDs(t *testing.T, s *Store, f Feed) map[string]bool {
 	t.Helper()
-	ps, err := s.ListFramePhotos(context.Background(), f, 0)
+	ps, err := s.ListFeedPhotos(context.Background(), f, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return idSet(ps)
 }
 
-func TestFrameSelectionRules(t *testing.T) {
+func TestFeedSelectionRules(t *testing.T) {
 	ctx := context.Background()
 	s := open(t)
 	ins(t, s, "a", gFam, "Ann", "ann@lid")
@@ -53,96 +53,96 @@ func TestFrameSelectionRules(t *testing.T) {
 	ins(t, s, "u", "", "", "")
 	ins(t, s, "f", gFam, "Eve", "") // no JID: identified by name
 
-	f, err := s.CreateFrame(ctx, "Sister")
+	f, err := s.CreateFeed(ctx, "Sister")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := frameIDs(t, s, f); len(got) != 0 {
-		t.Fatalf("new frame shows nothing, got %v", got)
+	if got := feedIDs(t, s, f); len(got) != 0 {
+		t.Fatalf("new feed shows nothing, got %v", got)
 	}
 	// ticked chat, everyone
-	if err := s.SetFrameRules(ctx, f.ID, false, false, []string{gFam}, nil); err != nil {
+	if err := s.SetFeedRules(ctx, f.ID, false, false, []string{gFam}, nil); err != nil {
 		t.Fatal(err)
 	}
-	f, _, _ = s.Frame(ctx, f.ID)
-	if got := frameIDs(t, s, f); len(got) != 3 || !got["a"] || !got["b"] || !got["f"] {
+	f, _, _ = s.Feed(ctx, f.ID)
+	if got := feedIDs(t, s, f); len(got) != 3 || !got["a"] || !got["b"] || !got["f"] {
 		t.Fatalf("chat rule: %v", got)
 	}
 	// plus sender filter within the chat
-	_ = s.SetFrameRules(ctx, f.ID, false, false, []string{gFam, gKids}, []string{"ann@lid"})
-	f, _, _ = s.Frame(ctx, f.ID)
-	if got := frameIDs(t, s, f); len(got) != 2 || !got["a"] || !got["c"] {
+	_ = s.SetFeedRules(ctx, f.ID, false, false, []string{gFam, gKids}, []string{"ann@lid"})
+	f, _, _ = s.Feed(ctx, f.ID)
+	if got := feedIDs(t, s, f); len(got) != 2 || !got["a"] || !got["c"] {
 		t.Fatalf("sender rule: %v", got)
 	}
 	// name-key sender (no jid) works as well
-	_ = s.SetFrameRules(ctx, f.ID, false, false, []string{gFam}, []string{"ann@lid", "name:eve"})
-	f, _, _ = s.Frame(ctx, f.ID)
-	if got := frameIDs(t, s, f); len(got) != 2 || !got["a"] || !got["f"] {
+	_ = s.SetFeedRules(ctx, f.ID, false, false, []string{gFam}, []string{"ann@lid", "name:eve"})
+	f, _, _ = s.Feed(ctx, f.ID)
+	if got := feedIDs(t, s, f); len(got) != 2 || !got["a"] || !got["f"] {
 		t.Fatalf("mixed keys: %v", got)
 	}
 	// all groups (incl. later ones), uploads excluded unless asked
-	_ = s.SetFrameRules(ctx, f.ID, true, false, nil, nil)
-	f, _, _ = s.Frame(ctx, f.ID)
-	if got := frameIDs(t, s, f); len(got) != 5 || got["u"] {
+	_ = s.SetFeedRules(ctx, f.ID, true, false, nil, nil)
+	f, _, _ = s.Feed(ctx, f.ID)
+	if got := feedIDs(t, s, f); len(got) != 5 || got["u"] {
 		t.Fatalf("all groups: %v", got)
 	}
 	ins(t, s, "e", "444-4@g.us", "Dee", "dee@lid") // a group added later
-	if got := frameIDs(t, s, f); !got["e"] {
+	if got := feedIDs(t, s, f); !got["e"] {
 		t.Fatalf("later group not included: %v", got)
 	}
-	_ = s.SetFrameRules(ctx, f.ID, true, true, nil, nil)
-	f, _, _ = s.Frame(ctx, f.ID)
-	if got := frameIDs(t, s, f); !got["u"] || len(got) != 7 {
+	_ = s.SetFeedRules(ctx, f.ID, true, true, nil, nil)
+	f, _, _ = s.Feed(ctx, f.ID)
+	if got := feedIDs(t, s, f); !got["u"] || len(got) != 7 {
 		t.Fatalf("uploads: %v", got)
 	}
 	// overrides: never beats rule, always beats missing rule
 	_ = s.SetOverride(ctx, f.ID, "a", OverrideNever)
 	_ = s.SetRulesOnly(ctx, f.ID, false, false, []string{gKids})
-	f, _, _ = s.Frame(ctx, f.ID)
+	f, _, _ = s.Feed(ctx, f.ID)
 	_ = s.SetOverride(ctx, f.ID, "d", OverrideAlways)
 	_ = s.SetOverride(ctx, f.ID, "c", OverrideNever)
-	if got := frameIDs(t, s, f); len(got) != 1 || !got["d"] {
+	if got := feedIDs(t, s, f); len(got) != 1 || !got["d"] {
 		t.Fatalf("overrides: %v", got)
 	}
 	// global hide removes it everywhere
 	_ = s.SetHidden(ctx, "d", true)
-	if got := frameIDs(t, s, f); len(got) != 0 {
-		t.Fatalf("hidden still on frame: %v", got)
+	if got := feedIDs(t, s, f); len(got) != 0 {
+		t.Fatalf("hidden still on feed: %v", got)
 	}
-	if s.PhotoInFrame(ctx, f, "d") || s.CountFramePhotos(ctx, f) != 0 {
-		t.Fatal("PhotoInFrame/Count disagree")
+	if s.PhotoInFeed(ctx, f, "d") || s.CountFeedPhotos(ctx, f) != 0 {
+		t.Fatal("PhotoInFeed/Count disagree")
 	}
 }
 
 // SetRulesOnly is a test helper changing just the chat list.
 func (s *Store) SetRulesOnly(ctx context.Context, id string, all, up bool, chats []string) error {
-	f, _, _ := s.Frame(ctx, id)
-	return s.SetFrameRules(ctx, id, all, up, chats, f.Senders)
+	f, _, _ := s.Feed(ctx, id)
+	return s.SetFeedRules(ctx, id, all, up, chats, f.Senders)
 }
 
-func TestSetFrameShownUsesSmallestOverride(t *testing.T) {
+func TestSetFeedShownUsesSmallestOverride(t *testing.T) {
 	ctx := context.Background()
 	s := open(t)
 	ins(t, s, "a", gFam, "Ann", "ann@lid")
-	f, _ := s.CreateFrame(ctx, "F")
-	_ = s.SetFrameRules(ctx, f.ID, false, false, []string{gFam}, nil)
-	if err := s.SetFrameShown(ctx, f.ID, "a", true); err != nil { // rule already shows it
+	f, _ := s.CreateFeed(ctx, "F")
+	_ = s.SetFeedRules(ctx, f.ID, false, false, []string{gFam}, nil)
+	if err := s.SetFeedShown(ctx, f.ID, "a", true); err != nil { // rule already shows it
 		t.Fatal(err)
 	}
 	if ov, _ := s.Overrides(ctx, "a"); len(ov) != 0 {
 		t.Fatalf("redundant override: %v", ov)
 	}
-	_ = s.SetFrameShown(ctx, f.ID, "a", false)
+	_ = s.SetFeedShown(ctx, f.ID, "a", false)
 	if ov, _ := s.Overrides(ctx, "a"); ov[f.ID] != OverrideNever {
 		t.Fatalf("want never: %v", ov)
 	}
-	_ = s.SetFrameShown(ctx, f.ID, "a", true) // back to following the rule
+	_ = s.SetFeedShown(ctx, f.ID, "a", true) // back to following the rule
 	if ov, _ := s.Overrides(ctx, "a"); len(ov) != 0 {
 		t.Fatalf("override not cleared: %v", ov)
 	}
 	// rule change later: photo from a non-ticked chat shown by "always"
 	ins(t, s, "x", gOther, "Cy", "cy@lid")
-	_ = s.SetFrameShown(ctx, f.ID, "x", true)
+	_ = s.SetFeedShown(ctx, f.ID, "x", true)
 	if ov, _ := s.Overrides(ctx, "x"); ov[f.ID] != OverrideAlways {
 		t.Fatalf("want always: %v", ov)
 	}
@@ -159,16 +159,16 @@ func TestMultiSourcePhotoMatchesAnySource(t *testing.T) {
 	if again, _ := s.AddSource(ctx, "a", Source{ChatJID: gKids, ChatType: ChatGroup, MsgID: "other-msg"}); again {
 		t.Fatal("same chat+message added twice")
 	}
-	kids, _ := s.CreateFrame(ctx, "Kids")
-	_ = s.SetFrameRules(ctx, kids.ID, false, false, []string{gKids}, []string{"bob@lid"})
-	kids, _, _ = s.Frame(ctx, kids.ID)
-	if got := frameIDs(t, s, kids); !got["a"] {
+	kids, _ := s.CreateFeed(ctx, "Kids")
+	_ = s.SetFeedRules(ctx, kids.ID, false, false, []string{gKids}, []string{"bob@lid"})
+	kids, _, _ = s.Feed(ctx, kids.ID)
+	if got := feedIDs(t, s, kids); !got["a"] {
 		t.Fatalf("second source should qualify: %v", got)
 	}
 	// sender must belong to the SAME source as the chat
-	_ = s.SetFrameRules(ctx, kids.ID, false, false, []string{gKids}, []string{"ann@lid"})
-	kids, _, _ = s.Frame(ctx, kids.ID)
-	if got := frameIDs(t, s, kids); got["a"] {
+	_ = s.SetFeedRules(ctx, kids.ID, false, false, []string{gKids}, []string{"ann@lid"})
+	kids, _, _ = s.Feed(ctx, kids.ID)
+	if got := feedIDs(t, s, kids); got["a"] {
 		t.Fatalf("chat from one source and sender from another must not combine: %v", got)
 	}
 	if srcs, _ := s.Sources(ctx, "a"); len(srcs) != 2 {
@@ -180,39 +180,39 @@ func TestMultiSourcePhotoMatchesAnySource(t *testing.T) {
 	}
 }
 
-func TestFrameTokensAndLegacyToken(t *testing.T) {
+func TestFeedTokensAndLegacyToken(t *testing.T) {
 	ctx := context.Background()
 	s := open(t)
 	if err := s.EnsureDefaults(ctx); err != nil {
 		t.Fatal(err)
 	}
 	legacy, _ := s.Setting(ctx, SettingDeviceToken, "")
-	first, ok := s.FirstFrame(ctx)
+	first, ok := s.FirstFeed(ctx)
 	if !ok || first.Token != legacy || legacy == "" || !first.AllGroups || !first.IncludeUploads {
-		t.Fatalf("first frame should carry the device token and show everything: %+v legacy=%q", first, legacy)
+		t.Fatalf("first feed should carry the device token and show everything: %+v legacy=%q", first, legacy)
 	}
-	f2, _ := s.CreateFrame(ctx, "Second")
-	if got, ok := s.FrameByToken(ctx, f2.Token); !ok || got.ID != f2.ID {
-		t.Fatal("token -> frame")
+	f2, _ := s.CreateFeed(ctx, "Second")
+	if got, ok := s.FeedByToken(ctx, f2.Token); !ok || got.ID != f2.ID {
+		t.Fatal("token -> feed")
 	}
-	if got, ok := s.FrameByToken(ctx, legacy); !ok || got.ID != first.ID {
-		t.Fatal("legacy token -> first frame")
+	if got, ok := s.FeedByToken(ctx, legacy); !ok || got.ID != first.ID {
+		t.Fatal("legacy token -> first feed")
 	}
-	if _, ok := s.FrameByToken(ctx, ""); ok {
+	if _, ok := s.FeedByToken(ctx, ""); ok {
 		t.Fatal("empty token")
 	}
-	if _, ok := s.FrameByToken(ctx, "nope"); ok {
+	if _, ok := s.FeedByToken(ctx, "nope"); ok {
 		t.Fatal("bad token")
 	}
-	// regenerating the first frame's token mirrors into settings (rollback safety)
-	nt, err := s.RegenerateFrameToken(ctx, first.ID)
+	// regenerating the first feed's token mirrors into settings (rollback safety)
+	nt, err := s.RegenerateFeedToken(ctx, first.ID)
 	if err != nil || nt == legacy {
 		t.Fatal(err)
 	}
 	if got, _ := s.Setting(ctx, SettingDeviceToken, ""); got != nt {
 		t.Fatal("settings not mirrored")
 	}
-	if _, ok := s.FrameByToken(ctx, legacy); ok {
+	if _, ok := s.FeedByToken(ctx, legacy); ok {
 		t.Fatal("old token still works")
 	}
 	// legacy API still answers
@@ -220,18 +220,18 @@ func TestFrameTokensAndLegacyToken(t *testing.T) {
 		t.Fatal("DeviceToken")
 	}
 	// deleting: cannot delete the last; deleting the first promotes the next
-	if err := s.DeleteFrame(ctx, first.ID); err != nil {
+	if err := s.DeleteFeed(ctx, first.ID); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := s.Setting(ctx, SettingDeviceToken, ""); got != f2.Token {
-		t.Fatal("settings should now mirror the next frame")
+		t.Fatal("settings should now mirror the next feed")
 	}
-	if err := s.DeleteFrame(ctx, f2.ID); err != ErrLastFrame {
-		t.Fatalf("want ErrLastFrame, got %v", err)
+	if err := s.DeleteFeed(ctx, f2.ID); err != ErrLastFeed {
+		t.Fatalf("want ErrLastFeed, got %v", err)
 	}
 }
 
-func TestMigrationFromPreFramesDatabase(t *testing.T) {
+func TestMigrationFromPreFeedsDatabase(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "old.db")
 	s, err := Open(path)
@@ -244,7 +244,7 @@ func TestMigrationFromPreFramesDatabase(t *testing.T) {
 	ins(t, s, "u", "", "", "")
 	// turn it back into a version-1 database
 	for _, q := range []string{
-		"DROP TABLE frame_overrides", "DROP TABLE frame_senders", "DROP TABLE frame_chats", "DROP TABLE frames", "DROP TABLE photo_sources",
+		"DROP TABLE feed_overrides", "DROP TABLE feed_senders", "DROP TABLE feed_chats", "DROP TABLE feeds", "DROP TABLE photo_sources",
 		"ALTER TABLE photos DROP COLUMN phash", "ALTER TABLE photos DROP COLUMN phash_color", "ALTER TABLE photos DROP COLUMN dup_of",
 		"ALTER TABLE photos DROP COLUMN dup_dist", "ALTER TABLE photos DROP COLUMN dup_state",
 	} {
@@ -261,11 +261,11 @@ func TestMigrationFromPreFramesDatabase(t *testing.T) {
 		if err := s.EnsureDefaults(ctx); err != nil {
 			t.Fatal(err)
 		}
-		frames, _ := s.Frames(ctx)
-		if len(frames) != 1 || frames[0].Token != tok || !frames[0].AllGroups || !frames[0].IncludeUploads {
-			t.Fatalf("migrated frame: %+v", frames)
+		feeds, _ := s.Feeds(ctx)
+		if len(feeds) != 1 || feeds[0].Token != tok || !feeds[0].AllGroups || !feeds[0].IncludeUploads {
+			t.Fatalf("migrated feed: %+v", feeds)
 		}
-		if got := frameIDs(t, s, frames[0]); len(got) != 2 {
+		if got := feedIDs(t, s, feeds[0]); len(got) != 2 {
 			t.Fatalf("old token should still see both photos: %v", got)
 		}
 		srcs, _ := s.Sources(ctx, "a")
@@ -335,7 +335,7 @@ func TestSignatureNearestAndMerge(t *testing.T) {
 	if len(pairs) != 1 || pairs[0].Photo.ID != "b" || pairs[0].Other.ID != "a" || pairs[0].Dist != 7 || s.CountPossibleDuplicates(ctx) != 1 {
 		t.Fatalf("pairs: %+v", pairs)
 	}
-	// merge b into a: b hidden, a gains b's source, so a frame ticking only kids shows a
+	// merge b into a: b hidden, a gains b's source, so a feed ticking only kids shows a
 	if err := s.MergePhotos(ctx, "a", "b"); err != nil {
 		t.Fatal(err)
 	}
@@ -351,15 +351,15 @@ func TestSignatureNearestAndMerge(t *testing.T) {
 	if s.CountPossibleDuplicates(ctx) != 0 {
 		t.Fatal("still flagged")
 	}
-	kids, _ := s.CreateFrame(ctx, "Kids")
-	_ = s.SetFrameRules(ctx, kids.ID, false, false, []string{gKids}, nil)
-	kids, _, _ = s.Frame(ctx, kids.ID)
-	if got := frameIDs(t, s, kids); !got["a"] || got["b"] {
-		t.Fatalf("kids frame: %v", got)
+	kids, _ := s.CreateFeed(ctx, "Kids")
+	_ = s.SetFeedRules(ctx, kids.ID, false, false, []string{gKids}, nil)
+	kids, _, _ = s.Feed(ctx, kids.ID)
+	if got := feedIDs(t, s, kids); !got["a"] || got["b"] {
+		t.Fatalf("kids feed: %v", got)
 	}
 	// restoring the hidden one brings it back with its own sources
 	_ = s.SetHidden(ctx, "b", false)
-	if got := frameIDs(t, s, kids); !got["a"] || !got["b"] {
+	if got := feedIDs(t, s, kids); !got["a"] || !got["b"] {
 		t.Fatalf("after restore: %v", got)
 	}
 	if b, _ := s.Photo(ctx, "b"); b.DupState != "kept" {

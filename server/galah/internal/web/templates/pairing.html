@@ -3,30 +3,31 @@
 <h3>Waiting to pair</h3>
 {{if .NoMatch}}<p class="muted">No panel is waiting with code {{.Code}}. It may have expired; restart pairing on the panel.</p>{{end}}
 {{range .Pending}}
-<form method="post" action="/admin/pair/approve" class="item">
+<form method="post" action="/admin/panels/approve" class="item">
 <input type="hidden" name="id" value="{{.ID}}">
 <span class="grow"><strong>{{.Code}} &middot; {{.BoardLabel}}</strong>
 <small>panel {{.Device}} &middot; {{.Expires}}</small>
-<label>Frame <select name="frame" required>{{range $.Pairing.Frames}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select></label>
+<label>Feed <select name="feed" required>{{range $.Pairing.Feeds}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select></label>
 <input type="text" name="label" maxlength="60" placeholder="Label (optional), e.g. Kitchen panel"></span>
 <button type="submit">Approve</button>
-<button type="submit" class="bad" formaction="/admin/pair/reject" formnovalidate>Reject</button>
+<button type="submit" class="bad" formaction="/admin/panels/reject" formnovalidate>Reject</button>
 </form>
 {{else}}{{if not .NoMatch}}<p class="muted">No panel is waiting. Start pairing on the panel and scan its QR code with your phone.</p>{{end}}
 {{end}}
-{{if .Code}}<p><a href="/admin/pair">Show all waiting panels</a></p>{{end}}
+{{if .Code}}<p><a href="/admin/panels">Show all waiting panels</a></p>{{end}}
 <h3>Paired panels</h3>
 {{range .Panels}}
-<div class="item"><span class="grow"><strong>{{if .Label}}{{.Label}}{{else}}{{.Device}}{{end}} &middot; {{.Frame}}</strong>
-<small>panel {{.Device}} &middot; {{.Board}} &middot; paired {{.Created}} &middot; last used {{.LastSeen}}{{if not .Active}} &middot; revoked {{.Revoked}}{{end}}</small></span>
-{{if .Active}}<span class="pill">active</span>
-<form method="post" action="/admin/pair/frame"><input type="hidden" name="id" value="{{.ID}}"><label>Frame <select name="frame_id">{{range .Frames}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></label> <button type="submit">Switch frame</button></form>
-<form method="post" action="/admin/pair/revoke"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" class="bad">Revoke</button></form>
-{{else}}<span class="pill">revoked</span>
-<form method="post" action="/admin/pair/delete"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" class="sec">Remove</button></form>{{end}}
+<div class="item panel-row"><div class="pinfo"><strong>{{if .Label}}{{.Label}}{{else}}{{.Device}}{{end}} &middot; {{.Feed}}</strong>
+<small>panel {{.Device}} &middot; {{.Board}} &middot; paired {{.Created}} &middot; last used {{.LastSeen}}{{if not .Active}} &middot; revoked {{.Revoked}}{{end}}</small></div>
+{{if .Active}}<form method="post" action="/admin/panels/{{.ID}}/rename" class="rename"><input type="text" name="label" value="{{.Label}}" maxlength="60" placeholder="Panel name" aria-label="New name for {{if .Label}}{{.Label}}{{else}}{{.Device}}{{end}}" required> <button type="submit" class="sec">Rename</button></form>
+<span class="pactions"><span class="pill">active</span>
+<form method="post" action="/admin/panels/feed" class="switch"><label>Feed <select name="feed_id" aria-label="Feed for {{if .Label}}{{.Label}}{{else}}{{.Device}}{{end}}">{{range .Feeds}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></label> <button type="submit">Switch feed</button></form>
+<form method="post" action="/admin/panels/revoke"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" class="bad">Revoke</button></form></span>
+{{else}}<span class="pactions"><span class="pill">revoked</span>
+<form method="post" action="/admin/panels/delete"><input type="hidden" name="id" value="{{.ID}}"><button type="submit" class="sec">Remove</button></form></span>{{end}}
 </div>
 {{else}}
-<p class="muted">No panel is paired yet. Panels use their frame's shared token until they are.</p>
+<p class="muted">No panel is paired yet. Panels use their feed's shared token until they are.</p>
 {{end}}
 {{end}}
 {{end}}

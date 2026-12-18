@@ -132,7 +132,7 @@ dialog#viewer::backdrop{background:rgba(12,20,15,.78)}
 }
 @media (prefers-reduced-motion:reduce){.card{transition:none}}
 
-/* ---- filters, tags, frames, pairs ---- */
+/* ---- filters, tags, feeds, pairs ---- */
 .filters{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;margin:0 0 18px;padding:10px 14px;border:1px solid var(--line);border-radius:14px;background:#fafbfa}
 .filters label{display:flex;align-items:center;gap:6px;font-size:.85rem;color:var(--mute)}
 .filters select{font:inherit;font-size:.88rem;padding:6px 10px;border:1px solid var(--line);border-radius:999px;background:#fff;color:var(--ink);max-width:230px}
@@ -170,7 +170,7 @@ dialog#viewer::backdrop{background:rgba(12,20,15,.78)}
 .v-info{flex:none;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:6px 20px;height:7.6rem;overflow:hidden;padding:8px 18px 4px;border-top:1px solid var(--line);font-size:.84rem}
 .v-col{min-width:0;overflow:auto}
 .v-col h4{margin:0 0 3px;font-size:.74rem;text-transform:uppercase;letter-spacing:.06em;color:var(--mute)}
-.v-frames{display:flex;flex-direction:column}
+.v-feeds{display:flex;flex-direction:column}
 .v-sources{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:5px}
 .v-sources small{display:block;color:var(--mute);word-break:break-word}
 .v-dup{margin:0 0 4px;color:#7a5a00;font-weight:600}
@@ -203,12 +203,28 @@ table.sk td.err{max-width:260px;word-break:break-word;color:var(--mute)}
 @media (max-width:600px){.item.pick.grp .fwdrow{padding-left:18px}.item.pick.grp .gstats{padding-left:18px}}
 .acctfilter .btn.on{background:#e3f1e8;border-color:var(--green);color:var(--green)}
 
-/* Weather library: landscape thumbnails, and a clearer frame filter. */
+/* Weather library: landscape thumbnails, and a clearer feed filter. */
 .grid.weather .thumb{aspect-ratio:1024/600}
 .tag.wx{background:#e3ecf7;color:#234e82}
-.filters label.frame-filter{font-weight:600;color:var(--ink)}
-.filters label.frame-filter select{border-color:#9fb3a6}
+.filters label.feed-filter{font-weight:600;color:var(--ink)}
+.filters label.feed-filter select{border-color:#9fb3a6}
 p.note{margin:-8px 0 14px;font-size:.85rem;color:var(--mute)}
 .item a.grow.link,.item a.pill{text-decoration:none;color:inherit}
 .wxtags{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:6px;font-size:.8rem}
 .wxtags select{font:inherit;max-width:100%}
+
+/* Panels: row 1 = name and details across the full width (no wrapping); row 2 = compact
+   rename box under the name, with status, Switch feed and Revoke on the right. */
+.item.panel-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px 14px}
+.item.panel-row .pinfo{grid-column:1/3;grid-row:1}
+.item.panel-row form.rename{grid-column:1;grid-row:2;justify-self:start}
+.item.panel-row .pactions{grid-column:2;grid-row:2;display:flex;align-items:center;gap:10px}
+.item form.rename{display:flex;align-items:center;gap:6px;flex-wrap:nowrap}
+.item form.rename input[type=text]{margin-top:0;width:12em;padding:6px 9px;font-size:.9rem}
+.item form.rename button{padding:6px 14px}
+.item.panel-row form.switch{display:flex;align-items:center;gap:6px;white-space:nowrap}
+@media (max-width:900px){.item.panel-row{grid-template-columns:minmax(0,1fr)}.item.panel-row .pinfo{grid-column:1}.item.panel-row .pactions{grid-column:1;grid-row:3;flex-wrap:wrap}}
+
+/* Firmware: one subheading per board (panel type) in the Images list. */
+h4.board-head{margin:18px 0 8px;font-size:1rem;display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}
+h4.board-head small{color:var(--mute);font-weight:500;font-size:.82rem}

@@ -83,15 +83,15 @@ func (s *Server) adminSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	redirectTo(w, r, pathSettings, "Frame settings saved.", "")
+	redirectTo(w, r, pathSettings, "Feed settings saved.", "")
 }
 
 func (s *Server) adminRegenToken(w http.ResponseWriter, r *http.Request) {
 	if _, err := s.Store.RegenerateToken(r.Context()); err != nil {
-		redirectTo(w, r, pathFrames, "Could not regenerate token: "+err.Error(), "")
+		redirectTo(w, r, pathFeeds, "Could not regenerate token: "+err.Error(), "")
 		return
 	}
-	redirectTo(w, r, pathFrames, "New token generated for the original frame. Update that frame's config - the old token no longer works.", "")
+	redirectTo(w, r, pathFeeds, "New token generated for the original feed. Update that feed's config - the old token no longer works.", "")
 }
 
 func (s *Server) adminUpload(w http.ResponseWriter, r *http.Request) {
@@ -113,12 +113,16 @@ func (s *Server) adminUpload(w http.ResponseWriter, r *http.Request) {
 		redirectTo(w, r, pathUpload, "Choose a weather condition and time of day from the lists.", "")
 		return
 	}
-	frames, _ := s.Store.Frames(r.Context())
+	feeds, _ := s.Store.Feeds(r.Context())
 	chosen := map[string]bool{}
-	for _, id := range r.MultipartForm.Value["frame"] {
+	chosenIDs := r.MultipartForm.Value["feed"]
+	if len(r.MultipartForm.Value["feeds_set"]) == 0 && len(r.MultipartForm.Value["frames_set"]) > 0 {
+		chosenIDs = r.MultipartForm.Value["frame"] // upload form opened before the rename
+	}
+	for _, id := range chosenIDs {
 		chosen[id] = true
 	}
-	assign := len(r.MultipartForm.Value["frames_set"]) > 0 // the form always sends it; absent = leave rules alone
+	assign := len(r.MultipartForm.Value["feeds_set"]) > 0 || len(r.MultipartForm.Value["frames_set"]) > 0 // the form always sends it; absent = leave rules alone
 	var added, dups int
 	var errs []string
 	for _, fh := range files {
@@ -141,7 +145,7 @@ func (s *Server) adminUpload(w http.ResponseWriter, r *http.Request) {
 			id = o.Photo.ID
 		case err == nil || errors.Is(err, store.ErrDuplicate):
 			dups++
-			id = o.Existing // already held: still tag it and put it on the chosen frames
+			id = o.Existing // already held: still tag it and put it on the chosen feeds
 		}
 		if id != "" {
 			if condition != "" || daypart != "" {
@@ -149,10 +153,10 @@ func (s *Server) adminUpload(w http.ResponseWriter, r *http.Request) {
 					errs = append(errs, fh.Filename+": tags: "+err.Error())
 				}
 			}
-			if assign { // the upload form is authoritative for which frames show this photo
-				for _, f := range frames {
-					if err := s.Store.SetFrameShown(r.Context(), f.ID, id, chosen[f.ID]); err != nil {
-						errs = append(errs, fh.Filename+": frame "+f.Name+": "+err.Error())
+			if assign { // the upload form is authoritative for which feeds show this photo
+				for _, f := range feeds {
+					if err := s.Store.SetFeedShown(r.Context(), f.ID, id, chosen[f.ID]); err != nil {
+						errs = append(errs, fh.Filename+": feed "+f.Name+": "+err.Error())
 					}
 				}
 			}
@@ -210,8 +214,8 @@ func (s *Server) adminWeatherTags(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	id := r.PostForm.Get("id")
 	back := pathWeather
-	if f := r.PostForm.Get("frame"); f != "" {
-		back += "?" + url.Values{"frame": {f}}.Encode()
+	if f := formFeed(r.PostForm); f != "" {
+		back += "?" + url.Values{"feed": {f}}.Encode()
 	}
 	condition, daypart := tagValue(r.PostForm.Get("condition")), tagValue(r.PostForm.Get("daypart"))
 	if !idRe.MatchString(id) {

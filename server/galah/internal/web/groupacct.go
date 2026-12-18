@@ -35,7 +35,7 @@ func (s *Server) accountsFor(ctx context.Context) []whatsapp.AccountStatus {
 
 func (s *Server) adminGroupsPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	d := s.base(r, "groups", "Groups", "Tick the WhatsApp groups whose photos should appear on the frame, then save. Each linked account has its own ticks and forwarded setting. History backfill shows photos found from before pairing.")
+	d := s.base(r, "groups", "Groups", "Tick the WhatsApp groups whose photos should appear on the feed, then save. Each linked account has its own ticks and forwarded setting. History backfill shows photos found from before pairing.")
 	d.WAEnabled = s.WA != nil
 
 	accs := s.accountsFor(ctx)

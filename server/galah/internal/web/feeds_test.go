@@ -56,37 +56,37 @@ const (
 	gKids = "222-2@g.us"
 )
 
-func TestEachFrameSeesOnlyItsOwnPhotos(t *testing.T) {
+func TestEachFeedSeesOnlyItsOwnPhotos(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	addPhoto(t, e, "00000000000000a1", gFam, "ann@lid", "Ann")
 	addPhoto(t, e, "00000000000000a2", gFam, "bob@lid", "Bob")
 	addPhoto(t, e, "00000000000000a3", gKids, "ann@lid", "Ann")
 
-	// the original token is the first frame: sees everything, exactly as before frames existed
+	// the original token is the first feed: sees everything, exactly as before feeds existed
 	code, body := e.apiAs(e.token, "/api/v1/photos.json")
 	if code != 200 || len(apiIDs(t, body)) != 3 {
 		t.Fatalf("legacy token: %d %v", code, apiIDs(t, body))
 	}
 
-	sis, _ := e.st.CreateFrame(ctx, "Sister-in-law")
+	sis, _ := e.st.CreateFeed(ctx, "Sister-in-law")
 	if code, body := e.apiAs(sis.Token, "/api/v1/photos.json"); code != 200 || len(apiIDs(t, body)) != 0 {
-		t.Fatalf("new frame starts empty: %d %v", code, apiIDs(t, body))
+		t.Fatalf("new feed starts empty: %d %v", code, apiIDs(t, body))
 	}
-	_ = e.st.SetFrameRules(ctx, sis.ID, false, false, []string{gKids, gFam}, []string{"ann@lid"})
+	_ = e.st.SetFeedRules(ctx, sis.ID, false, false, []string{gKids, gFam}, []string{"ann@lid"})
 	got := apiIDs(t, mustBody(e.apiAs(sis.Token, "/api/v1/photos.json")))
 	if len(got) != 2 || !got["00000000000000a1"] || !got["00000000000000a3"] {
-		t.Fatalf("sister frame: %v", got)
+		t.Fatalf("sister feed: %v", got)
 	}
-	// image fetch is per frame too
+	// image fetch is per feed too
 	if code, _ := e.apiAs(sis.Token, "/api/v1/photos/00000000000000a1.jpg"); code != 200 {
 		t.Errorf("own photo => %d", code)
 	}
 	if code, _ := e.apiAs(sis.Token, "/api/v1/photos/00000000000000a2.jpg"); code != 404 {
-		t.Errorf("another frame's photo => %d, want 404", code)
+		t.Errorf("another feed's photo => %d, want 404", code)
 	}
 	if code, _ := e.apiAs(e.token, "/api/v1/photos/00000000000000a2.jpg"); code != 200 {
-		t.Errorf("first frame => %d", code)
+		t.Errorf("first feed => %d", code)
 	}
 	// tokens: unknown / empty / cross-use
 	if code, _ := e.apiAs("nope", "/api/v1/photos.json"); code != 401 {
@@ -95,88 +95,88 @@ func TestEachFrameSeesOnlyItsOwnPhotos(t *testing.T) {
 	if rec := e.do("GET", "/api/v1/photos.json", nil, nil); rec.Code != 401 {
 		t.Errorf("no token => %d", rec.Code)
 	}
-	// global hide removes the photo from every frame
+	// global hide removes the photo from every feed
 	e.post("/admin/photos/00000000000000a1/hide", url.Values{})
 	for name, tok := range map[string]string{"first": e.token, "sister": sis.Token} {
 		if apiIDs(t, mustBody(e.apiAs(tok, "/api/v1/photos.json")))["00000000000000a1"] {
-			t.Errorf("hidden photo still on %s frame", name)
+			t.Errorf("hidden photo still on %s feed", name)
 		}
 		if code, _ := e.apiAs(tok, "/api/v1/photos/00000000000000a1.jpg"); code != 404 {
-			t.Errorf("hidden photo file on %s frame => %d", name, code)
+			t.Errorf("hidden photo file on %s feed => %d", name, code)
 		}
 	}
 }
 
 func mustBody(_ int, b []byte) []byte { return b }
 
-func TestFramesAdminPages(t *testing.T) {
+func TestFeedsAdminPages(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	addPhoto(t, e, "00000000000000b1", gFam, "ann@lid", "Ann")
 	_ = e.st.UpsertGroup(ctx, store.WatchedGroup{JID: gFam, Name: "Family", Enabled: true})
-	first, _ := e.st.FirstFrame(ctx)
+	first, _ := e.st.FirstFeed(ctx)
 
-	list := e.do("GET", "/admin/frames", nil, nil)
-	if list.Code != 200 || !strings.Contains(list.Body.String(), "Main frame") || !strings.Contains(list.Body.String(), "All ticked groups") {
-		t.Fatalf("frames list: %d %s", list.Code, list.Body)
+	list := e.do("GET", "/admin/feeds", nil, nil)
+	if list.Code != 200 || !strings.Contains(list.Body.String(), "Main feed") || !strings.Contains(list.Body.String(), "All ticked groups") {
+		t.Fatalf("feeds list: %d %s", list.Code, list.Body)
 	}
-	// the first (migrated) frame defaults to all ticked groups
-	page := e.do("GET", "/admin/frames/"+first.ID, nil, nil).Body.String()
+	// the first (migrated) feed defaults to all ticked groups
+	page := e.do("GET", "/admin/feeds/"+first.ID, nil, nil).Body.String()
 	if !strings.Contains(page, "All ticked groups (including ones added later)") || !strings.Contains(page, "name=\"all_groups\" value=\"1\" checked") {
-		t.Errorf("first frame should default to all groups:\n%s", page)
+		t.Errorf("first feed should default to all groups:\n%s", page)
 	}
 	if !strings.Contains(page, e.token) || !strings.Contains(page, "ann@lid") {
-		t.Error("frame page should show its token and the senders seen in ticked groups")
+		t.Error("feed page should show its token and the senders seen in ticked groups")
 	}
-	if e.do("GET", "/admin/frames/doesnotexist", nil, nil).Code != 404 {
-		t.Error("unknown frame should 404")
+	if e.do("GET", "/admin/feeds/doesnotexist", nil, nil).Code != 404 {
+		t.Error("unknown feed should 404")
 	}
 
 	// add, rename, rules, token, delete
-	rec := e.post("/admin/frames", url.Values{"name": {"Grandma"}})
+	rec := e.post("/admin/feeds", url.Values{"name": {"Grandma"}})
 	loc := rec.Header().Get("Location")
-	if rec.Code != 303 || !strings.HasPrefix(loc, "/admin/frames/") {
+	if rec.Code != 303 || !strings.HasPrefix(loc, "/admin/feeds/") {
 		t.Fatalf("add => %d %q", rec.Code, loc)
 	}
-	frames, _ := e.st.Frames(ctx)
-	if len(frames) != 2 || frames[1].Name != "Grandma" || frames[1].AllGroups {
-		t.Fatalf("frames: %+v", frames)
+	feeds, _ := e.st.Feeds(ctx)
+	if len(feeds) != 2 || feeds[1].Name != "Grandma" || feeds[1].AllGroups {
+		t.Fatalf("feeds: %+v", feeds)
 	}
-	g := frames[1]
-	if rec := e.post("/admin/frames/"+g.ID+"/rename", url.Values{"name": {"Nan"}}); rec.Code != 303 {
+	g := feeds[1]
+	if rec := e.post("/admin/feeds/"+g.ID+"/rename", url.Values{"name": {"Nan"}}); rec.Code != 303 {
 		t.Fatalf("rename => %d", rec.Code)
 	}
-	if rec := e.post("/admin/frames/"+g.ID+"/rules", url.Values{"chat": {gFam}, "sender": {"ann@lid"}, "uploads": {"1"}}); rec.Code != 303 {
+	if rec := e.post("/admin/feeds/"+g.ID+"/rules", url.Values{"chat": {gFam}, "sender": {"ann@lid"}, "uploads": {"1"}}); rec.Code != 303 {
 		t.Fatalf("rules => %d", rec.Code)
 	}
-	g, _, _ = e.st.Frame(ctx, g.ID)
+	g, _, _ = e.st.Feed(ctx, g.ID)
 	if g.Name != "Nan" || g.AllGroups || !g.IncludeUploads || len(g.Chats) != 1 || len(g.Senders) != 1 {
 		t.Fatalf("saved rules: %+v", g)
 	}
 	old := g.Token
-	e.post("/admin/frames/"+g.ID+"/token", url.Values{})
-	g2, _, _ := e.st.Frame(ctx, g.ID)
+	e.post("/admin/feeds/"+g.ID+"/token", url.Values{})
+	g2, _, _ := e.st.Feed(ctx, g.ID)
 	if g2.Token == old {
 		t.Error("token not regenerated")
 	}
 	if code, _ := e.apiAs(old, "/api/v1/photos.json"); code != 401 {
-		t.Errorf("old frame token => %d", code)
+		t.Errorf("old feed token => %d", code)
 	}
-	if rec := e.post("/admin/frames/"+g.ID+"/delete", url.Values{}); rec.Code != 303 {
+	if rec := e.post("/admin/feeds/"+g.ID+"/delete", url.Values{}); rec.Code != 303 {
 		t.Fatalf("delete => %d", rec.Code)
 	}
 	if code, _ := e.apiAs(g2.Token, "/api/v1/photos.json"); code != 401 {
-		t.Errorf("deleted frame token => %d", code)
+		t.Errorf("deleted feed token => %d", code)
 	}
-	// the last frame cannot be deleted
-	if rec := e.post("/admin/frames/"+first.ID+"/delete", url.Values{}); rec.Code != 303 || !strings.Contains(rec.Header().Get("Location"), "last") {
+	// the last feed cannot be deleted
+	if rec := e.post("/admin/feeds/"+first.ID+"/delete", url.Values{}); rec.Code != 303 || !strings.Contains(rec.Header().Get("Location"), "last") {
 		t.Errorf("delete last => %d %q", rec.Code, rec.Header().Get("Location"))
 	}
-	if n, _ := e.st.Frames(ctx); len(n) != 1 {
-		t.Error("last frame deleted")
+	if n, _ := e.st.Feeds(ctx); len(n) != 1 {
+		t.Error("last feed deleted")
 	}
 	// all POSTs are origin-checked
-	for _, p := range []string{"/admin/frames", "/admin/frames/" + first.ID + "/rules", "/admin/frames/" + first.ID + "/token", "/admin/frames/" + first.ID + "/delete"} {
+	for _, p := range []string{"/admin/feeds", "/admin/feeds/" + first.ID + "/rules", "/admin/feeds/" + first.ID + "/token", "/admin/feeds/" + first.ID + "/delete"} {
 		rec := e.do("POST", p, nil, map[string]string{"Sec-Fetch-Site": "cross-site", "Content-Type": "application/x-www-form-urlencoded"})
 		if rec.Code != 403 {
 			t.Errorf("%s cross-site => %d", p, rec.Code)
@@ -184,12 +184,12 @@ func TestFramesAdminPages(t *testing.T) {
 	}
 }
 
-func TestPhotoInfoAndFrameToggleViaFetch(t *testing.T) {
+func TestPhotoInfoAndFeedToggleViaFetch(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	addPhoto(t, e, "00000000000000c1", gFam, "ann@lid", "Ann")
 	_, _ = e.st.AddSource(ctx, "00000000000000c1", store.Source{ChatJID: gKids, ChatType: store.ChatGroup, ChatName: "Kids", SenderName: "Bob", SenderJID: "bob@lid", MsgID: "x9", AccountJID: "acct"})
-	other, _ := e.st.CreateFrame(ctx, "Other")
+	other, _ := e.st.CreateFeed(ctx, "Other")
 
 	rec := e.do("GET", "/admin/photos/00000000000000c1/info", nil, map[string]string{"Accept": "application/json"})
 	var info photoInfo
@@ -199,48 +199,48 @@ func TestPhotoInfoAndFrameToggleViaFetch(t *testing.T) {
 	if len(info.Sources) != 2 || info.Sources[1].Chat != "Kids" || info.Sources[1].Account != "acct" {
 		t.Errorf("sources: %+v", info.Sources)
 	}
-	if len(info.Frames) != 2 || !info.Frames[0].Shown || info.Frames[1].Shown {
-		t.Errorf("frames: %+v", info.Frames)
+	if len(info.Feeds) != 2 || !info.Feeds[0].Shown || info.Feeds[1].Shown {
+		t.Errorf("feeds: %+v", info.Feeds)
 	}
 	if e.do("GET", "/admin/photos/zzzz/info", nil, nil).Code != 404 {
 		t.Error("bad id")
 	}
 
-	// fetch toggle: 200 JSON, then the frame API reflects it
-	rec = e.do("POST", "/admin/photos/00000000000000c1/frames", []byte("frame="+other.ID+"&shown=1"), jsonHdr)
+	// fetch toggle: 200 JSON, then the feed API reflects it
+	rec = e.do("POST", "/admin/photos/00000000000000c1/feeds", []byte("feed="+other.ID+"&shown=1"), jsonHdr)
 	if rec.Code != 200 {
 		t.Fatalf("toggle => %d %s", rec.Code, rec.Body)
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &info); err != nil || !info.Frames[1].Shown || info.Frames[1].Override != "always" {
-		t.Errorf("after toggle: %+v", info.Frames)
+	if err := json.Unmarshal(rec.Body.Bytes(), &info); err != nil || !info.Feeds[1].Shown || info.Feeds[1].Override != "always" {
+		t.Errorf("after toggle: %+v", info.Feeds)
 	}
 	if !apiIDs(t, mustBody(e.apiAs(other.Token, "/api/v1/photos.json")))["00000000000000c1"] {
-		t.Error("frame should now show the photo")
+		t.Error("feed should now show the photo")
 	}
-	// switch it off on the first frame (rule matched -> "never" override)
-	first, _ := e.st.FirstFrame(ctx)
-	e.do("POST", "/admin/photos/00000000000000c1/frames", []byte("frame="+first.ID+"&shown=0"), jsonHdr)
+	// switch it off on the first feed (rule matched -> "never" override)
+	first, _ := e.st.FirstFeed(ctx)
+	e.do("POST", "/admin/photos/00000000000000c1/feeds", []byte("feed="+first.ID+"&shown=0"), jsonHdr)
 	if apiIDs(t, mustBody(e.apiAs(e.token, "/api/v1/photos.json")))["00000000000000c1"] {
-		t.Error("photo should be off the first frame")
+		t.Error("photo should be off the first feed")
 	}
-	// cross-site is refused and unknown frame is a clean error
+	// cross-site is refused and unknown feed is a clean error
 	bad := map[string]string{"Accept": "application/json", "Content-Type": "application/x-www-form-urlencoded", "Sec-Fetch-Site": "cross-site", "Origin": "https://galah.example.com"}
-	if rec := e.do("POST", "/admin/photos/00000000000000c1/frames", []byte("frame="+other.ID+"&shown=0"), bad); rec.Code != 403 {
+	if rec := e.do("POST", "/admin/photos/00000000000000c1/feeds", []byte("feed="+other.ID+"&shown=0"), bad); rec.Code != 403 {
 		t.Errorf("cross-site toggle => %d", rec.Code)
 	}
-	if rec := e.do("POST", "/admin/photos/00000000000000c1/frames", []byte("frame=nope&shown=1"), jsonHdr); rec.Code != 404 {
-		t.Errorf("unknown frame => %d", rec.Code)
+	if rec := e.do("POST", "/admin/photos/00000000000000c1/feeds", []byte("feed=nope&shown=1"), jsonHdr); rec.Code != 404 {
+		t.Errorf("unknown feed => %d", rec.Code)
 	}
 }
 
-func TestPhotosViewFiltersByFrameGroupAndSender(t *testing.T) {
+func TestPhotosViewFiltersByFeedGroupAndSender(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 	addPhoto(t, e, "00000000000000d1", gFam, "ann@lid", "Ann")
 	addPhoto(t, e, "00000000000000d2", gFam, "bob@lid", "Bob")
 	addPhoto(t, e, "00000000000000d3", gKids, "ann@lid", "Ann")
-	f, _ := e.st.CreateFrame(ctx, "Kids only")
-	_ = e.st.SetFrameRules(ctx, f.ID, false, false, []string{gKids}, nil)
+	f, _ := e.st.CreateFeed(ctx, "Kids only")
+	_ = e.st.SetFeedRules(ctx, f.ID, false, false, []string{gKids}, nil)
 	has := func(q string, ids ...string) {
 		t.Helper()
 		page := e.do("GET", "/admin/photos?"+q, nil, nil).Body.String()
@@ -257,19 +257,19 @@ func TestPhotosViewFiltersByFrameGroupAndSender(t *testing.T) {
 		}
 	}
 	has("", "d1", "d2", "d3")
-	has("frame="+f.ID, "d3")
+	has("feed="+f.ID, "d3")
 	has("group="+url.QueryEscape(gFam), "d1", "d2")
 	has("sender="+url.QueryEscape("ann@lid"), "d1", "d3")
 	has("group="+url.QueryEscape(gFam)+"&sender="+url.QueryEscape("ann@lid"), "d1")
-	has("frame=bogus", "d1", "d2", "d3") // an unknown frame is ignored
+	has("feed=bogus", "d1", "d2", "d3") // an unknown feed is ignored
 	// the filter survives "Load more"
 	n := photosPageSize + 3
 	for i := 0; i < n; i++ {
 		addPhoto(t, e, "00000000000e"+strings.Repeat("0", 4-len(itoa(i)))+itoa(i), gKids, "cy@lid", "Cy")
 	}
-	page := e.do("GET", "/admin/photos?frame="+f.ID, nil, nil).Body.String()
+	page := e.do("GET", "/admin/photos?feed="+f.ID, nil, nil).Body.String()
 	m := regexpMore.FindStringSubmatch(page)
-	if m == nil || !strings.Contains(m[1], "frame="+f.ID) {
+	if m == nil || !strings.Contains(m[1], "feed="+f.ID) {
 		t.Errorf("load-more link lost the filter: %v", m)
 	}
 }
@@ -323,17 +323,17 @@ func TestDuplicatesViewKeepAndMerge(t *testing.T) {
 	}
 }
 
-func TestUploadCanBeAssignedToFrames(t *testing.T) {
+func TestUploadCanBeAssignedToFeeds(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	other, _ := e.st.CreateFrame(ctx, "Other")
-	first, _ := e.st.FirstFrame(ctx)
+	other, _ := e.st.CreateFeed(ctx, "Other")
+	first, _ := e.st.FirstFeed(ctx)
 	page := e.do("GET", "/admin/upload", nil, nil).Body.String()
-	if !strings.Contains(page, "Other") || !strings.Contains(page, "name=\"frame\" value=\""+first.ID+"\" checked") {
-		t.Errorf("upload page should list frames, ticking those that take uploads:\n%s", page)
+	if !strings.Contains(page, "Other") || !strings.Contains(page, "name=\"feed\" value=\""+first.ID+"\" checked") {
+		t.Errorf("upload page should list feeds, ticking those that take uploads:\n%s", page)
 	}
-	// only "Other" ticked: the first frame (which takes uploads by rule) is switched off for this photo
-	rec := e.uploadTo(testJPEG(t, 90, 140, colorRed), map[string]string{"frames_set": "1", "frame": other.ID})
+	// only "Other" ticked: the first feed (which takes uploads by rule) is switched off for this photo
+	rec := e.uploadTo(testJPEG(t, 90, 140, colorRed), map[string]string{"feeds_set": "1", "feed": other.ID})
 	if rec.Code != 303 {
 		t.Fatalf("upload => %d", rec.Code)
 	}
@@ -341,10 +341,10 @@ func TestUploadCanBeAssignedToFrames(t *testing.T) {
 		t.Fatalf("upload not added: %q", rec.Header().Get("Location"))
 	}
 	if got := apiIDs(t, mustBody(e.apiAs(e.token, "/api/v1/photos.json"))); len(got) != 0 {
-		t.Errorf("first frame should not show it: %v", got)
+		t.Errorf("first feed should not show it: %v", got)
 	}
 	if got := apiIDs(t, mustBody(e.apiAs(other.Token, "/api/v1/photos.json"))); len(got) != 1 {
-		t.Errorf("other frame should show it: %v", got)
+		t.Errorf("other feed should show it: %v", got)
 	}
 }
 
@@ -357,7 +357,7 @@ func itoa(n int) string { return strconv.Itoa(n) }
 
 func writeAtomicForTest(path string, data []byte) error { return os.WriteFile(path, data, 0o640) }
 
-// uploadTo posts a multipart upload with extra form fields (values may repeat via "frame").
+// uploadTo posts a multipart upload with extra form fields (values may repeat via "feed").
 func (e *env) uploadTo(data []byte, fields map[string]string) *httptest.ResponseRecorder {
 	e.t.Helper()
 	var buf bytes.Buffer

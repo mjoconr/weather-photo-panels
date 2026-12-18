@@ -162,7 +162,7 @@ func (s *Store) migrate(ctx context.Context) error {
 	if err := s.migratePhotoTags(ctx); err != nil {
 		return fmt.Errorf("migrate photo tags: %w", err)
 	}
-	if err := s.migrateFrames(ctx); err != nil {
+	if err := s.migrateFeeds(ctx); err != nil {
 		return err
 	}
 	if err := s.migrateFirmware(ctx); err != nil {
@@ -226,7 +226,7 @@ func (s *Store) EnsureDefaults(ctx context.Context) error {
 	if err := s.ensureDefaults(ctx); err != nil {
 		return err
 	}
-	return s.ensureFirstFrame(ctx)
+	return s.ensureFirstFeed(ctx)
 }
 
 func (s *Store) ensureDefaults(ctx context.Context) error {
@@ -254,8 +254,8 @@ func (s *Store) ensureDefaults(ctx context.Context) error {
 
 // RegenerateToken creates and stores a fresh 32-byte random hex device token.
 func (s *Store) RegenerateToken(ctx context.Context) (string, error) {
-	if f, ok := s.FirstFrame(ctx); ok {
-		return s.RegenerateFrameToken(ctx, f.ID)
+	if f, ok := s.FirstFeed(ctx); ok {
+		return s.RegenerateFeedToken(ctx, f.ID)
 	}
 	tok := newToken()
 	return tok, s.SetSetting(ctx, SettingDeviceToken, tok)
@@ -263,7 +263,7 @@ func (s *Store) RegenerateToken(ctx context.Context) (string, error) {
 
 // DeviceToken returns the current bearer token.
 func (s *Store) DeviceToken(ctx context.Context) (string, error) {
-	if f, ok := s.FirstFrame(ctx); ok {
+	if f, ok := s.FirstFeed(ctx); ok {
 		return f.Token, nil
 	}
 	return s.Setting(ctx, SettingDeviceToken, "")

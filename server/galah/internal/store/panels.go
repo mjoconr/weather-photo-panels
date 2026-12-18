@@ -15,16 +15,16 @@ import (
 //
 // A panel asks galah for a pairing request (POST /api/v1/pair/request) and shows the
 // returned user code as a QR code. Scanning it opens /admin/pair?code=... (admin, LAN or
-// VPN only), where the admin picks a frame and approves. The panel polls with its secret
+// VPN only), where the admin picks a feed and approves. The panel polls with its secret
 // and, once approved, receives its own token exactly once. The token is minted at that
 // moment and only its SHA-256 is stored, so no plaintext token is ever kept.
 //
-// Panel tokens are revocable one by one. Frames' shared tokens keep working alongside
+// Panel tokens are revocable one by one. Feeds' shared tokens keep working alongside
 // them while panels are moved over.
 const schemaPanels = `
 CREATE TABLE IF NOT EXISTS panel_tokens (
 	id           TEXT PRIMARY KEY,
-	frame_id     TEXT NOT NULL REFERENCES frames(id) ON DELETE CASCADE,
+	feed_id     TEXT NOT NULL REFERENCES feeds(id) ON DELETE CASCADE,
 	device_id    TEXT NOT NULL DEFAULT '',
 	board        TEXT NOT NULL DEFAULT '',
 	label        TEXT NOT NULL DEFAULT '',
@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS panel_tokens (
 	last_seen_at INTEGER NOT NULL DEFAULT 0,
 	revoked_at   INTEGER NOT NULL DEFAULT 0
 );
-CREATE INDEX IF NOT EXISTS panel_tokens_frame_idx ON panel_tokens (frame_id);
+CREATE INDEX IF NOT EXISTS panel_tokens_feed_idx ON panel_tokens (feed_id);
 CREATE TABLE IF NOT EXISTS pairing_requests (
 	id          TEXT PRIMARY KEY,
 	poll_hash   TEXT NOT NULL,
@@ -41,7 +41,7 @@ CREATE TABLE IF NOT EXISTS pairing_requests (
 	device_id   TEXT NOT NULL DEFAULT '',
 	board       TEXT NOT NULL DEFAULT '',
 	status      TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
-	frame_id    TEXT NOT NULL DEFAULT '',
+	feed_id    TEXT NOT NULL DEFAULT '',
 	label       TEXT NOT NULL DEFAULT '',
 	created_at  INTEGER NOT NULL,
 	expires_at  INTEGER NOT NULL
@@ -71,7 +71,7 @@ var ErrPairNotPending = errors.New("that pairing request is no longer waiting (e
 // PanelToken is one paired panel's token (only its hash is kept).
 type PanelToken struct {
 	ID         string
-	FrameID    string
+	FeedID     string
 	DeviceID   string
 	Board      string
 	Label      string
@@ -90,7 +90,7 @@ type PairRequest struct {
 	DeviceID  string
 	Board     string
 	Status    string
-	FrameID   string
+	FeedID    string
 	Label     string
 	CreatedAt time.Time
 	ExpiresAt time.Time
@@ -105,10 +105,10 @@ type PairStart struct {
 
 // PairPoll is the answer to a panel's poll. Token is set once, on the approved poll.
 type PairPoll struct {
-	Status    string
-	Token     string
-	FrameID   string
-	FrameName string
+	Status   string
+	Token    string
+	FeedID   string
+	FeedName string
 }
 
 // SetClock replaces the store's clock (tests).
@@ -193,12 +193,12 @@ func (s *Store) StartPairing(ctx context.Context, device, board string) (PairSta
 	}
 }
 
-const pairCols = `id, user_code, device_id, board, status, frame_id, label, created_at, expires_at`
+const pairCols = `id, user_code, device_id, board, status, feed_id, label, created_at, expires_at`
 
 func scanPair(sc interface{ Scan(...any) error }) (PairRequest, error) {
 	var p PairRequest
 	var c, e int64
-	err := sc.Scan(&p.ID, &p.UserCode, &p.DeviceID, &p.Board, &p.Status, &p.FrameID, &p.Label, &c, &e)
+	err := sc.Scan(&p.ID, &p.UserCode, &p.DeviceID, &p.Board, &p.Status, &p.FeedID, &p.Label, &c, &e)
 	p.CreatedAt, p.ExpiresAt = time.Unix(c, 0).UTC(), time.Unix(e, 0).UTC()
 	return p, err
 }
@@ -222,12 +222,12 @@ func (s *Store) PendingPairs(ctx context.Context) ([]PairRequest, error) {
 	return out, rows.Err()
 }
 
-// decidePair approves (frameID set) or rejects a pending, unexpired request by id.
-func (s *Store) decidePair(ctx context.Context, id, status, frameID, label string) error {
+// decidePair approves (feedID set) or rejects a pending, unexpired request by id.
+func (s *Store) decidePair(ctx context.Context, id, status, feedID, label string) error {
 	now := s.clock()
 	exp := now.Add(PairTTL) // an approval waits PairTTL for the panel to pick it up
-	res, err := s.db.ExecContext(ctx, `UPDATE pairing_requests SET status = ?, frame_id = ?, label = ?, expires_at = ?
-		WHERE id = ? AND status = 'pending' AND expires_at > ?`, status, frameID, label, exp.Unix(), id, now.Unix())
+	res, err := s.db.ExecContext(ctx, `UPDATE pairing_requests SET status = ?, feed_id = ?, label = ?, expires_at = ?
+		WHERE id = ? AND status = 'pending' AND expires_at > ?`, status, feedID, label, exp.Unix(), id, now.Unix())
 	if err != nil {
 		return err
 	}
@@ -237,19 +237,19 @@ func (s *Store) decidePair(ctx context.Context, id, status, frameID, label strin
 	return nil
 }
 
-// ApprovePairing approves a waiting panel for a frame. Its token is minted when the panel
+// ApprovePairing approves a waiting panel for a feed. Its token is minted when the panel
 // next polls.
-func (s *Store) ApprovePairing(ctx context.Context, id, frameID, label string) error {
-	if _, ok, err := s.Frame(ctx, frameID); err != nil {
+func (s *Store) ApprovePairing(ctx context.Context, id, feedID, label string) error {
+	if _, ok, err := s.Feed(ctx, feedID); err != nil {
 		return err
 	} else if !ok {
-		return errors.New("choose a frame")
+		return errors.New("choose a feed")
 	}
 	label = strings.TrimSpace(label)
 	if len(label) > 60 {
 		label = label[:60]
 	}
-	return s.decidePair(ctx, id, PairApproved, frameID, label)
+	return s.decidePair(ctx, id, PairApproved, feedID, label)
 }
 
 // RejectPairing refuses a waiting panel.
@@ -296,25 +296,25 @@ func (s *Store) PollPairing(ctx context.Context, id, secret string) (PairPoll, e
 		return PairPoll{Status: PairPending}, nil
 	}
 	// approved: mint the panel's token
-	var frameName string
-	if err := tx.QueryRowContext(ctx, `SELECT name FROM frames WHERE id = ?`, p.FrameID).Scan(&frameName); err != nil {
-		if errors.Is(err, sql.ErrNoRows) { // frame deleted meanwhile
+	var feedName string
+	if err := tx.QueryRowContext(ctx, `SELECT name FROM feeds WHERE id = ?`, p.FeedID).Scan(&feedName); err != nil {
+		if errors.Is(err, sql.ErrNoRows) { // feed deleted meanwhile
 			return finish(PairPoll{Status: PairRejected})
 		}
 		return PairPoll{}, err
 	}
 	tok := newToken()
-	if _, err := tx.ExecContext(ctx, `INSERT INTO panel_tokens (id, frame_id, device_id, board, label, token_hash, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`, NewID(), p.FrameID, p.DeviceID, p.Board, p.Label, hashSecret(tok), now.Unix()); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO panel_tokens (id, feed_id, device_id, board, label, token_hash, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`, NewID(), p.FeedID, p.DeviceID, p.Board, p.Label, hashSecret(tok), now.Unix()); err != nil {
 		return PairPoll{}, err
 	}
-	return finish(PairPoll{Status: PairApproved, Token: tok, FrameID: p.FrameID, FrameName: frameName})
+	return finish(PairPoll{Status: PairApproved, Token: tok, FeedID: p.FeedID, FeedName: feedName})
 }
 
 func scanPairWithHash(row *sql.Row, hash *string) (PairRequest, error) {
 	var p PairRequest
 	var c, e int64
-	err := row.Scan(&p.ID, &p.UserCode, &p.DeviceID, &p.Board, &p.Status, &p.FrameID, &p.Label, &c, &e, hash)
+	err := row.Scan(&p.ID, &p.UserCode, &p.DeviceID, &p.Board, &p.Status, &p.FeedID, &p.Label, &c, &e, hash)
 	p.CreatedAt, p.ExpiresAt = time.Unix(c, 0).UTC(), time.Unix(e, 0).UTC()
 	return p, err
 }
@@ -324,22 +324,22 @@ func equalHex(a, b string) bool {
 	return ha == hb
 }
 
-// FrameByPanelToken maps an active panel token to its frame and notes when it was used
+// FeedByPanelToken maps an active panel token to its feed and notes when it was used
 // (at most once a minute, to spare the database).
-func (s *Store) FrameByPanelToken(ctx context.Context, token string) (Frame, bool) {
+func (s *Store) FeedByPanelToken(ctx context.Context, token string) (Feed, bool) {
 	if token == "" {
-		return Frame{}, false
+		return Feed{}, false
 	}
-	var id, frameID string
+	var id, feedID string
 	var seen int64
-	err := s.db.QueryRowContext(ctx, `SELECT id, frame_id, last_seen_at FROM panel_tokens WHERE token_hash = ? AND revoked_at = 0`,
-		hashSecret(token)).Scan(&id, &frameID, &seen)
+	err := s.db.QueryRowContext(ctx, `SELECT id, feed_id, last_seen_at FROM panel_tokens WHERE token_hash = ? AND revoked_at = 0`,
+		hashSecret(token)).Scan(&id, &feedID, &seen)
 	if err != nil {
-		return Frame{}, false
+		return Feed{}, false
 	}
-	f, ok, err := s.Frame(ctx, frameID)
+	f, ok, err := s.Feed(ctx, feedID)
 	if err != nil || !ok {
-		return Frame{}, false
+		return Feed{}, false
 	}
 	if now := s.clock().Unix(); now-seen >= 60 {
 		_, _ = s.db.ExecContext(ctx, `UPDATE panel_tokens SET last_seen_at = ? WHERE id = ?`, now, id)
@@ -347,18 +347,18 @@ func (s *Store) FrameByPanelToken(ctx context.Context, token string) (Frame, boo
 	return f, true
 }
 
-// FrameForToken resolves a bearer token: a paired panel's own token first, then (during
-// the changeover) a frame's shared token.
-func (s *Store) FrameForToken(ctx context.Context, token string) (Frame, bool) {
-	if f, ok := s.FrameByPanelToken(ctx, token); ok {
+// FeedForToken resolves a bearer token: a paired panel's own token first, then (during
+// the changeover) a feed's shared token.
+func (s *Store) FeedForToken(ctx context.Context, token string) (Feed, bool) {
+	if f, ok := s.FeedByPanelToken(ctx, token); ok {
 		return f, true
 	}
-	return s.FrameByToken(ctx, token)
+	return s.FeedByToken(ctx, token)
 }
 
 // PanelTokens lists paired panels, active first, newest first.
 func (s *Store) PanelTokens(ctx context.Context) ([]PanelToken, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, frame_id, device_id, board, label, created_at, last_seen_at, revoked_at
+	rows, err := s.db.QueryContext(ctx, `SELECT id, feed_id, device_id, board, label, created_at, last_seen_at, revoked_at
 		FROM panel_tokens ORDER BY revoked_at <> 0, created_at DESC`)
 	if err != nil {
 		return nil, err
@@ -374,7 +374,7 @@ func (s *Store) PanelTokens(ctx context.Context) ([]PanelToken, error) {
 	for rows.Next() {
 		var t PanelToken
 		var c, seen, rev int64
-		if err := rows.Scan(&t.ID, &t.FrameID, &t.DeviceID, &t.Board, &t.Label, &c, &seen, &rev); err != nil {
+		if err := rows.Scan(&t.ID, &t.FeedID, &t.DeviceID, &t.Board, &t.Label, &c, &seen, &rev); err != nil {
 			return nil, err
 		}
 		t.CreatedAt, t.LastSeenAt, t.RevokedAt = unix(c), unix(seen), unix(rev)
@@ -388,13 +388,13 @@ func (s *Store) RevokePanelToken(ctx context.Context, id string) error {
 	return s.mustAffect(s.db.ExecContext(ctx, `UPDATE panel_tokens SET revoked_at = ? WHERE id = ? AND revoked_at = 0`, s.clock().Unix(), id))
 }
 
-// MovePanelToken switches an active paired panel to another frame. Its token keeps
-// working and serves the new frame's photos from then on.
-func (s *Store) MovePanelToken(ctx context.Context, id, frameID string) (PanelToken, error) {
-	if _, ok, err := s.Frame(ctx, frameID); err != nil {
+// MovePanelToken switches an active paired panel to another feed. Its token keeps
+// working and serves the new feed's photos from then on.
+func (s *Store) MovePanelToken(ctx context.Context, id, feedID string) (PanelToken, error) {
+	if _, ok, err := s.Feed(ctx, feedID); err != nil {
 		return PanelToken{}, err
 	} else if !ok {
-		return PanelToken{}, errors.New("choose a frame")
+		return PanelToken{}, errors.New("choose a feed")
 	}
 	var t PanelToken
 	err := s.db.QueryRowContext(ctx, `SELECT id, device_id, board, label FROM panel_tokens WHERE id = ? AND revoked_at = 0`, id).
@@ -405,12 +405,12 @@ func (s *Store) MovePanelToken(ctx context.Context, id, frameID string) (PanelTo
 	if err != nil {
 		return PanelToken{}, err
 	}
-	if err := s.mustAffect(s.db.ExecContext(ctx, `UPDATE panel_tokens SET frame_id = ? WHERE id = ? AND revoked_at = 0`, frameID, id)); err != nil {
+	if err := s.mustAffect(s.db.ExecContext(ctx, `UPDATE panel_tokens SET feed_id = ? WHERE id = ? AND revoked_at = 0`, feedID, id)); err != nil {
 		return PanelToken{}, err
 	}
-	t.FrameID = frameID
+	t.FeedID = feedID
 	if t.DeviceID != "" {
-		if err := s.MoveDeviceFrame(ctx, t.Board, t.DeviceID, frameID); err != nil {
+		if err := s.MoveDeviceFeed(ctx, t.Board, t.DeviceID, feedID); err != nil {
 			return t, err
 		}
 	}
@@ -420,4 +420,24 @@ func (s *Store) MovePanelToken(ctx context.Context, id, frameID string) (PanelTo
 // DeletePanelToken removes a revoked token's row.
 func (s *Store) DeletePanelToken(ctx context.Context, id string) error {
 	return s.mustAffect(s.db.ExecContext(ctx, `DELETE FROM panel_tokens WHERE id = ? AND revoked_at <> 0`, id))
+}
+
+// ErrEmptyPanelLabel is returned when renaming a panel to a blank label.
+var ErrEmptyPanelLabel = errors.New("a panel needs a name")
+
+// MaxPanelLabel is the longest panel label kept, in characters.
+const MaxPanelLabel = 60
+
+// RenamePanel changes a paired panel's label (trimmed, at most MaxPanelLabel characters).
+// A blank label is refused; an unknown panel id returns ErrNotFound. The panel's token
+// and feed are not touched.
+func (s *Store) RenamePanel(ctx context.Context, id, label string) error {
+	label = strings.TrimSpace(label)
+	if label == "" {
+		return ErrEmptyPanelLabel
+	}
+	if r := []rune(label); len(r) > MaxPanelLabel {
+		label = string(r[:MaxPanelLabel])
+	}
+	return s.mustAffect(s.db.ExecContext(ctx, `UPDATE panel_tokens SET label = ? WHERE id = ?`, label, id))
 }

@@ -31,7 +31,7 @@ ESP32-P4 frame ──HTTPS──► Caddy ──► 127.0.0.1:8080 internal/web
 | `internal/store` | SQLite metadata (WAL, foreign keys) |
 | `internal/photos` | decode (JPEG/PNG/WebP, HEIC via `heif-convert`), EXIF 1-8, framing, JPEG encode, ingest + dedupe |
 | `internal/whatsapp` | whatsmeow client, QR pairing, group list, message filter, history backfill |
-| `internal/web` | frame API + `/admin` UI (embedded `html/template`, no CDN) |
+| `internal/web` | feed API + `/admin` UI (embedded `html/template`, no CDN) |
 
 ### Photo rendering
 
@@ -116,7 +116,7 @@ curl -fsS -H "Authorization: Bearer $GALAH_HEALTH_TOKEN" http://127.0.0.1:8080/h
 
 ## Forwarded photos and videos per group
 
-Whether forwarded photos and videos are kept is set **per group**: each group on the Groups page has an **Include forwarded** switch (saved with "Save groups"). On the first start after upgrading, every existing group takes the value of the old global "Skip forwarded" setting, so nothing changes on deploy. The old global setting stays in the database only as the default for a group that has no setting of its own yet; Frame settings shows it as "Include forwarded photos and videos by default for newly ticked groups".
+Whether forwarded photos and videos are kept is set **per group**: each group on the Groups page has an **Include forwarded** switch (saved with "Save groups"). On the first start after upgrading, every existing group takes the value of the old global "Skip forwarded" setting, so nothing changes on deploy. The old global setting stays in the database only as the default for a group that has no setting of its own yet; Feed settings shows it as "Include forwarded photos and videos by default for newly ticked groups".
 
 When a group's switch is turned on, that group's open "forwarded" records in the not-downloaded list that still have download fields are queued again: photos go back to the history backfill queue and videos to the archive queue, and the normal workers download them. The save message says how many were queued. Forwarded messages skipped before the not-downloaded log existed were not recorded, so they cannot be recovered this way.
 
@@ -124,7 +124,7 @@ A re-queued or retried item that turns out to be a copy of a file galah already 
 
 ## Video archive
 
-Videos posted in ticked groups are **kept on disk as originals** (not shown on frames yet). They are captured the same two ways as photos (live, and from history sync, where unticked groups' videos are parked until the group is ticked) and downloaded once from WhatsApp's media servers: nothing is sent, nothing is marked read, and no media-retry request is ever made. No ffmpeg is needed.
+Videos posted in ticked groups are **kept on disk as originals** (not shown on feeds yet). They are captured the same two ways as photos (live, and from history sync, where unticked groups' videos are parked until the group is ticked) and downloaded once from WhatsApp's media servers: nothing is sent, nothing is marked read, and no media-retry request is ever made. No ffmpeg is needed.
 
 * **Where.** `<GALAH_DATA_DIR>/videos/<sha256 of the file>.<ext>` (for example `/var/lib/galah/videos/`). Identical bytes share one file.
 * **What is recorded.** The `video_archive` table holds, per video: chat, message id, sender (JID and name), time sent, caption, WhatsApp's file hash, size, mimetype, duration, size in pixels, the message's JPEG thumbnail, the stored file name and its SHA-256, and a status (`pending`, `archived`, `duplicate`, `oversize`, `unavailable`).
@@ -150,24 +150,24 @@ Every image, video or sticker message in a ticked chat that galah saw but did no
 
 ### Live photos (motion photos)
 
-A WhatsApp live photo arrives as two messages: the still, an ordinary image message, and the motion part, a separate message wrapped in `associatedChildMessage` whose association type is `MOTION_PHOTO` and whose parent key is the still's message id. The still is stored as a normal photo. galah unwraps the motion part and archives it like a video, marked as a live photo and linked to the still's message id (`video_archive.live_photo`, `parent_msg_id`). It is not played on frames. The groups page shows "Live photos: N motion part(s) saved ...", and motion parts that were not stored appear in "Not downloaded" with type "live photo". Other uses of the same wrapper, such as HD dual-upload copies, are ignored as before.
+A WhatsApp live photo arrives as two messages: the still, an ordinary image message, and the motion part, a separate message wrapped in `associatedChildMessage` whose association type is `MOTION_PHOTO` and whose parent key is the still's message id. The still is stored as a normal photo. galah unwraps the motion part and archives it like a video, marked as a live photo and linked to the still's message id (`video_archive.live_photo`, `parent_msg_id`). It is not played on feeds. The groups page shows "Live photos: N motion part(s) saved ...", and motion parts that were not stored appear in "Not downloaded" with type "live photo". Other uses of the same wrapper, such as HD dual-upload copies, are ignored as before.
 
-## Frames: one server, several photo frames
+## Feeds: one server, several photo feeds
 
-Every frame has its **own bearer token** and its **own choice of photos**, set in **/admin -> Frames**:
+Every feed has its **own bearer token** and its **own choice of photos**, set in **/admin -> Feeds**:
 
-* **Token**: generated per frame, shown (and copyable) on the frame's page, regenerable at any time (the old token stops working at once). A frame only ever sees the photos its rule selects: `photos.json` lists only those, and `/api/v1/photos/{id}.jpg` answers `404` for any other photo.
-* **Rule**: *All ticked groups (including ones added later)* (default for the first frame) **or** a hand-picked list of chats, optionally narrowed to certain senders (the list offers the senders seen in ticked groups, with photo counts; no sender ticked = everyone), plus *Manual uploads* on/off.
-* **Per-photo overrides**: in the photo dialog, tick or untick a frame to force a photo *always shown* or *never shown* on it (stored only when it differs from what the rule gives). Uploads can be assigned to frames on the Upload page.
-* **Hide** is global: a hidden photo is on no frame. **Restore** brings it back to every frame whose rule matches.
-* A photo qualifies for a frame if **any** of its sources (see below) matches the rule, so the same picture posted in two groups reaches a frame that ticks either group.
-* **Upgrading is invisible to existing firmware.** On first start the single pre-existing device token becomes the first frame ("Main frame": all ticked groups + uploads, everyone), so it keeps working with exactly the photos it had. The token is also mirrored into `settings.device_token`, so an older galah binary pointed at the same database still works (you can roll back to an older binary without touching the data); the new tables and columns are ignored by it, and photos it ingests meanwhile get their source rebuilt and are fingerprinted the next time the new binary starts.
+* **Token**: generated per feed, shown (and copyable) on the feed's page, regenerable at any time (the old token stops working at once). A feed only ever sees the photos its rule selects: `photos.json` lists only those, and `/api/v1/photos/{id}.jpg` answers `404` for any other photo.
+* **Rule**: *All ticked groups (including ones added later)* (default for the first feed) **or** a hand-picked list of chats, optionally narrowed to certain senders (the list offers the senders seen in ticked groups, with photo counts; no sender ticked = everyone), plus *Manual uploads* on/off.
+* **Per-photo overrides**: in the photo dialog, tick or untick a feed to force a photo *always shown* or *never shown* on it (stored only when it differs from what the rule gives). Uploads can be assigned to feeds on the Upload page.
+* **Hide** is global: a hidden photo is on no feed. **Restore** brings it back to every feed whose rule matches.
+* A photo qualifies for a feed if **any** of its sources (see below) matches the rule, so the same picture posted in two groups reaches a feed that ticks either group.
+* **Upgrading is invisible to existing firmware.** On first start the single pre-existing device token becomes the first feed ("Main feed": all ticked groups + uploads, everyone), so it keeps working with exactly the photos it had. The token is also mirrored into `settings.device_token`, so an older galah binary pointed at the same database still works (you can roll back to an older binary without touching the data); the new tables and columns are ignored by it, and photos it ingests meanwhile get their source rebuilt and are fingerprinted the next time the new binary starts.
 
 ## Sources and duplicates
 
 **Sources.** Every photo records where it came from in `photo_sources`: the source chat's JID and type (`group` today; `direct` is reserved), the chat name at the time, the sender's JID and push name, the WhatsApp message id, **which linked WhatsApp account received it**, WhatsApp's file hash, and the timestamps. Manual uploads have a source of type `upload`. Backfilled and live photos are recorded the same way, and photos from before this feature get one reconstructed source from the columns they already had. A photo can have several sources (the same picture posted in two groups, forwarded, or re-sent).
 
-**Exact duplicates** (never stored twice, whichever linked account saw them): the same chat + WhatsApp message id; the same WhatsApp `fileSHA256` (checked **before downloading**, so a forward costs nothing); the same SHA-256 of the original bytes. When the same picture arrives again from a different message or group, the new message is recorded as an *extra source* of the photo already held (and counts for every frame that selects that chat/sender).
+**Exact duplicates** (never stored twice, whichever linked account saw them): the same chat + WhatsApp message id; the same WhatsApp `fileSHA256` (checked **before downloading**, so a forward costs nothing); the same SHA-256 of the original bytes. When the same picture arrives again from a different message or group, the new message is recorded as an *extra source* of the photo already held (and counts for every feed that selects that chat/sender).
 Pairing galah to a different WhatsApp account later (for example moving from your phone to your mother's) therefore does not re-import anything already held: the history of the new account is matched by chat + message id.
 
 **Near duplicates.** Each photo is fingerprinted with a 64-bit perceptual hash (pure Go, no CGO): the image is decoded, EXIF-orientated, averaged down to a 32x32 luma grid, and the 8x8 lowest DCT frequencies are thresholded at their median. A mean-colour check guards the one case the hash cannot tell apart (flat images of different colours). Hamming distance between hashes:
@@ -179,16 +179,16 @@ Pairing galah to a different WhatsApp account later (for example moving from you
 | >10 | different | imported normally |
 
 In tests, the same picture at JPEG quality 20-95 and widths 320-1600 stays within 2 bits, and unrelated photos are 22+ bits apart. The thresholds are the constants `DupDistance` and `PossibleDistance` in `internal/photos/phash.go`.
-**Duplicates** in /admin lists possible duplicates side by side: *Keep both*, or *Merge* (one is hidden, its sources are copied onto the one you keep, so frames that matched either still show it; Restore from Hidden photos undoes it). The photo dialog lists every source of a photo. Photos stored before this feature are fingerprinted once, in the background, at startup (oldest first, one at a time, never blocking requests) and any look-alikes among them are flagged for review; nothing is merged or hidden automatically.
+**Duplicates** in /admin lists possible duplicates side by side: *Keep both*, or *Merge* (one is hidden, its sources are copied onto the one you keep, so feeds that matched either still show it; Restore from Hidden photos undoes it). The photo dialog lists every source of a photo. Photos stored before this feature are fingerprinted once, in the background, at startup (oldest first, one at a time, never blocking requests) and any look-alikes among them are flagged for review; nothing is merged or hidden automatically.
 
-**Future work: direct chats.** The source model is already generic (chat JID + chat type, frames select by source chat), so direct chats could be ticked per frame later without a schema change. Ingest is **not** implemented: galah still reads only ticked **groups** and ignores DMs.
+**Future work: direct chats.** The source model is already generic (chat JID + chat type, feeds select by source chat), so direct chats could be ticked per feed later without a schema change. Ingest is **not** implemented: galah still reads only ticked **groups** and ignores DMs.
 
 ## The admin UI
 
-Server-rendered pages with a fixed sidebar (a top menu on phones): **Photos** (landing page: thumbnail grid first, filter by frame / group / sender), **Frames**, **Duplicates**, **WhatsApp accounts**, **Groups**, **Upload**, **Frame settings**, **Hidden photos**.
-Built so nothing jumps: thumbnails sit in fixed-aspect boxes (lazy-loaded), Hide/Restore are `fetch()` POSTs that fade the card out and let the others reflow with the scroll position held (a non-blocking toast offers Undo), and "Load more" appends without moving anything. Clicking a photo opens a native `<dialog>` lightbox over the grid (Esc / backdrop / X to close, arrow keys or buttons for previous/next, Hide/Restore, per-frame switches and the photo's sources); the grid is exactly where you left it. Everything also works without JavaScript (plain form posts redirect back to the same view; photo links open the image). All assets are embedded; the Content-Security-Policy allows no inline script or style and no external origin; every POST still has to pass the Origin / Sec-Fetch-Site check.
+Server-rendered pages with a fixed sidebar (a top menu on phones): **Photos** (landing page: thumbnail grid first, filter by feed / group / sender), **Feeds**, **Duplicates**, **WhatsApp accounts**, **Groups**, **Upload**, **Feed settings**, **Hidden photos**.
+Built so nothing jumps: thumbnails sit in fixed-aspect boxes (lazy-loaded), Hide/Restore are `fetch()` POSTs that fade the card out and let the others reflow with the scroll position held (a non-blocking toast offers Undo), and "Load more" appends without moving anything. Clicking a photo opens a native `<dialog>` lightbox over the grid (Esc / backdrop / X to close, arrow keys or buttons for previous/next, Hide/Restore, per-feed switches and the photo's sources); the grid is exactly where you left it. Everything also works without JavaScript (plain form posts redirect back to the same view; photo links open the image). All assets are embedded; the Content-Security-Policy allows no inline script or style and no external origin; every POST still has to pass the Origin / Sec-Fetch-Site check.
 
-**Weather tags.** The **Upload** page has optional *Weather condition* and *Time of day* dropdowns (default *(none)*: an ordinary family photo). A photo uploaded with either set goes to the **Weather library** (`/admin/weather`), not the family Photos page. On each Weather library card, compact condition and time-of-day dropdowns (preselected) and **Save** re-tag the photo (`POST /admin/weather/tags`, same Origin / Sec-Fetch-Site check as every admin POST); setting both to *(none)* clears the tags and the photo goes back to the family photos. Unknown values are refused. The **Frames** list and each frame's page show how many weather-library photos that frame shows (for example *91 weather photos*), linking to `/admin/weather?frame=…`, so a weather frame that says "No groups" is not mistaken for an empty one.
+**Weather tags.** The **Upload** page has optional *Weather condition* and *Time of day* dropdowns (default *(none)*: an ordinary family photo). A photo uploaded with either set goes to the **Weather library** (`/admin/weather`), not the family Photos page. On each Weather library card, compact condition and time-of-day dropdowns (preselected) and **Save** re-tag the photo (`POST /admin/weather/tags`, same Origin / Sec-Fetch-Site check as every admin POST); setting both to *(none)* clears the tags and the photo goes back to the family photos. Unknown values are refused. The **Feeds** list and each feed's page show how many weather-library photos that feed shows (for example *91 weather photos*), linking to `/admin/weather?feed=…`, so a weather feed that says "No groups" is not mistaken for an empty one.
 
 ## HTTP surface
 
@@ -197,7 +197,7 @@ Built so nothing jumps: thumbnails sit in fixed-aspect boxes (lazy-loaded), Hide
 | `GET /` and anything unknown | none | `404`, `text/plain` |
 | `GET /healthz` | loopback, or bearer `GALAH_HEALTH_TOKEN` | health report for monitoring **on the same machine** (see below) |
 | `GET /livez` | none | `{"ok":true}`: the process is up |
-| `GET /api/v1/photos.json` | bearer | frame contract below |
+| `GET /api/v1/photos.json` | bearer | feed contract below |
 | `GET /api/v1/photos/{id}.jpg` | bearer | rendered 800x1280 JPEG |
 | `/admin`, `/admin/*` | Caddy `remote_ip` | UI; POSTs also reject cross-site requests (Sec-Fetch-Site / Origin / Referer) |
 
@@ -205,7 +205,7 @@ Built so nothing jumps: thumbnails sit in fixed-aspect boxes (lazy-loaded), Hide
 
 ## API contract for the ESP32-P4 firmware
 
-All requests: `Authorization: Bearer <frame_token>` (64 hex chars; each frame has its own, copy it from **/admin -> Frames**; the first frame's token is the original device token). Wrong or missing token gives `401` with `WWW-Authenticate: Bearer`.
+All requests: `Authorization: Bearer <feed_token>` (64 hex chars; each feed has its own, copy it from **/admin -> Feeds**; the first feed's token is the original device token). Wrong or missing token gives `401` with `WWW-Authenticate: Bearer`.
 
 `GET /api/v1/photos.json[?limit=N]` (default 200, max 1000). Sends an `ETag`; send `If-None-Match` to get a cheap `304`.
 
@@ -235,9 +235,9 @@ In the list, `caption`, `sender` and `group` are sent with typographic punctuati
 }
 ```
 
-* `photos` is newest first, contains only the photos **this frame's** rule selects, and never contains hidden photos (an empty list is `[]`).
+* `photos` is newest first, contains only the photos **this feed's** rule selects, and never contains hidden photos (an empty list is `[]`).
 * `GET <url>` returns `image/jpeg` (baseline, exactly 800x1280) with `ETag: "<sha256>"` and `Cache-Control: public, max-age=86400`. Photo ids are immutable; a changed picture always has a new id. Cache by id/sha256 on the SD card or PSRAM and only download what's new.
-* Hidden ids, ids that belong to another frame, and unknown ids return `404`; if a photo vanishes from the list, delete it locally.
+* Hidden ids, ids that belong to another feed, and unknown ids return `404`; if a photo vanishes from the list, delete it locally.
 * `taken_at` is RFC 3339 in UTC. Night mode: screen off from `night_start` to `night_end` **local time** (`timezone`), the window wraps midnight. Poll `photos.json` every few minutes (or when waking at 06:00).
 
 ## Local development
@@ -250,7 +250,7 @@ make run          # data in ./data, http://127.0.0.1:8080/admin
 curl -s localhost:8080/healthz   # loopback: no token needed
 ```
 
-Handy: `GALAH_WHATSAPP=off make run` skips the WhatsApp listener, then upload photos in `/admin` to test the frame against the API.
+Handy: `GALAH_WHATSAPP=off make run` skips the WhatsApp listener, then upload photos in `/admin` to test the feed against the API.
 
 ### Configuration (environment)
 
@@ -258,12 +258,12 @@ Handy: `GALAH_WHATSAPP=off make run` skips the WhatsApp listener, then upload ph
 |---|---|
 | `GALAH_LISTEN` | `127.0.0.1:8080` |
 | `GALAH_DATA_DIR` | `/var/lib/galah` |
-| `GALAH_TIMEZONE` | `Australia/Adelaide` (reported to the frame; tzdata is embedded) |
+| `GALAH_TIMEZONE` | `Australia/Adelaide` (reported to the feed; tzdata is embedded) |
 | `GALAH_WHATSAPP` | `on` (`off` disables the listener) |
 | `GALAH_WA_LOG_LEVEL` | `WARN` |
 | `GALAH_HEALTH_TOKEN` | empty: `/healthz` answers only direct requests from this machine |
 
-Settings kept in SQLite (edit in `/admin`): frames and their tokens, night start/end, slide seconds, skip-forwarded, watched groups.
+Settings kept in SQLite (edit in `/admin`): feeds and their tokens, night start/end, slide seconds, skip-forwarded, watched groups.
 
 ## Build for Debian 13 amd64
 
@@ -285,7 +285,7 @@ Then:
 
 1. Merge `deploy/Caddyfile.snippet` into the existing Caddyfile (`caddy validate`, `systemctl reload caddy`). The app listens on `127.0.0.1:8080`.
 2. Open `https://galah.example.com/admin` from the home LAN/VPN.
-3. **Frames**: copy the frame's token into the frame firmware (add more frames, each with their own token and groups, as needed).
+3. **Feeds**: copy the feed's token into the feed firmware (add more feeds, each with their own token and groups, as needed).
 4. **WhatsApp**: *Start pairing*, then WhatsApp > Settings > Linked devices > Link a device, scan the QR. After connecting, tick "Family Chat" and *Save groups*.
 5. (Optional) upload a test photo in *Manual upload* and fetch it with `curl -H "Authorization: Bearer …" https://galah.example.com/api/v1/photos.json`.
 
@@ -294,7 +294,7 @@ Upgrades: re-run `install.sh` with the new binary; data is untouched.
 
 ## Tests
 
-`go test ./...` covers rendering (portrait / landscape / EXIF / PNG / WebP / baseline JPEG), the store, ingest + dedupe, the WhatsApp message filter, history-sync capture and backfill (synthetic `HistorySync` data, stubbed downloader, 404/410, dedupe against live messages, 30-day purge) and session-store startup (no network), the frame model (selection rules, per-frame tokens, the legacy token, migration from a pre-frames database), source recording and dedupe (identical message via two accounts, recompressed and resized copies, look-alikes kept apart, the grey zone), and the HTTP server end to end (401s, per-frame feeds, hidden exclusion, upload, hide/restore via fetch and without JS, CSRF).
+`go test ./...` covers rendering (portrait / landscape / EXIF / PNG / WebP / baseline JPEG), the store, ingest + dedupe, the WhatsApp message filter, history-sync capture and backfill (synthetic `HistorySync` data, stubbed downloader, 404/410, dedupe against live messages, 30-day purge) and session-store startup (no network), the feed model (selection rules, per-feed tokens, the legacy token, migration from a pre-feeds database), source recording and dedupe (identical message via two accounts, recompressed and resized copies, look-alikes kept apart, the grey zone), and the HTTP server end to end (401s, per-feed feeds, hidden exclusion, upload, hide/restore via fetch and without JS, CSRF).
 Not covered by automated tests: a real paired WhatsApp session (needs a phone with a real WhatsApp account) and systemd hardening on the target VM.
 
 
@@ -308,7 +308,7 @@ refuses an image for the wrong chip. *Promote to stable* copies a test image
 to stable. The newest 5 images per board and channel are kept, in the
 database.
 
-Panels use their frame token:
+Panels use their feed token:
 
 - `GET /api/v1/firmware/{board}/latest?channel=stable&current=..&slot=..&state=..&device=..`
   returns `{"schema":1,"board","channel","version","url","size","sha256","created_at"}`,
@@ -321,26 +321,46 @@ Panels use their frame token:
   can be moved between test and stable without reflashing. The page shows
   both the channel the panel reports and the one assigned to it. Reports
   without a panel id (the blank row) cannot be assigned a channel.
-- Each panel with an id has one row, whichever frame it uses, so moving a
-  panel to another frame keeps its row and its channel setting. Rows from
+- Each panel with an id has one row, whichever feed it uses, so moving a
+  panel to another feed keeps its row and its channel setting. Rows from
   before this are merged on start. A paired panel's row shows its label.
   Rows without a panel id have a *Remove* button.
 - `GET /api/v1/firmware/{board}/{id}.bin` is the image.
 
 ### Pairing a panel (its own token)
 
-A panel can get its own revocable token instead of its frame's shared token.
+A panel can get its own revocable token instead of its feed's shared token.
 The panel calls `POST /api/v1/pair/request` with `{"device","board"}` (no
 token) and shows the returned `approve_url` as a QR code, with `user_code` as
-text. Scanning it with a phone on the LAN or VPN opens **/admin/pair** (the
-*Panels* page) at that request; pick the frame, optionally a label, and
+text. Scanning it with a phone on the LAN or VPN opens **/admin/panels** (the
+*Panels* page; the older **/admin/pair** address still opens it) at that request; pick the feed, optionally a label, and
 *Approve* (or *Reject*). The panel polls `POST /api/v1/pair/poll` with
 `{"request_id","poll_secret"}` and gets `{"status":"pending"}` until then,
-and once `{"status":"approved","token","frame_id","frame_name"}`. Requests
+and once `{"status":"approved","token","frame_id","frame_name","feed_id","feed_name"}`
+(`frame_id`/`frame_name` are kept for deployed firmware; `feed_id`/`feed_name` repeat
+the same values). Requests
 and unclaimed approvals expire after 10 minutes, at most 20 can wait at once,
 and the token is minted at pickup with only its SHA-256 stored. *Panels* lists
 paired panels with when each last used its token, and *Revoke* stops one at
-once. Frames' shared tokens keep working alongside panel tokens until every
-panel is paired; regenerate a frame's token afterwards to retire it.
-Each active paired panel has a frame list and *Switch frame* to move it to
-another frame without pairing again; its token keeps working.
+once. Feeds' shared tokens keep working alongside panel tokens until every
+panel is paired; regenerate a feed's token afterwards to retire it.
+Each active paired panel has a feed list and *Switch feed* to move it to
+another feed without pairing again; its token keeps working.
+Each active paired panel also has a name box and *Rename*
+(`POST /admin/panels/{id}/rename`); the name is trimmed, and a blank name is refused.
+
+### Frames are now Feeds
+
+What earlier versions called *frames* in the admin UI and database are now **feeds**
+(a feed is a photo selection with its own token; a *panel* is a physical screen).
+On first start the database is renamed in place, in one transaction and without
+losing data: tables `frames`, `frame_chats`, `frame_senders`, `frame_overrides`
+become `feeds`, `feed_chats`, `feed_senders`, `feed_overrides`, and the `frame_id`
+columns of those tables, `panel_tokens`, `pairing_requests` and `firmware_devices`
+become `feed_id`. Admin pages moved to `/admin/feeds...`; old `/admin/frames...`
+bookmarks redirect there, and `?frame=` still works on the Photos and Weather
+pages. The panel API is unchanged: `/api/v1/photos.json` still has its `frame`
+object, and the pairing poll still returns `frame_id`/`frame_name`.
+
+Because the tables are renamed, a galah binary from before this change should not
+be pointed at a migrated database (it would create empty `frames` tables).

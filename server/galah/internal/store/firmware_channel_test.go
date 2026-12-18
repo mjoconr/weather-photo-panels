@@ -31,8 +31,8 @@ func TestFirmwareChannelOverride(t *testing.T) {
 	}
 	defer s.Close()
 	for _, d := range []FirmwareDevice{
-		{FrameID: "f1", Board: "jc1060p470", Device: "aabbccddeeff", Channel: "stable"},
-		{FrameID: "f1", Board: "jc1060p470", Device: "", Channel: "stable"},
+		{FeedID: "f1", Board: "jc1060p470", Device: "aabbccddeeff", Channel: "stable"},
+		{FeedID: "f1", Board: "jc1060p470", Device: "", Channel: "stable"},
 	} {
 		if err := s.RecordDevice(ctx, d); err != nil {
 			t.Fatal(err)
@@ -48,7 +48,7 @@ func TestFirmwareChannelOverride(t *testing.T) {
 	if err := s.SetDeviceChannelOverride(ctx, "jc1060p470", "AABBCCDDEEFF", ChannelTest); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RecordDevice(ctx, FirmwareDevice{FrameID: "f1", Board: "jc1060p470", Device: "aabbccddeeff", Channel: "stable"}); err != nil {
+	if err := s.RecordDevice(ctx, FirmwareDevice{FeedID: "f1", Board: "jc1060p470", Device: "aabbccddeeff", Channel: "stable"}); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := s.DeviceChannelOverride(ctx, "jc1060p470", "aabbccddeeff"); got != ChannelTest {
@@ -103,7 +103,7 @@ func TestFirmwareChannelOverrideMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.RecordDevice(ctx, FirmwareDevice{FrameID: "f1", Board: "jc1060p470", Device: "aabbccddeeff", Version: "v1", Channel: "stable"}); err != nil {
+	if err := s.RecordDevice(ctx, FirmwareDevice{FeedID: "f1", Board: "jc1060p470", Device: "aabbccddeeff", Version: "v1", Channel: "stable"}); err != nil {
 		t.Fatal(err)
 	}
 	s.Close()

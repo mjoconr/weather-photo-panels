@@ -1,4 +1,4 @@
-// Package web serves galah's public frame API and the private /admin UI.
+// Package web serves galah's public feed API and the private /admin UI.
 //
 // Routing summary (Caddy gates /admin* by source IP; the app itself trusts nothing
 // but defends /admin POSTs against cross-site requests):
@@ -69,7 +69,7 @@ type Server struct {
 	Store    *store.Store
 	Ingest   *photos.Ingestor
 	WA       WhatsApp // may be nil (WhatsApp disabled)
-	Timezone string   // reported to the frame, default Australia/Adelaide
+	Timezone string   // reported to the feed, default Australia/Adelaide
 	Logf     func(format string, args ...any)
 
 	tpl map[string]*template.Template
@@ -131,8 +131,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET "+pathHidden, s.admin(s.adminPhotos(true)))
 	mux.HandleFunc("GET "+pathWeather, s.admin(s.adminWeather))
 	mux.HandleFunc("POST "+pathWeather+"/tags", s.admin(s.adminWeatherTags))
-	mux.HandleFunc("GET "+pathFrames, s.admin(s.adminFramesPage))
-	mux.HandleFunc("GET "+pathFrames+"/{id}", s.admin(s.adminFramePage))
+	mux.HandleFunc("GET /admin/frames", s.admin(s.redirectOldFrames))
+	mux.HandleFunc("GET /admin/frames/{rest...}", s.admin(s.redirectOldFrames))
+	mux.HandleFunc("GET "+pathFeeds, s.admin(s.adminFeedsPage))
+	mux.HandleFunc("GET "+pathFeeds+"/{id}", s.admin(s.adminFeedPage))
 	mux.HandleFunc("GET "+pathDuplicates, s.admin(s.adminDuplicatesPage))
 	mux.HandleFunc("GET "+pathFirmware, s.admin(s.adminFirmwarePage))
 	mux.HandleFunc("POST "+pathFirmware, s.admin(s.adminFirmwareUpload))
@@ -140,19 +142,28 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST "+pathFirmware+"/{id}/delete", s.admin(s.adminFirmwareDelete))
 	mux.HandleFunc("POST "+pathFirmware+"/panels/channel", s.admin(s.adminFirmwarePanelChannel))
 	mux.HandleFunc("POST "+pathFirmware+"/panels/remove", s.admin(s.adminFirmwarePanelRemove))
-	mux.HandleFunc("GET "+pathPair, s.admin(s.adminPairPage))
+	mux.HandleFunc("GET "+pathPanels, s.admin(s.adminPairPage))
+	mux.HandleFunc("GET "+pathPair, s.admin(s.adminPairPage)) // old address, still in pairing QR codes
+	mux.HandleFunc("POST "+pathPanels+"/{id}/rename", s.admin(s.adminPanelRename))
 	mux.HandleFunc("POST "+pathPair+"/approve", s.admin(s.adminPairApprove))
+	mux.HandleFunc("POST "+pathPanels+"/approve", s.admin(s.adminPairApprove))
 	mux.HandleFunc("POST "+pathPair+"/reject", s.admin(s.adminPairReject))
+	mux.HandleFunc("POST "+pathPanels+"/reject", s.admin(s.adminPairReject))
 	mux.HandleFunc("POST "+pathPair+"/revoke", s.admin(s.adminPairRevoke))
-	mux.HandleFunc("POST "+pathPair+"/frame", s.admin(s.adminPairFrame))
+	mux.HandleFunc("POST "+pathPanels+"/revoke", s.admin(s.adminPairRevoke))
+	mux.HandleFunc("POST "+pathPair+"/feed", s.admin(s.adminPairFeed))
+	mux.HandleFunc("POST "+pathPair+"/frame", s.admin(s.adminPairFeed)) // old name
+	mux.HandleFunc("POST "+pathPanels+"/feed", s.admin(s.adminPairFeed))
 	mux.HandleFunc("POST "+pathPair+"/delete", s.admin(s.adminPairDelete))
+	mux.HandleFunc("POST "+pathPanels+"/delete", s.admin(s.adminPairDelete))
 	mux.HandleFunc("GET /admin/photos/{id}/info", s.admin(s.adminPhotoInfo))
-	mux.HandleFunc("POST "+pathFrames, s.admin(s.adminFrameCreate))
-	mux.HandleFunc("POST "+pathFrames+"/{id}/rename", s.admin(s.adminFrameRename))
-	mux.HandleFunc("POST "+pathFrames+"/{id}/rules", s.admin(s.adminFrameRules))
-	mux.HandleFunc("POST "+pathFrames+"/{id}/token", s.admin(s.adminFrameToken))
-	mux.HandleFunc("POST "+pathFrames+"/{id}/delete", s.admin(s.adminFrameDelete))
-	mux.HandleFunc("POST /admin/photos/{id}/frames", s.admin(s.adminPhotoFrames))
+	mux.HandleFunc("POST "+pathFeeds, s.admin(s.adminFeedCreate))
+	mux.HandleFunc("POST "+pathFeeds+"/{id}/rename", s.admin(s.adminFeedRename))
+	mux.HandleFunc("POST "+pathFeeds+"/{id}/rules", s.admin(s.adminFeedRules))
+	mux.HandleFunc("POST "+pathFeeds+"/{id}/token", s.admin(s.adminFeedToken))
+	mux.HandleFunc("POST "+pathFeeds+"/{id}/delete", s.admin(s.adminFeedDelete))
+	mux.HandleFunc("POST /admin/photos/{id}/feeds", s.admin(s.adminPhotoFeeds))
+	mux.HandleFunc("POST /admin/photos/{id}/frames", s.admin(s.adminPhotoFeeds)) // old name
 	mux.HandleFunc("POST "+pathDuplicates+"/keep", s.admin(s.adminDupKeep))
 	mux.HandleFunc("POST "+pathDuplicates+"/merge", s.admin(s.adminDupMerge))
 	mux.HandleFunc("GET "+pathWhatsApp, s.admin(s.adminWhatsAppRedirect))
@@ -200,7 +211,7 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// ---- frame API ----
+// ---- feed API ----
 
 // tokenEqual compares in constant time (hashing first so lengths never leak).
 func tokenEqual(a, b string) bool {
@@ -208,7 +219,7 @@ func tokenEqual(a, b string) bool {
 	return subtle.ConstantTimeCompare(ha[:], hb[:]) == 1
 }
 
-// FrameConfig is the "frame" object of photos.json.
+// FrameConfig is the "feed" object of photos.json.
 type FrameConfig struct {
 	Width        int    `json:"width"`
 	Height       int    `json:"height"`
@@ -236,7 +247,7 @@ type APIPhoto struct {
 // APIResponse is the body of GET /api/v1/photos.json.
 type APIResponse struct {
 	Schema int         `json:"schema"`
-	Frame  FrameConfig `json:"frame"`
+	Frame  FrameConfig `json:"frame"` // wire name kept for deployed panels
 	Photos []APIPhoto  `json:"photos"`
 }
 
@@ -247,14 +258,14 @@ func (s *Server) frameConfig(ctx context.Context) FrameConfig {
 		NightStart: ns, NightEnd: ne, Timezone: s.Timezone}
 }
 
-func (s *Server) apiPhotos(w http.ResponseWriter, r *http.Request, f store.Frame) {
+func (s *Server) apiPhotos(w http.ResponseWriter, r *http.Request, f store.Feed) {
 	limit := defaultLimit
 	if v := r.URL.Query().Get("limit"); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n > 0 {
 			limit = min(n, maxLimit)
 		}
 	}
-	list, err := s.Store.ListFramePhotos(r.Context(), f, limit)
+	list, err := s.Store.ListFeedPhotos(r.Context(), f, limit)
 	if err != nil {
 		s.Logf("api photos: %v", err)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal"})
@@ -292,14 +303,14 @@ func fileID(r *http.Request) (string, bool) {
 	return id, ok && idRe.MatchString(id)
 }
 
-func (s *Server) apiPhotoFile(w http.ResponseWriter, r *http.Request, f store.Frame) {
+func (s *Server) apiPhotoFile(w http.ResponseWriter, r *http.Request, f store.Feed) {
 	id, ok := fileID(r)
 	if !ok {
 		s.notFound(w, r)
 		return
 	}
 	p, err := s.Store.Photo(r.Context(), id)
-	if err != nil || p.Hidden || !s.Store.PhotoInFrame(r.Context(), f, id) { // each frame sees only its own photos
+	if err != nil || p.Hidden || !s.Store.PhotoInFeed(r.Context(), f, id) { // each feed sees only its own photos
 		s.notFound(w, r)
 		return
 	}

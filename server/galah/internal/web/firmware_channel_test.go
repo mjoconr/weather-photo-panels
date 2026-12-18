@@ -10,13 +10,13 @@ import (
 func (e *env) setPanelChannel(t *testing.T, device, channel string) string {
 	t.Helper()
 	devs, _ := e.st.FirmwareDevices(context.Background())
-	frame := ""
+	feed := ""
 	for _, d := range devs {
 		if d.Device == device {
-			frame = d.FrameID
+			feed = d.FeedID
 		}
 	}
-	rec := e.post("/admin/firmware/panels/channel", url.Values{"frame": {frame}, "board": {"jc1060p470"}, "device": {device}, "channel": {channel}})
+	rec := e.post("/admin/firmware/panels/channel", url.Values{"feed": {feed}, "board": {"jc1060p470"}, "device": {device}, "channel": {channel}})
 	if rec.Code != 303 {
 		t.Fatalf("set channel: %d %s", rec.Code, rec.Body)
 	}

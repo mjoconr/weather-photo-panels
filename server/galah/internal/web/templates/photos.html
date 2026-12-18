@@ -7,7 +7,7 @@
 <button type="submit" class="mini {{if .Hidden}}sec{{else}}bad{{end}}">{{if .Hidden}}Restore{{else}}Hide{{end}}</button>
 </form>
 {{if and .Weather (eq $.View "weather")}}{{$c := .Condition}}{{$d := .Daypart}}<form class="wxtags" method="post" action="/admin/weather/tags">
-<input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="frame" value="{{$.Filter.Frame}}">
+<input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="feed" value="{{$.Filter.Feed}}">
 <label>Condition <select name="condition"><option value="">(none)</option>{{range .CondChoices}}<option value="{{.Value}}"{{if eq .Value $c}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
 <label>Time of day <select name="daypart"><option value="">(none)</option>{{range .DayChoices}}<option value="{{.Value}}"{{if eq .Value $d}} selected{{end}}>{{.Label}}</option>{{end}}</select></label>
 <button type="submit" class="mini sec">Save</button>
@@ -20,7 +20,7 @@
 {{if .Paged}}<p class="crumb"><a href="{{.ViewPath}}">&larr; Back to the newest photos</a></p>{{end}}
 {{$base := "/admin/photos"}}{{if eq .View "hidden"}}{{$base = "/admin/hidden"}}{{else if eq .View "weather"}}{{$base = "/admin/weather"}}{{end}}
 <form class="filters" method="get" action="{{$base}}" aria-label="Filter photos">
-<label class="frame-filter">Frame <select name="frame" data-autosubmit><option value="">{{if eq .View "weather"}}All frames{{else}}All frames (family photos){{end}}</option>{{range .FilterFrames}}<option value="{{.ID}}" {{if eq .ID $.Filter.Frame}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+<label class="feed-filter">Feed <select name="feed" data-autosubmit><option value="">{{if eq .View "weather"}}All feeds{{else}}All feeds (family photos){{end}}</option>{{range .FilterFeeds}}<option value="{{.ID}}" {{if eq .ID $.Filter.Feed}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
 {{if eq .View "weather"}}
 <label>Condition <select name="condition" data-autosubmit><option value="">Any condition</option>{{range .Conditions}}<option value="{{.Name}}" {{if eq .Name $.Filter.Condition}}selected{{end}}>{{.Name}} ({{.Photos}})</option>{{end}}</select></label>
 <label>Time of day <select name="daypart" data-autosubmit><option value="">Any time</option>{{range .Dayparts}}<option value="{{.Name}}" {{if eq .Name $.Filter.Daypart}}selected{{end}}>{{.Name}} ({{.Photos}})</option>{{end}}</select></label>
@@ -31,8 +31,8 @@
 <button type="submit" class="mini sec">Filter</button>
 {{if .Filter.Active}}<a class="clear" href="{{$base}}">Clear filter</a>{{end}}
 </form>
-{{if and .FrameFiltered (ne .View "weather")}}<p class="note">Showing every photo on this frame, including weather-library photos.</p>{{end}}
-<div id="grid" class="grid{{if eq .View "weather"}} weather{{end}}" tabindex="-1" aria-labelledby="page-title" data-frame="{{.Filter.Frame}}">
+{{if and .FeedFiltered (ne .View "weather")}}<p class="note">Showing every photo on this feed, including weather-library photos.</p>{{end}}
+<div id="grid" class="grid{{if eq .View "weather"}} weather{{end}}" tabindex="-1" aria-labelledby="page-title" data-feed="{{.Filter.Feed}}">
 {{template "cards" .}}</div>
 <p id="empty" class="empty" {{if .Photos}}hidden{{end}}>{{if .Filter.Active}}No photos match this filter.{{else if eq .View "hidden"}}Nothing is hidden.{{else if eq .View "weather"}}No weather-library photos{{if .Filter.Active}} match this filter{{end}}.{{else}}No photos yet. Pair WhatsApp and tick a group, or use Upload.{{end}}</p>
 <div class="more-wrap" id="more-wrap">{{template "more" .}}</div>
@@ -50,7 +50,7 @@
 <button type="button" class="v-nav v-next" id="v-next" aria-label="Next photo">&rsaquo;</button>
 </div>
 <div class="v-info">
-<section class="v-col" aria-labelledby="v-frames-h"><h4 id="v-frames-h">Shown on</h4><div id="v-frames" class="v-frames"></div></section>
+<section class="v-col" aria-labelledby="v-feeds-h"><h4 id="v-feeds-h">Shown on</h4><div id="v-feeds" class="v-feeds"></div></section>
 <section class="v-col" aria-labelledby="v-src-h"><h4 id="v-src-h">Sources</h4><p id="v-dup" class="v-dup" hidden></p><ul id="v-sources" class="v-sources"></ul></section>
 </div>
 <footer class="v-foot">

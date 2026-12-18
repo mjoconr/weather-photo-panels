@@ -13,17 +13,17 @@ import (
 	"time"
 )
 
-// Frame is one photo frame: its own bearer token and its own selection rule.
+// Feed is one photo feed: its own bearer token and its own selection rule.
 //
-// A visible photo is on the frame when
-//  1. there is no "never" override for (frame, photo), and
+// A visible photo is on the feed when
+//  1. there is no "never" override for (feed, photo), and
 //  2. there is an "always" override, OR any one of the photo's sources matches the rule:
 //     - an upload source, when IncludeUploads is on;
 //     - a chat source whose chat is in Chats (or, with AllGroups, is any group), and, if
 //     Senders is non-empty, whose sender is in Senders.
 //
-// The global Hide removes a photo from every frame.
-type Frame struct {
+// The global Hide removes a photo from every feed.
+type Feed struct {
 	ID             string
 	Name           string
 	Token          string
@@ -40,8 +40,8 @@ const (
 	OverrideNever  = "never"
 )
 
-// ErrLastFrame is returned when deleting the only frame.
-var ErrLastFrame = errors.New("cannot delete the last frame")
+// ErrLastFeed is returned when deleting the only feed.
+var ErrLastFeed = errors.New("cannot delete the last feed")
 
 func newToken() string {
 	var b [32]byte
@@ -51,10 +51,10 @@ func newToken() string {
 	return hex.EncodeToString(b[:])
 }
 
-const frameCols = `id, name, token, created_at, all_groups, include_uploads`
+const feedCols = `id, name, token, created_at, all_groups, include_uploads`
 
-func scanFrame(sc interface{ Scan(...any) error }) (Frame, error) {
-	var f Frame
+func scanFeed(sc interface{ Scan(...any) error }) (Feed, error) {
+	var f Feed
 	var created int64
 	var all, up int
 	err := sc.Scan(&f.ID, &f.Name, &f.Token, &created, &all, &up)
@@ -62,13 +62,13 @@ func scanFrame(sc interface{ Scan(...any) error }) (Frame, error) {
 	return f, err
 }
 
-func (s *Store) loadRules(ctx context.Context, f *Frame) error {
+func (s *Store) loadRules(ctx context.Context, f *Feed) error {
 	for _, q := range []struct {
 		sql string
 		dst *[]string
 	}{
-		{`SELECT chat_jid FROM frame_chats WHERE frame_id = ? ORDER BY chat_jid`, &f.Chats},
-		{`SELECT sender_key FROM frame_senders WHERE frame_id = ? ORDER BY sender_key`, &f.Senders},
+		{`SELECT chat_jid FROM feed_chats WHERE feed_id = ? ORDER BY chat_jid`, &f.Chats},
+		{`SELECT sender_key FROM feed_senders WHERE feed_id = ? ORDER BY sender_key`, &f.Senders},
 	} {
 		rows, err := s.db.QueryContext(ctx, q.sql, f.ID)
 		if err != nil {
@@ -87,15 +87,15 @@ func (s *Store) loadRules(ctx context.Context, f *Frame) error {
 	return nil
 }
 
-// Frames lists every frame, the first (oldest, "original") one first.
-func (s *Store) Frames(ctx context.Context) ([]Frame, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+frameCols+` FROM frames ORDER BY created_at, rowid`)
+// Feeds lists every feed, the first (oldest, "original") one first.
+func (s *Store) Feeds(ctx context.Context) ([]Feed, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+feedCols+` FROM feeds ORDER BY created_at, rowid`)
 	if err != nil {
 		return nil, err
 	}
-	var out []Frame
+	var out []Feed
 	for rows.Next() {
-		f, err := scanFrame(rows)
+		f, err := scanFeed(rows)
 		if err != nil {
 			rows.Close()
 			return nil, err
@@ -111,9 +111,9 @@ func (s *Store) Frames(ctx context.Context) ([]Frame, error) {
 	return out, nil
 }
 
-// Frame returns one frame by id.
-func (s *Store) Frame(ctx context.Context, id string) (Frame, bool, error) {
-	f, err := scanFrame(s.db.QueryRowContext(ctx, `SELECT `+frameCols+` FROM frames WHERE id = ?`, id))
+// Feed returns one feed by id.
+func (s *Store) Feed(ctx context.Context, id string) (Feed, bool, error) {
+	f, err := scanFeed(s.db.QueryRowContext(ctx, `SELECT `+feedCols+` FROM feeds WHERE id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return f, false, nil
 	}
@@ -123,20 +123,20 @@ func (s *Store) Frame(ctx context.Context, id string) (Frame, bool, error) {
 	return f, true, s.loadRules(ctx, &f)
 }
 
-// FrameByToken maps a bearer token to its frame. Every frame's token is compared in
+// FeedByToken maps a bearer token to its feed. Every feed's token is compared in
 // constant time (hashing first, so lengths never leak).
-func (s *Store) FrameByToken(ctx context.Context, token string) (Frame, bool) {
+func (s *Store) FeedByToken(ctx context.Context, token string) (Feed, bool) {
 	if token == "" {
-		return Frame{}, false
+		return Feed{}, false
 	}
-	frames, err := s.Frames(ctx)
+	feeds, err := s.Feeds(ctx)
 	if err != nil {
-		return Frame{}, false
+		return Feed{}, false
 	}
 	hg := sha256.Sum256([]byte(token))
-	var found Frame
+	var found Feed
 	ok := false
-	for _, f := range frames {
+	for _, f := range feeds {
 		hw := sha256.Sum256([]byte(f.Token))
 		if subtle.ConstantTimeCompare(hg[:], hw[:]) == 1 {
 			found, ok = f, true
@@ -145,34 +145,34 @@ func (s *Store) FrameByToken(ctx context.Context, token string) (Frame, bool) {
 	return found, ok
 }
 
-// FirstFrame is the original frame (the one the pre-frames device token became).
-func (s *Store) FirstFrame(ctx context.Context) (Frame, bool) {
-	frames, err := s.Frames(ctx)
-	if err != nil || len(frames) == 0 {
-		return Frame{}, false
+// FirstFeed is the original feed (the one the pre-feeds device token became).
+func (s *Store) FirstFeed(ctx context.Context) (Feed, bool) {
+	feeds, err := s.Feeds(ctx)
+	if err != nil || len(feeds) == 0 {
+		return Feed{}, false
 	}
-	return frames[0], true
+	return feeds[0], true
 }
 
-// CreateFrame adds a frame with a fresh token. It shows nothing until rules are set.
-func (s *Store) CreateFrame(ctx context.Context, name string) (Frame, error) {
+// CreateFeed adds a feed with a fresh token. It shows nothing until rules are set.
+func (s *Store) CreateFeed(ctx context.Context, name string) (Feed, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		name = "New frame"
+		name = "New feed"
 	}
-	f := Frame{ID: NewID(), Name: name, Token: newToken(), CreatedAt: time.Now()}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO frames (id, name, token, created_at, all_groups, include_uploads) VALUES (?,?,?,?,0,0)`,
+	f := Feed{ID: NewID(), Name: name, Token: newToken(), CreatedAt: time.Now()}
+	_, err := s.db.ExecContext(ctx, `INSERT INTO feeds (id, name, token, created_at, all_groups, include_uploads) VALUES (?,?,?,?,0,0)`,
 		f.ID, f.Name, f.Token, f.CreatedAt.Unix())
 	return f, err
 }
 
-// RenameFrame changes a frame's display name.
-func (s *Store) RenameFrame(ctx context.Context, id, name string) error {
+// RenameFeed changes a feed's display name.
+func (s *Store) RenameFeed(ctx context.Context, id, name string) error {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return errors.New("a frame needs a name")
+		return errors.New("a feed needs a name")
 	}
-	return s.mustAffect(s.db.ExecContext(ctx, `UPDATE frames SET name = ? WHERE id = ?`, name, id))
+	return s.mustAffect(s.db.ExecContext(ctx, `UPDATE feeds SET name = ? WHERE id = ?`, name, id))
 }
 
 func (s *Store) mustAffect(res sql.Result, err error) error {
@@ -185,31 +185,31 @@ func (s *Store) mustAffect(res sql.Result, err error) error {
 	return nil
 }
 
-// SetFrameRules replaces a frame's selection rule.
-func (s *Store) SetFrameRules(ctx context.Context, id string, allGroups, includeUploads bool, chats, senders []string) error {
+// SetFeedRules replaces a feed's selection rule.
+func (s *Store) SetFeedRules(ctx context.Context, id string, allGroups, includeUploads bool, chats, senders []string) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if err := s.mustAffect(tx.ExecContext(ctx, `UPDATE frames SET all_groups = ?, include_uploads = ? WHERE id = ?`, b2i(allGroups), b2i(includeUploads), id)); err != nil {
+	if err := s.mustAffect(tx.ExecContext(ctx, `UPDATE feeds SET all_groups = ?, include_uploads = ? WHERE id = ?`, b2i(allGroups), b2i(includeUploads), id)); err != nil {
 		return err
 	}
-	for _, t := range []string{"frame_chats", "frame_senders"} {
-		if _, err := tx.ExecContext(ctx, `DELETE FROM `+t+` WHERE frame_id = ?`, id); err != nil {
+	for _, t := range []string{"feed_chats", "feed_senders"} {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM `+t+` WHERE feed_id = ?`, id); err != nil {
 			return err
 		}
 	}
 	for _, c := range chats {
 		if c = strings.TrimSpace(c); c != "" {
-			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO frame_chats (frame_id, chat_jid) VALUES (?,?)`, id, c); err != nil {
+			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO feed_chats (feed_id, chat_jid) VALUES (?,?)`, id, c); err != nil {
 				return err
 			}
 		}
 	}
 	for _, k := range senders {
 		if k = strings.TrimSpace(k); k != "" {
-			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO frame_senders (frame_id, sender_key) VALUES (?,?)`, id, k); err != nil {
+			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO feed_senders (feed_id, sender_key) VALUES (?,?)`, id, k); err != nil {
 				return err
 			}
 		}
@@ -217,15 +217,15 @@ func (s *Store) SetFrameRules(ctx context.Context, id string, allGroups, include
 	return tx.Commit()
 }
 
-// RegenerateFrameToken gives the frame a new token (the old one stops working at once).
-// The first frame's token is mirrored into settings.device_token so an older galah binary
+// RegenerateFeedToken gives the feed a new token (the old one stops working at once).
+// The first feed's token is mirrored into settings.device_token so an older galah binary
 // pointed at the same database keeps working.
-func (s *Store) RegenerateFrameToken(ctx context.Context, id string) (string, error) {
+func (s *Store) RegenerateFeedToken(ctx context.Context, id string) (string, error) {
 	tok := newToken()
-	if err := s.mustAffect(s.db.ExecContext(ctx, `UPDATE frames SET token = ? WHERE id = ?`, tok, id)); err != nil {
+	if err := s.mustAffect(s.db.ExecContext(ctx, `UPDATE feeds SET token = ? WHERE id = ?`, tok, id)); err != nil {
 		return "", err
 	}
-	if first, ok := s.FirstFrame(ctx); ok && first.ID == id {
+	if first, ok := s.FirstFeed(ctx); ok && first.ID == id {
 		if err := s.SetSetting(ctx, SettingDeviceToken, tok); err != nil {
 			return "", err
 		}
@@ -233,21 +233,21 @@ func (s *Store) RegenerateFrameToken(ctx context.Context, id string) (string, er
 	return tok, nil
 }
 
-// DeleteFrame removes a frame, its rules and overrides. The last frame cannot be deleted.
-func (s *Store) DeleteFrame(ctx context.Context, id string) error {
+// DeleteFeed removes a feed, its rules and overrides. The last feed cannot be deleted.
+func (s *Store) DeleteFeed(ctx context.Context, id string) error {
 	var n int
-	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM frames`).Scan(&n); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM feeds`).Scan(&n); err != nil {
 		return err
 	}
 	if n <= 1 {
-		return ErrLastFrame
+		return ErrLastFeed
 	}
-	first, hadFirst := s.FirstFrame(ctx)
-	if err := s.mustAffect(s.db.ExecContext(ctx, `DELETE FROM frames WHERE id = ?`, id)); err != nil {
+	first, hadFirst := s.FirstFeed(ctx)
+	if err := s.mustAffect(s.db.ExecContext(ctx, `DELETE FROM feeds WHERE id = ?`, id)); err != nil {
 		return err
 	}
-	if hadFirst && first.ID == id { // the next frame is now "the" device token
-		if nf, ok := s.FirstFrame(ctx); ok {
+	if hadFirst && first.ID == id { // the next feed is now "the" device token
+		if nf, ok := s.FirstFeed(ctx); ok {
 			return s.SetSetting(ctx, SettingDeviceToken, nf.Token)
 		}
 	}
@@ -256,23 +256,23 @@ func (s *Store) DeleteFrame(ctx context.Context, id string) error {
 
 // ---- overrides ----
 
-// SetOverride sets "always"/"never" for a (frame, photo); mode "" removes the override.
-func (s *Store) SetOverride(ctx context.Context, frameID, photoID, mode string) error {
+// SetOverride sets "always"/"never" for a (feed, photo); mode "" removes the override.
+func (s *Store) SetOverride(ctx context.Context, feedID, photoID, mode string) error {
 	switch mode {
 	case "":
-		_, err := s.db.ExecContext(ctx, `DELETE FROM frame_overrides WHERE frame_id = ? AND photo_id = ?`, frameID, photoID)
+		_, err := s.db.ExecContext(ctx, `DELETE FROM feed_overrides WHERE feed_id = ? AND photo_id = ?`, feedID, photoID)
 		return err
 	case OverrideAlways, OverrideNever:
-		_, err := s.db.ExecContext(ctx, `INSERT INTO frame_overrides (frame_id, photo_id, mode) VALUES (?,?,?)
-ON CONFLICT(frame_id, photo_id) DO UPDATE SET mode = excluded.mode`, frameID, photoID, mode)
+		_, err := s.db.ExecContext(ctx, `INSERT INTO feed_overrides (feed_id, photo_id, mode) VALUES (?,?,?)
+ON CONFLICT(feed_id, photo_id) DO UPDATE SET mode = excluded.mode`, feedID, photoID, mode)
 		return err
 	}
 	return fmt.Errorf("bad override mode %q", mode)
 }
 
-// Overrides returns a photo's per-frame overrides keyed by frame id.
+// Overrides returns a photo's per-feed overrides keyed by feed id.
 func (s *Store) Overrides(ctx context.Context, photoID string) (map[string]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT frame_id, mode FROM frame_overrides WHERE photo_id = ?`, photoID)
+	rows, err := s.db.QueryContext(ctx, `SELECT feed_id, mode FROM feed_overrides WHERE photo_id = ?`, photoID)
 	if err != nil {
 		return nil, err
 	}
@@ -301,7 +301,7 @@ func strArgs(ss []string) []any {
 }
 
 // ruleClause is the rule part of the selection (any source matches), as SQL over photos p.
-func ruleClause(f Frame) (string, []any) {
+func ruleClause(f Feed) (string, []any) {
 	var ors []string
 	var args []any
 	if f.IncludeUploads {
@@ -331,17 +331,17 @@ func ruleClause(f Frame) (string, []any) {
 	return `EXISTS (SELECT 1 FROM photo_sources s WHERE s.photo_id = p.id AND (` + strings.Join(ors, ` OR `) + `))`, args
 }
 
-// selectClause is the full frame membership test over photos p (hidden is separate).
-func selectClause(f Frame) (string, []any) {
+// selectClause is the full feed membership test over photos p (hidden is separate).
+func selectClause(f Feed) (string, []any) {
 	rule, ruleArgs := ruleClause(f)
-	clause := `(NOT EXISTS (SELECT 1 FROM frame_overrides o WHERE o.frame_id = ? AND o.photo_id = p.id AND o.mode = 'never')
-AND (EXISTS (SELECT 1 FROM frame_overrides o WHERE o.frame_id = ? AND o.photo_id = p.id AND o.mode = 'always') OR ` + rule + `))`
+	clause := `(NOT EXISTS (SELECT 1 FROM feed_overrides o WHERE o.feed_id = ? AND o.photo_id = p.id AND o.mode = 'never')
+AND (EXISTS (SELECT 1 FROM feed_overrides o WHERE o.feed_id = ? AND o.photo_id = p.id AND o.mode = 'always') OR ` + rule + `))`
 	args := append([]any{f.ID, f.ID}, ruleArgs...)
 	return clause, args
 }
 
-// ListFramePhotos returns the frame's visible photos, newest first (the frame API).
-func (s *Store) ListFramePhotos(ctx context.Context, f Frame, limit int) ([]Photo, error) {
+// ListFeedPhotos returns the feed's visible photos, newest first (the feed API).
+func (s *Store) ListFeedPhotos(ctx context.Context, f Feed, limit int) ([]Photo, error) {
 	clause, args := selectClause(f)
 	q := `SELECT ` + photoCols + ` FROM photos p WHERE p.hidden = 0 AND ` + clause + ` ORDER BY taken_at DESC, created_at DESC, id DESC`
 	if limit > 0 {
@@ -364,8 +364,8 @@ func (s *Store) ListFramePhotos(ctx context.Context, f Frame, limit int) ([]Phot
 	return out, rows.Err()
 }
 
-// PhotoInFrame reports whether a visible photo is on the frame.
-func (s *Store) PhotoInFrame(ctx context.Context, f Frame, photoID string) bool {
+// PhotoInFeed reports whether a visible photo is on the feed.
+func (s *Store) PhotoInFeed(ctx context.Context, f Feed, photoID string) bool {
 	clause, args := selectClause(f)
 	var n int
 	args = append(args, photoID)
@@ -373,8 +373,8 @@ func (s *Store) PhotoInFrame(ctx context.Context, f Frame, photoID string) bool 
 	return err == nil && n > 0
 }
 
-// CountFramePhotos counts the frame's visible photos.
-func (s *Store) CountFramePhotos(ctx context.Context, f Frame) int {
+// CountFeedPhotos counts the feed's visible photos.
+func (s *Store) CountFeedPhotos(ctx context.Context, f Feed) int {
 	clause, args := selectClause(f)
 	var n int
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM photos p WHERE p.hidden = 0 AND `+clause, args...).Scan(&n); err != nil {
@@ -383,17 +383,17 @@ func (s *Store) CountFramePhotos(ctx context.Context, f Frame) int {
 	return n
 }
 
-// FrameState is one frame's relationship to a photo.
-type FrameState struct {
-	Frame     Frame
+// FeedState is one feed's relationship to a photo.
+type FeedState struct {
+	Feed      Feed
 	RuleMatch bool   // the rule alone selects it (ignoring overrides and Hide)
 	Override  string // "", always or never
 	Shown     bool   // effective: rule + override (Hide is global and separate)
 }
 
-// FrameStates evaluates every frame for one photo.
-func (s *Store) FrameStates(ctx context.Context, photoID string) ([]FrameState, error) {
-	frames, err := s.Frames(ctx)
+// FeedStates evaluates every feed for one photo.
+func (s *Store) FeedStates(ctx context.Context, photoID string) ([]FeedState, error) {
+	feeds, err := s.Feeds(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -401,14 +401,14 @@ func (s *Store) FrameStates(ctx context.Context, photoID string) ([]FrameState, 
 	if err != nil {
 		return nil, err
 	}
-	out := make([]FrameState, 0, len(frames))
-	for _, f := range frames {
+	out := make([]FeedState, 0, len(feeds))
+	for _, f := range feeds {
 		rule, args := ruleClause(f)
 		var n int
 		if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM photos p WHERE p.id = ? AND `+rule, append([]any{photoID}, args...)...).Scan(&n); err != nil {
 			return nil, err
 		}
-		st := FrameState{Frame: f, RuleMatch: n > 0, Override: ov[f.ID]}
+		st := FeedState{Feed: f, RuleMatch: n > 0, Override: ov[f.ID]}
 		st.Shown = st.RuleMatch
 		switch st.Override {
 		case OverrideAlways:
@@ -421,15 +421,15 @@ func (s *Store) FrameStates(ctx context.Context, photoID string) ([]FrameState, 
 	return out, nil
 }
 
-// SetFrameShown makes a photo shown / not shown on a frame by adding the smallest
+// SetFeedShown makes a photo shown / not shown on a feed by adding the smallest
 // override: none when the rule already gives that answer.
-func (s *Store) SetFrameShown(ctx context.Context, frameID, photoID string, shown bool) error {
-	states, err := s.FrameStates(ctx, photoID)
+func (s *Store) SetFeedShown(ctx context.Context, feedID, photoID string, shown bool) error {
+	states, err := s.FeedStates(ctx, photoID)
 	if err != nil {
 		return err
 	}
 	for _, st := range states {
-		if st.Frame.ID != frameID {
+		if st.Feed.ID != feedID {
 			continue
 		}
 		mode := ""
@@ -439,7 +439,7 @@ func (s *Store) SetFrameShown(ctx context.Context, frameID, photoID string, show
 				mode = OverrideAlways
 			}
 		}
-		return s.SetOverride(ctx, frameID, photoID, mode)
+		return s.SetOverride(ctx, feedID, photoID, mode)
 	}
 	return ErrNotFound
 }

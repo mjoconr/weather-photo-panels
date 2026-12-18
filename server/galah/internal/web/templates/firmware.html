@@ -8,21 +8,24 @@
 <button type="submit">Upload</button>
 </form>
 <h3>Images</h3>
-{{range .Firmware.Images}}
-<div class="item"><span class="grow"><strong>{{.Board}} &middot; {{.Version}}</strong>
+{{range .Firmware.Groups}}
+<h4 class="board-head">{{.Label}} <small>{{.Board}} &middot; {{len .Images}} image{{if ne (len .Images) 1}}s{{end}}</small></h4>
+{{range .Images}}
+<div class="item"><span class="grow"><strong>{{.Version}}</strong>
 <small>{{.Channel}} &middot; {{.Size}} &middot; {{.When}}{{if .Project}} &middot; {{.Project}}{{end}} &middot; <span title="{{.SHA256}}">sha256 {{.Short}}&hellip;</span>{{if .Notes}} &middot; {{.Notes}}{{end}}</small></span>
 <span class="pill">{{.Channel}}</span>
 {{if .CanPromote}}<form method="post" action="/admin/firmware/{{.ID}}/promote"><button type="submit">Promote to stable</button></form>{{end}}
 <form method="post" action="/admin/firmware/{{.ID}}/delete"><button type="submit" class="danger">Delete</button></form>
 </div>
+{{end}}
 {{else}}
 <p class="muted">No firmware uploaded yet.</p>
 {{end}}
 <h3>Panels</h3>
 {{range .Firmware.Devices}}
-<div class="item"><span class="grow"><strong>{{if .Label}}{{.Label}} &middot; {{end}}{{.Frame}} &middot; {{.Board}}</strong>
+<div class="item"><span class="grow"><strong>{{if .Label}}{{.Label}} &middot; {{end}}{{.Feed}} &middot; {{.Board}}</strong>
 <small>runs {{.Version}} from {{.Slot}} ({{.State}}) &middot; reports {{if .Channel}}{{.Channel}}{{else}}&mdash;{{end}}{{if .Device}} &middot; assigned {{if .Override}}{{.Override}}{{else}}Default{{end}}{{end}} &middot; last asked {{.When}}{{if .Device}} &middot; {{.Device}}{{end}}</small></span>
-{{if .Device}}<form method="post" action="/admin/firmware/panels/channel"><input type="hidden" name="board" value="{{.Board}}"><input type="hidden" name="device" value="{{.Device}}"><label>Channel <select name="channel"><option value="default"{{if not .Override}} selected{{end}}>Default</option><option value="stable"{{if eq .Override "stable"}} selected{{end}}>stable</option><option value="test"{{if eq .Override "test"}} selected{{end}}>test</option></select></label> <button type="submit">Set</button></form>{{else}}<form method="post" action="/admin/firmware/panels/remove"><input type="hidden" name="frame" value="{{.FrameID}}"><input type="hidden" name="board" value="{{.Board}}"><button type="submit" class="sec">Remove</button></form>{{end}}
+{{if .Device}}<form method="post" action="/admin/firmware/panels/channel"><input type="hidden" name="board" value="{{.Board}}"><input type="hidden" name="device" value="{{.Device}}"><label>Channel <select name="channel"><option value="default"{{if not .Override}} selected{{end}}>Default</option><option value="stable"{{if eq .Override "stable"}} selected{{end}}>stable</option><option value="test"{{if eq .Override "test"}} selected{{end}}>test</option></select></label> <button type="submit">Set</button></form>{{else}}<form method="post" action="/admin/firmware/panels/remove"><input type="hidden" name="feed" value="{{.FeedID}}"><input type="hidden" name="board" value="{{.Board}}"><button type="submit" class="sec">Remove</button></form>{{end}}
 {{if .Behind}}<span class="pill">offered {{.Offered}}</span>{{else}}<span class="pill">up to date</span>{{end}}
 </div>
 {{else}}

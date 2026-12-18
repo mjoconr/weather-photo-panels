@@ -21,7 +21,7 @@ func TestFirmwareDevicesUnifyMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`DROP INDEX IF EXISTS firmware_devices_panel_uq;
-INSERT INTO firmware_devices (frame_id, board, device, version, slot, state, channel, offered, seen_at, channel_override) VALUES
+INSERT INTO firmware_devices (feed_id, board, device, version, slot, state, channel, offered, seen_at, channel_override) VALUES
  ('weather7', 'jc1060p470', 'aabbccddeeff', 'v-old', 'ota_0', 'valid', 'stable', 'v-old', 1000, 'test'),
  ('main',     'jc1060p470', 'aabbccddeeff', 'v-new', 'ota_1', 'valid', 'stable', 'v-stable', 2000, ''),
  ('main',     'jc1060p470', '',             'v-x',   'ota_0', 'valid', 'stable', '', 1500, ''),
@@ -54,7 +54,7 @@ INSERT INTO firmware_devices (frame_id, board, device, version, slot, state, cha
 			t.Fatalf("open %d: %d rows, %+v", i, len(devs), devs)
 		}
 		d := mine[0]
-		if d.FrameID != "main" || d.Version != "v-new" || d.Slot != "ota_1" || d.Offered != "v-stable" || d.SeenAt.Unix() != 2000 {
+		if d.FeedID != "main" || d.Version != "v-new" || d.Slot != "ota_1" || d.Offered != "v-stable" || d.SeenAt.Unix() != 2000 {
 			t.Errorf("open %d: newest row not kept: %+v", i, d)
 		}
 		if d.ChannelOverride != ChannelTest {
@@ -67,7 +67,7 @@ INSERT INTO firmware_devices (frame_id, board, device, version, slot, state, cha
 	}
 }
 
-func TestFirmwareDeviceFrameSwitchKeepsRow(t *testing.T) {
+func TestFirmwareDeviceFeedSwitchKeepsRow(t *testing.T) {
 	ctx := context.Background()
 	s, err := Open(filepath.Join(t.TempDir(), "galah.db"))
 	if err != nil {
@@ -75,26 +75,26 @@ func TestFirmwareDeviceFrameSwitchKeepsRow(t *testing.T) {
 	}
 	defer s.Close()
 	t0 := time.Unix(1_800_000_000, 0)
-	if err := s.RecordDevice(ctx, FirmwareDevice{FrameID: "weather7", Board: "jc1060p470", Device: "aabbccddeeff", Version: "v1", Channel: "test", SeenAt: t0}); err != nil {
+	if err := s.RecordDevice(ctx, FirmwareDevice{FeedID: "weather7", Board: "jc1060p470", Device: "aabbccddeeff", Version: "v1", Channel: "test", SeenAt: t0}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SetDeviceChannelOverride(ctx, "jc1060p470", "aabbccddeeff", ChannelTest); err != nil {
 		t.Fatal(err)
 	}
-	// same panel now reports with another frame
-	if err := s.RecordDevice(ctx, FirmwareDevice{FrameID: "main", Board: "jc1060p470", Device: "aabbccddeeff", Version: "v2", Channel: "stable", SeenAt: t0.Add(time.Minute)}); err != nil {
+	// same panel now reports with another feed
+	if err := s.RecordDevice(ctx, FirmwareDevice{FeedID: "main", Board: "jc1060p470", Device: "aabbccddeeff", Version: "v2", Channel: "stable", SeenAt: t0.Add(time.Minute)}); err != nil {
 		t.Fatal(err)
 	}
 	devs, _ := s.FirmwareDevices(ctx)
-	if len(devs) != 1 || devs[0].FrameID != "main" || devs[0].Version != "v2" || devs[0].ChannelOverride != ChannelTest {
-		t.Fatalf("after frame switch: %+v", devs)
+	if len(devs) != 1 || devs[0].FeedID != "main" || devs[0].Version != "v2" || devs[0].ChannelOverride != ChannelTest {
+		t.Fatalf("after feed switch: %+v", devs)
 	}
 	if got, _ := s.DeviceChannelOverride(ctx, "jc1060p470", "aabbccddeeff"); got != ChannelTest {
 		t.Errorf("override after switch: %q", got)
 	}
-	// reports without an id stay per frame, and can be removed
-	_ = s.RecordDevice(ctx, FirmwareDevice{FrameID: "main", Board: "jc1060p470", Device: ""})
-	_ = s.RecordDevice(ctx, FirmwareDevice{FrameID: "other", Board: "jc1060p470", Device: ""})
+	// reports without an id stay per feed, and can be removed
+	_ = s.RecordDevice(ctx, FirmwareDevice{FeedID: "main", Board: "jc1060p470", Device: ""})
+	_ = s.RecordDevice(ctx, FirmwareDevice{FeedID: "other", Board: "jc1060p470", Device: ""})
 	if err := s.DeleteDeviceRow(ctx, "other", "jc1060p470"); err != nil {
 		t.Fatal(err)
 	}
@@ -117,31 +117,31 @@ func TestMovePanelToken(t *testing.T) {
 	if err := s.EnsureDefaults(ctx); err != nil {
 		t.Fatal(err)
 	}
-	first, _ := s.FirstFrame(ctx)
-	second, err := s.CreateFrame(ctx, "Second")
+	first, _ := s.FirstFeed(ctx)
+	second, err := s.CreateFeed(ctx, "Second")
 	if err != nil {
 		t.Fatal(err)
 	}
 	p, _ := s.StartPairing(ctx, "aabbccddeeff", "jc1060p470")
 	_ = s.ApprovePairing(ctx, p.ID, first.ID, "Kitchen")
 	res, _ := s.PollPairing(ctx, p.ID, p.PollSecret)
-	if err := s.RecordDevice(ctx, FirmwareDevice{FrameID: first.ID, Board: "jc1060p470", Device: "aabbccddeeff"}); err != nil {
+	if err := s.RecordDevice(ctx, FirmwareDevice{FeedID: first.ID, Board: "jc1060p470", Device: "aabbccddeeff"}); err != nil {
 		t.Fatal(err)
 	}
 	_ = s.SetDeviceChannelOverride(ctx, "jc1060p470", "aabbccddeeff", ChannelTest)
 	toks, _ := s.PanelTokens(ctx)
 	if _, err := s.MovePanelToken(ctx, toks[0].ID, "nosuch"); err == nil {
-		t.Error("unknown frame accepted")
+		t.Error("unknown feed accepted")
 	}
 	moved, err := s.MovePanelToken(ctx, toks[0].ID, second.ID)
-	if err != nil || moved.FrameID != second.ID {
+	if err != nil || moved.FeedID != second.ID {
 		t.Fatalf("move: %+v %v", moved, err)
 	}
-	if f, ok := s.FrameForToken(ctx, res.Token); !ok || f.ID != second.ID {
+	if f, ok := s.FeedForToken(ctx, res.Token); !ok || f.ID != second.ID {
 		t.Errorf("token after move: %+v %v", f, ok)
 	}
 	devs, _ := s.FirmwareDevices(ctx)
-	if len(devs) != 1 || devs[0].FrameID != second.ID || devs[0].ChannelOverride != ChannelTest {
+	if len(devs) != 1 || devs[0].FeedID != second.ID || devs[0].ChannelOverride != ChannelTest {
 		t.Errorf("device row after move: %+v", devs)
 	}
 	_ = s.RevokePanelToken(ctx, toks[0].ID)

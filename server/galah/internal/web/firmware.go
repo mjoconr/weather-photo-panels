@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -16,9 +17,9 @@ import (
 // Over-the-air firmware updates for the weather panels.
 //
 //	GET  /api/v1/firmware/{board}/latest?channel=stable&current=<ver>&slot=ota_0&state=valid&device=<id>
-//	     bearer frame token. 200 with the newest image's manifest, or 204 when the board has
+//	     bearer feed token. 200 with the newest image's manifest, or 204 when the board has
 //	     none. The query is the panel's report and is kept for /admin/firmware.
-//	GET  /api/v1/firmware/{board}/{id}.bin   bearer frame token. The image itself.
+//	GET  /api/v1/firmware/{board}/{id}.bin   bearer feed token. The image itself.
 //	     /admin/firmware                     upload, promote, delete; devices' last reports.
 const pathFirmware = "/admin/firmware"
 
@@ -98,7 +99,7 @@ type FirmwareManifest struct {
 	CreatedAt string `json:"created_at"`
 }
 
-func (s *Server) apiFirmwareLatest(w http.ResponseWriter, r *http.Request, f store.Frame) {
+func (s *Server) apiFirmwareLatest(w http.ResponseWriter, r *http.Request, f store.Feed) {
 	board := r.PathValue("board")
 	if _, ok := boardChip(board); !ok {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "unknown board"})
@@ -137,7 +138,7 @@ func (s *Server) apiFirmwareLatest(w http.ResponseWriter, r *http.Request, f sto
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal"})
 		return
 	}
-	dev := store.FirmwareDevice{FrameID: f.ID, Board: board, Device: device,
+	dev := store.FirmwareDevice{FeedID: f.ID, Board: board, Device: device,
 		Version: clean(q.Get("current"), reportRe), Slot: clean(q.Get("slot"), reportRe), State: clean(q.Get("state"), reportRe),
 		Channel: channel}
 	if ok {
@@ -155,7 +156,7 @@ func (s *Server) apiFirmwareLatest(w http.ResponseWriter, r *http.Request, f sto
 		Size: fw.Size, SHA256: fw.SHA256, CreatedAt: fw.CreatedAt.Format("2006-01-02T15:04:05Z")})
 }
 
-func (s *Server) apiFirmwareFile(w http.ResponseWriter, r *http.Request, _ store.Frame) {
+func (s *Server) apiFirmwareFile(w http.ResponseWriter, r *http.Request, _ store.Feed) {
 	board := r.PathValue("board")
 	m := firmFileR.FindStringSubmatch(r.PathValue("file"))
 	if m == nil || !boardRe.MatchString(board) {
@@ -188,16 +189,50 @@ type firmwareRow struct {
 }
 
 type deviceRow struct {
-	FrameID, Frame, Board, Device, Version, Slot, State, Channel, Offered, When string
-	Label                                                                       string // from the panel's active paired token
-	Override                                                                    string // "", "stable" or "test"
-	Behind                                                                      bool
+	FeedID, Feed, Board, Device, Version, Slot, State, Channel, Offered, When string
+	Label                                                                     string // from the panel's active paired token
+	Override                                                                  string // "", "stable" or "test"
+	Behind                                                                    bool
+}
+
+// firmwareGroup is the uploaded images of one board (panel type).
+type firmwareGroup struct {
+	Board, Label string
+	Images       []firmwareRow
 }
 
 type firmwarePage struct {
 	Boards  []pick
 	Images  []firmwareRow
+	Groups  []firmwareGroup // Images grouped by board, known boards first in FirmwareBoards order
 	Devices []deviceRow
+}
+
+// groupFirmwareImages splits images (already ordered by board, newest first) into one
+// group per board: known boards in FirmwareBoards order, then any other board by name.
+func groupFirmwareImages(images []firmwareRow) []firmwareGroup {
+	byBoard := map[string][]firmwareRow{}
+	var boards []string
+	for _, im := range images {
+		if _, ok := byBoard[im.Board]; !ok {
+			boards = append(boards, im.Board)
+		}
+		byBoard[im.Board] = append(byBoard[im.Board], im)
+	}
+	rank := func(b string) int {
+		for i, kb := range FirmwareBoards {
+			if kb.ID == b {
+				return i
+			}
+		}
+		return len(FirmwareBoards)
+	}
+	sort.SliceStable(boards, func(i, j int) bool { return rank(boards[i]) < rank(boards[j]) })
+	out := make([]firmwareGroup, 0, len(boards))
+	for _, b := range boards {
+		out = append(out, firmwareGroup{Board: b, Label: boardLabel(b), Images: byBoard[b]})
+	}
+	return out
 }
 
 func (s *Server) adminFirmwarePage(w http.ResponseWriter, r *http.Request) {
@@ -218,9 +253,10 @@ func (s *Server) adminFirmwarePage(w http.ResponseWriter, r *http.Request) {
 			Size: fmt.Sprintf("%.2f MB", float64(f.Size)/1e6), When: f.CreatedAt.In(s.loc).Format("2 Jan 2006 3:04 PM"),
 			CanPromote: f.Channel != store.ChannelStable})
 	}
+	fp.Groups = groupFirmwareImages(fp.Images)
 	names := map[string]string{}
-	frames, _ := s.Store.Frames(ctx)
-	for _, f := range frames {
+	feeds, _ := s.Store.Feeds(ctx)
+	for _, f := range feeds {
 		names[f.ID] = f.Name
 	}
 	labels := map[string]string{}
@@ -233,11 +269,11 @@ func (s *Server) adminFirmwarePage(w http.ResponseWriter, r *http.Request) {
 	}
 	devs, _ := s.Store.FirmwareDevices(ctx)
 	for _, v := range devs {
-		name := names[v.FrameID]
+		name := names[v.FeedID]
 		if name == "" {
-			name = "(deleted frame)"
+			name = "(deleted feed)"
 		}
-		fp.Devices = append(fp.Devices, deviceRow{FrameID: v.FrameID, Frame: name, Board: v.Board, Device: v.Device, Version: v.Version,
+		fp.Devices = append(fp.Devices, deviceRow{FeedID: v.FeedID, Feed: name, Board: v.Board, Device: v.Device, Version: v.Version,
 			Slot: v.Slot, State: v.State, Channel: v.Channel, Offered: v.Offered, Override: v.ChannelOverride, Label: labels[v.Device],
 			When: v.SeenAt.In(s.loc).Format("2 Jan 2006 3:04 PM"), Behind: v.Offered != "" && v.Offered != v.Version})
 	}
@@ -334,7 +370,7 @@ func (s *Server) adminFirmwarePanelChannel(w http.ResponseWriter, r *http.Reques
 // adminFirmwarePanelRemove removes a report row from a panel without an id.
 func (s *Server) adminFirmwarePanelRemove(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
-	if err := s.Store.DeleteDeviceRow(r.Context(), r.PostForm.Get("frame"), r.PostForm.Get("board")); err != nil {
+	if err := s.Store.DeleteDeviceRow(r.Context(), formFeed(r.PostForm), r.PostForm.Get("board")); err != nil {
 		redirectTo(w, r, pathFirmware, "Not removed: "+err.Error(), "")
 		return
 	}

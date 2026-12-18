@@ -28,7 +28,7 @@ type groupRow struct {
 	Joined  bool
 
 	Backfill store.BackfillCounts // history photos found at pairing time
-	Videos   store.VideoCounts    // archived videos (kept on disk, not shown on frames)
+	Videos   store.VideoCounts    // archived videos (kept on disk, not shown on feeds)
 
 	Stats            store.ChatStats // photos held from this chat
 	NotStored        int             // media messages from this chat recorded as not downloaded
@@ -61,9 +61,9 @@ type photoRow struct {
 
 // filterState is the Photos/Hidden filter bar (all values are query parameters).
 type filterState struct {
-	Frame, Chat, Sender string
-	Condition, Daypart  string
-	Active              bool
+	Feed, Chat, Sender string
+	Condition, Daypart string
+	Active             bool
 }
 
 type adminData struct {
@@ -92,16 +92,16 @@ type adminData struct {
 	Warnings   []string
 	GroupsNote string
 
-	// frames, duplicates, filters
-	Frames        []frameRow
-	Frame         *frameDetail
+	// feeds, duplicates, filters
+	Feeds         []feedRow
+	Feed          *feedDetail
 	Pairs         []pairRow
-	UploadFrames  []pick
-	FilterFrames  []store.Frame
+	UploadFeeds   []pick
+	FilterFeeds   []store.Feed
 	Weather       int              // sidebar badge: weather-library photos
 	Conditions    []store.TagCount // weather library filters
 	Dayparts      []store.TagCount
-	FrameFiltered bool // a single frame is selected
+	FeedFiltered  bool // a single feed is selected
 	FilterChats   []store.ChatInfo
 	FilterSenders []store.SenderInfo
 	Filter        filterState
@@ -112,7 +112,7 @@ type adminData struct {
 	// panel pairing
 	Pairing *pairingPage
 
-	// frame settings
+	// feed settings
 	APIURL        string
 	NightStart    string
 	NightEnd      string
@@ -143,7 +143,7 @@ type adminData struct {
 	Paged    bool   // showing an older page (?after=...)
 }
 
-var pageFiles = []string{"photos.html", "accounts.html", "groups.html", "skipped.html", "upload.html", "settings.html", "frames.html", "frame.html", "duplicates.html", "firmware.html", "pairing.html"}
+var pageFiles = []string{"photos.html", "accounts.html", "groups.html", "skipped.html", "upload.html", "settings.html", "feeds.html", "feed.html", "duplicates.html", "firmware.html", "pairing.html"}
 
 // parseTemplates builds one template set per page (each = layout.html + the page).
 func parseTemplates() (map[string]*template.Template, error) {
@@ -230,7 +230,7 @@ func (s *Server) adminPhotos(hidden bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		filter, view, path := store.FilterVisible, "photos", pathPhotos
-		d := s.base(r, "photos", "Photos", "Family photos, newest first. Weather-library photos are in Weather library. Click a photo to see it large; Hide removes it from the frame and the API.")
+		d := s.base(r, "photos", "Photos", "Family photos, newest first. Weather-library photos are in Weather library. Click a photo to see it large; Hide removes it from the feed and the API.")
 		weather := r.URL.Query().Get("library") == "weather" && !hidden
 		if weather {
 			view, path = "weather", pathWeather
@@ -240,7 +240,7 @@ func (s *Server) adminPhotos(hidden bool) http.HandlerFunc {
 		if hidden {
 			filter, view, path = store.FilterHidden, "hidden", pathHidden
 			d.Active, d.Title = "hidden", "Hidden photos"
-			d.Lede = "Hidden photos never reach the frame. Restore puts one back."
+			d.Lede = "Hidden photos never reach the feed. Restore puts one back."
 		}
 		d.View, d.ViewPath = view, path
 		var after *store.PhotoCursor
@@ -252,16 +252,20 @@ func (s *Server) adminPhotos(hidden bool) http.HandlerFunc {
 			pq.Weather = store.WeatherOnly
 		}
 		keep := url.Values{} // the filter, carried through "Load more" and the paging links
-		d.FilterFrames, _ = s.Store.Frames(ctx)
-		if id := r.URL.Query().Get("frame"); id != "" {
-			for i := range d.FilterFrames {
-				if d.FilterFrames[i].ID == id {
-					pq.Frame = &d.FilterFrames[i]
-					d.Filter.Frame = id
-					d.FrameFiltered = true
-					keep.Set("frame", id)
+		d.FilterFeeds, _ = s.Store.Feeds(ctx)
+		id := r.URL.Query().Get("feed")
+		if id == "" {
+			id = r.URL.Query().Get("frame") // old bookmarks from before feeds
+		}
+		if id != "" {
+			for i := range d.FilterFeeds {
+				if d.FilterFeeds[i].ID == id {
+					pq.Feed = &d.FilterFeeds[i]
+					d.Filter.Feed = id
+					d.FeedFiltered = true
+					keep.Set("feed", id)
 					if !weather {
-						pq.Weather = store.WeatherAny // one frame: show everything on it
+						pq.Weather = store.WeatherAny // one feed: show everything on it
 					}
 				}
 			}
@@ -338,10 +342,10 @@ func (s *Server) adminPhotos(hidden bool) http.HandlerFunc {
 }
 
 func (s *Server) adminUploadPage(w http.ResponseWriter, r *http.Request) {
-	d := s.base(r, "upload", "Upload", "Add photos by hand, for example from your phone. They are rendered for the frame exactly like WhatsApp photos.")
-	frames, _ := s.Store.Frames(r.Context())
-	for _, f := range frames {
-		d.UploadFrames = append(d.UploadFrames, pick{Value: f.ID, Label: f.Name, Checked: f.IncludeUploads})
+	d := s.base(r, "upload", "Upload", "Add photos by hand, for example from your phone. They are rendered for the feed exactly like WhatsApp photos.")
+	feeds, _ := s.Store.Feeds(r.Context())
+	for _, f := range feeds {
+		d.UploadFeeds = append(d.UploadFeeds, pick{Value: f.ID, Label: f.Name, Checked: f.IncludeUploads})
 	}
 	d.UploadConditions, d.UploadDayparts = weatherConditions, weatherDayparts
 	s.render(w, "upload.html", "layout", d)
@@ -349,7 +353,7 @@ func (s *Server) adminUploadPage(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) adminSettingsPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	d := s.base(r, "settings", "Frame settings", "When the screen sleeps, how fast the slideshow advances, and which WhatsApp photos are kept. These apply to every frame.")
+	d := s.base(r, "settings", "Feed settings", "When the screen sleeps, how fast the slideshow advances, and which WhatsApp photos are kept. These apply to every feed.")
 	d.NightStart, _ = s.Store.Setting(ctx, store.SettingNightStart, "21:00")
 	d.NightEnd, _ = s.Store.Setting(ctx, store.SettingNightEnd, "06:00")
 	d.SlideSeconds = s.Store.SlideSeconds(ctx)

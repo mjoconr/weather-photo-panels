@@ -202,10 +202,10 @@ func TestIngestRecompressedCopyIsMergedAsSource(t *testing.T) {
 		t.Fatalf("sources: %+v", srcs)
 	}
 	// ... which makes the photo qualify for a frame that only ticks the second group
-	f, _ := in.Store.CreateFrame(ctx, "Kids")
-	_ = in.Store.SetFrameRules(ctx, f.ID, false, false, []string{"kids@g.us"}, []string{"bob@lid"})
-	f, _, _ = in.Store.Frame(ctx, f.ID)
-	if ps, _ := in.Store.ListFramePhotos(ctx, f, 0); len(ps) != 1 || ps[0].ID != first.Photo.ID {
+	f, _ := in.Store.CreateFeed(ctx, "Kids")
+	_ = in.Store.SetFeedRules(ctx, f.ID, false, false, []string{"kids@g.us"}, []string{"bob@lid"})
+	f, _, _ = in.Store.Feed(ctx, f.ID)
+	if ps, _ := in.Store.ListFeedPhotos(ctx, f, 0); len(ps) != 1 || ps[0].ID != first.Photo.ID {
 		t.Fatalf("frame photos: %v", ps)
 	}
 	// seeing that second message again changes nothing

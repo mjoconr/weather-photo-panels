@@ -219,11 +219,11 @@ func TestPhotosJSONContractAndHiddenExcluded(t *testing.T) {
 	}
 	var raw map[string]any
 	_ = json.Unmarshal(rec.Body.Bytes(), &raw)
-	frame := raw["frame"].(map[string]any)
+	feed := raw["frame"].(map[string]any)
 	for k, want := range map[string]any{"width": 800.0, "height": 1280.0, "slide_seconds": 30.0,
 		"night_start": "21:00", "night_end": "06:00", "timezone": "Australia/Adelaide"} {
-		if frame[k] != want {
-			t.Errorf("frame.%s = %v, want %v", k, frame[k], want)
+		if feed[k] != want {
+			t.Errorf("frame.%s = %v, want %v", k, feed[k], want)
 		}
 	}
 	r := e.photosJSON()
@@ -375,7 +375,7 @@ func TestAdminSettingsTokenAndCSRF(t *testing.T) {
 	}
 	r := e.photosJSON()
 	if r.Frame.NightStart != "22:30" || r.Frame.NightEnd != "05:45" || r.Frame.SlideSeconds != 12 {
-		t.Errorf("frame after save: %+v", r.Frame)
+		t.Errorf("feed after save: %+v", r.Frame)
 	}
 	if !e.st.SkipForwarded(context.Background()) {
 		t.Error("unchecked include-forwarded default should mean new groups skip forwarded")
@@ -386,8 +386,8 @@ func TestAdminSettingsTokenAndCSRF(t *testing.T) {
 	}
 
 	// token shown on page, regenerate invalidates the old one
-	first, _ := e.st.FirstFrame(context.Background())
-	page := e.do("GET", "/admin/frames/"+first.ID, nil, nil)
+	first, _ := e.st.FirstFeed(context.Background())
+	page := e.do("GET", "/admin/feeds/"+first.ID, nil, nil)
 	if page.Code != 200 || !strings.Contains(page.Body.String(), e.token) {
 		t.Fatalf("admin page missing token (%d)", page.Code)
 	}

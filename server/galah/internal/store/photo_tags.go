@@ -77,8 +77,8 @@ ON CONFLICT(photo_id) DO UPDATE SET condition = excluded.condition, daypart = ex
 	return err
 }
 
-// CountFrameWeatherPhotos counts the visible weather-library photos a frame shows.
-func (s *Store) CountFrameWeatherPhotos(ctx context.Context, f Frame) int {
+// CountFrameWeatherPhotos counts the visible weather-library photos a feed shows.
+func (s *Store) CountFrameWeatherPhotos(ctx context.Context, f Feed) int {
 	clause, args := selectClause(f)
 	var n int
 	if err := s.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM photos p WHERE p.hidden = 0 AND `+weatherSQL+` AND `+clause, args...).Scan(&n); err != nil {

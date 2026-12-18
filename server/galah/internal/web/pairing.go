@@ -20,9 +20,15 @@ import (
 //	     returns {"request_id","poll_secret","user_code","approve_path","approve_url","expires_in"}.
 //	     The panel shows approve_url as a QR code (and user_code as text).
 //	POST /api/v1/pair/poll     {"request_id","poll_secret"}   {"status":"pending"} while waiting,
-//	     {"status":"approved","token","frame_id","frame_name"} once, then "rejected" or "expired".
+//	     {"status":"approved","token","feed_id","feed_name"} once, then "rejected" or "expired".
 //	GET  /admin/pair[?code=]   pending requests (approve/reject) and paired panels (revoke).
-const pathPair = "/admin/pair"
+//
+// pathPanels is the Panels page. /admin/pair is its old address: pairing QR codes made
+// by deployed firmware point at /admin/pair?code=..., so it still works (GET redirects).
+const (
+	pathPanels = "/admin/panels"
+	pathPair   = "/admin/pair"
+)
 
 const maxPairBody = 4 << 10
 
@@ -48,10 +54,14 @@ type PairStartResponse struct {
 
 // PairPollResponse is the body of POST /api/v1/pair/poll.
 type PairPollResponse struct {
-	Status    string `json:"status"`
-	Token     string `json:"token,omitempty"`
+	Status string `json:"status"`
+	Token  string `json:"token,omitempty"`
+	// frame_id / frame_name are the names deployed panel firmware reads; feed_id /
+	// feed_name carry the same values under the new name.
 	FrameID   string `json:"frame_id,omitempty"`
 	FrameName string `json:"frame_name,omitempty"`
+	FeedID    string `json:"feed_id,omitempty"`
+	FeedName  string `json:"feed_name,omitempty"`
 }
 
 func readJSONBody(r *http.Request, v any) error {
@@ -87,7 +97,7 @@ func (s *Server) apiPairRequest(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal"})
 		return
 	}
-	path := pathPair + "?" + url.Values{"code": {p.UserCode}}.Encode()
+	path := pathPanels + "?" + url.Values{"code": {p.UserCode}}.Encode()
 	writeJSON(w, http.StatusOK, PairStartResponse{RequestID: p.ID, PollSecret: p.PollSecret, UserCode: p.UserCode,
 		ApprovePath: path, ApproveURL: s.baseURL(r) + path, ExpiresIn: int(store.PairTTL / time.Second)})
 }
@@ -109,7 +119,8 @@ func (s *Server) apiPairPoll(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "internal"})
 		return
 	}
-	writeJSON(w, http.StatusOK, PairPollResponse{Status: res.Status, Token: res.Token, FrameID: res.FrameID, FrameName: res.FrameName})
+	writeJSON(w, http.StatusOK, PairPollResponse{Status: res.Status, Token: res.Token,
+		FrameID: res.FeedID, FrameName: res.FeedName, FeedID: res.FeedID, FeedName: res.FeedName})
 }
 
 func (s *Server) baseURL(r *http.Request) string {
@@ -124,12 +135,12 @@ type pendingPairRow struct {
 }
 
 type panelTokenRow struct {
-	ID, Label, Device, Board, FrameID, Frame, Created, LastSeen, Revoked string
-	Active                                                               bool
-	Frames                                                               []frameChoice
+	ID, Label, Device, Board, FeedID, Feed, Created, LastSeen, Revoked string
+	Active                                                             bool
+	Feeds                                                              []feedChoice
 }
 
-type frameChoice struct {
+type feedChoice struct {
 	Value, Label string
 	Selected     bool
 }
@@ -139,7 +150,7 @@ type pairingPage struct {
 	NoMatch  bool
 	Pending  []pendingPairRow
 	Panels   []panelTokenRow
-	Frames   []pick
+	Feeds    []pick
 	HasCodes bool
 }
 
@@ -154,13 +165,13 @@ func boardLabel(id string) string {
 
 func (s *Server) adminPairPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	d := s.base(r, "pair", "Panels", "Pair a panel with its own token: the panel shows a QR code, scan it with your phone, then approve it here. Frames' shared tokens keep working until every panel is paired.")
+	d := s.base(r, "pair", "Panels", "Pair a panel with its own token: the panel shows a QR code, scan it with your phone, then approve it here. Feeds' shared tokens keep working until every panel is paired.")
 	pp := &pairingPage{Code: store.NormalizeUserCode(r.URL.Query().Get("code"))}
-	frames, _ := s.Store.Frames(ctx)
+	feeds, _ := s.Store.Feeds(ctx)
 	names := map[string]string{}
-	for _, f := range frames {
+	for _, f := range feeds {
 		names[f.ID] = f.Name
-		pp.Frames = append(pp.Frames, pick{Value: f.ID, Label: f.Name})
+		pp.Feeds = append(pp.Feeds, pick{Value: f.ID, Label: f.Name})
 	}
 	pending, err := s.Store.PendingPairs(ctx)
 	if err != nil {
@@ -192,15 +203,15 @@ func (s *Server) adminPairPage(w http.ResponseWriter, r *http.Request) {
 		return t.In(s.loc).Format("2 Jan 2006 3:04 PM")
 	}
 	for _, t := range toks {
-		frame := names[t.FrameID]
-		if frame == "" {
-			frame = "(deleted frame)"
+		feed := names[t.FeedID]
+		if feed == "" {
+			feed = "(deleted feed)"
 		}
-		row := panelTokenRow{ID: t.ID, Label: t.Label, Device: t.DeviceID, Board: t.Board, FrameID: t.FrameID, Frame: frame,
+		row := panelTokenRow{ID: t.ID, Label: t.Label, Device: t.DeviceID, Board: t.Board, FeedID: t.FeedID, Feed: feed,
 			Created: when(t.CreatedAt, ""), LastSeen: when(t.LastSeenAt, "never"), Revoked: when(t.RevokedAt, ""), Active: t.Active()}
 		if t.Active() {
-			for _, f := range frames {
-				row.Frames = append(row.Frames, frameChoice{Value: f.ID, Label: f.Name, Selected: f.ID == t.FrameID})
+			for _, f := range feeds {
+				row.Feeds = append(row.Feeds, feedChoice{Value: f.ID, Label: f.Name, Selected: f.ID == t.FeedID})
 			}
 		}
 		pp.Panels = append(pp.Panels, row)
@@ -211,56 +222,88 @@ func (s *Server) adminPairPage(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) adminPairApprove(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
-	err := s.Store.ApprovePairing(r.Context(), r.PostForm.Get("id"), r.PostForm.Get("frame"), r.PostForm.Get("label"))
+	err := s.Store.ApprovePairing(r.Context(), r.PostForm.Get("id"), formFeed(r.PostForm), r.PostForm.Get("label"))
 	if err != nil {
-		redirectTo(w, r, pathPair, "Not approved: "+err.Error(), "")
+		redirectTo(w, r, pathPanels, "Not approved: "+err.Error(), "")
 		return
 	}
-	redirectTo(w, r, pathPair, "Approved. The panel picks up its token within a few seconds.", "")
+	redirectTo(w, r, pathPanels, "Approved. The panel picks up its token within a few seconds.", "")
 }
 
 func (s *Server) adminPairReject(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	if err := s.Store.RejectPairing(r.Context(), r.PostForm.Get("id")); err != nil {
-		redirectTo(w, r, pathPair, "Not rejected: "+err.Error(), "")
+		redirectTo(w, r, pathPanels, "Not rejected: "+err.Error(), "")
 		return
 	}
-	redirectTo(w, r, pathPair, "Rejected.", "")
+	redirectTo(w, r, pathPanels, "Rejected.", "")
 }
 
-// adminPairFrame moves an active paired panel to another frame.
-func (s *Server) adminPairFrame(w http.ResponseWriter, r *http.Request) {
+// adminPairFeed moves an active paired panel to another feed.
+func (s *Server) adminPairFeed(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
-	t, err := s.Store.MovePanelToken(r.Context(), r.PostForm.Get("id"), r.PostForm.Get("frame_id"))
+	t, err := s.Store.MovePanelToken(r.Context(), r.PostForm.Get("id"), formFeedID(r.PostForm))
 	if err != nil {
-		redirectTo(w, r, pathPair, "Not moved: "+err.Error(), "")
+		redirectTo(w, r, pathPanels, "Not moved: "+err.Error(), "")
 		return
 	}
 	name := t.Label
 	if name == "" {
 		name = t.DeviceID
 	}
-	frame := t.FrameID
-	if f, ok, _ := s.Store.Frame(r.Context(), t.FrameID); ok {
-		frame = f.Name
+	feed := t.FeedID
+	if f, ok, _ := s.Store.Feed(r.Context(), t.FeedID); ok {
+		feed = f.Name
 	}
-	redirectTo(w, r, pathPair, fmt.Sprintf("%s now shows %s.", name, frame), "")
+	redirectTo(w, r, pathPanels, fmt.Sprintf("%s now shows %s.", name, feed), "")
 }
 
 func (s *Server) adminPairRevoke(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	if err := s.Store.RevokePanelToken(r.Context(), r.PostForm.Get("id")); err != nil {
-		redirectTo(w, r, pathPair, "Not revoked: "+err.Error(), "")
+		redirectTo(w, r, pathPanels, "Not revoked: "+err.Error(), "")
 		return
 	}
-	redirectTo(w, r, pathPair, "Revoked. That panel's token stopped working.", "")
+	redirectTo(w, r, pathPanels, "Revoked. That panel's token stopped working.", "")
 }
 
 func (s *Server) adminPairDelete(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	if err := s.Store.DeletePanelToken(r.Context(), r.PostForm.Get("id")); err != nil {
-		redirectTo(w, r, pathPair, "Not removed: "+err.Error(), "")
+		redirectTo(w, r, pathPanels, "Not removed: "+err.Error(), "")
 		return
 	}
-	redirectTo(w, r, pathPair, "Removed.", "")
+	redirectTo(w, r, pathPanels, "Removed.", "")
+}
+
+// formFeedID reads the chosen feed of the Switch feed form ("feed_id", or the old "frame_id").
+func formFeedID(f url.Values) string {
+	if v := f.Get("feed_id"); v != "" {
+		return v
+	}
+	return f.Get("frame_id")
+}
+
+// adminPairRedirect sends the old Panels address (/admin/pair, used by pairing QR codes)
+// to /admin/panels, keeping the query (the scanned code).
+func (s *Server) adminPairRedirect(w http.ResponseWriter, r *http.Request) {
+	to := pathPanels
+	if r.URL.RawQuery != "" {
+		to += "?" + r.URL.RawQuery
+	}
+	http.Redirect(w, r, to, http.StatusFound)
+}
+
+// adminPanelRename renames one paired panel (POST /admin/panels/{id}/rename).
+func (s *Server) adminPanelRename(w http.ResponseWriter, r *http.Request) {
+	_ = r.ParseForm()
+	label := strings.TrimSpace(r.PostForm.Get("label"))
+	switch err := s.Store.RenamePanel(r.Context(), r.PathValue("id"), label); {
+	case errors.Is(err, store.ErrNotFound):
+		redirectTo(w, r, pathPanels, "Not renamed: no such panel.", "")
+	case err != nil:
+		redirectTo(w, r, pathPanels, "Not renamed: "+err.Error(), "")
+	default:
+		redirectTo(w, r, pathPanels, "Panel renamed.", "")
+	}
 }

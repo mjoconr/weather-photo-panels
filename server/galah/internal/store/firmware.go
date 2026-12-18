@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS firmware (
 );
 CREATE INDEX IF NOT EXISTS firmware_latest_idx ON firmware (board, channel, id DESC);
 CREATE TABLE IF NOT EXISTS firmware_devices (
-	frame_id  TEXT NOT NULL,
+	feed_id  TEXT NOT NULL,
 	board     TEXT NOT NULL,
 	device    TEXT NOT NULL DEFAULT '',
 	version   TEXT NOT NULL DEFAULT '',
@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS firmware_devices (
 	channel   TEXT NOT NULL DEFAULT '',
 	offered   TEXT NOT NULL DEFAULT '',
 	seen_at   INTEGER NOT NULL,
-	PRIMARY KEY (frame_id, board, device)
+	PRIMARY KEY (feed_id, board, device)
 );
 `
 
@@ -76,7 +76,7 @@ type Firmware struct {
 
 // FirmwareDevice is the last report from one panel.
 type FirmwareDevice struct {
-	FrameID string
+	FeedID  string
 	Board   string
 	Device  string // panel id (its MAC), "" for older firmware
 	Version string // running version
@@ -110,10 +110,10 @@ func (s *Store) migrateFirmware(ctx context.Context) error {
 }
 
 // unifyFirmwareDevices makes firmware_devices hold one row per physical panel
-// (board, device) instead of one per frame, so a panel that moves to another frame
+// (board, device) instead of one per feed, so a panel that moves to another feed
 // keeps its row and its channel setting. Rows are merged into the most recently seen
 // one; if that row has no channel setting, the most recent setting from an older row
-// is kept. Reports without a panel id (device ”) stay one row per frame. Idempotent.
+// is kept. Reports without a panel id (device ”) stay one row per feed. Idempotent.
 func (s *Store) unifyFirmwareDevices(ctx context.Context) error {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -294,37 +294,37 @@ func (s *Store) PromoteFirmware(ctx context.Context, id int64) (Firmware, error)
 }
 
 // RecordDevice keeps a panel's latest report. A panel with an id has one row, updated
-// in place (and moved to the frame it reports with) whatever frame it used before;
-// its channel setting is kept. Reports without an id keep one row per frame.
+// in place (and moved to the feed it reports with) whatever feed it used before;
+// its channel setting is kept. Reports without an id keep one row per feed.
 func (s *Store) RecordDevice(ctx context.Context, d FirmwareDevice) error {
 	if d.SeenAt.IsZero() {
 		d.SeenAt = time.Now()
 	}
-	const update = ` DO UPDATE SET frame_id = excluded.frame_id, version = excluded.version, slot = excluded.slot,
+	const update = ` DO UPDATE SET feed_id = excluded.feed_id, version = excluded.version, slot = excluded.slot,
 			state = excluded.state, channel = excluded.channel, offered = excluded.offered, seen_at = excluded.seen_at`
-	conflict := ` ON CONFLICT (frame_id, board, device)`
+	conflict := ` ON CONFLICT (feed_id, board, device)`
 	if d.Device != "" {
 		conflict = ` ON CONFLICT (board, device) WHERE device <> ''`
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO firmware_devices (frame_id, board, device, version, slot, state, channel, offered, seen_at)
+	_, err := s.db.ExecContext(ctx, `INSERT INTO firmware_devices (feed_id, board, device, version, slot, state, channel, offered, seen_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`+conflict+update,
-		d.FrameID, d.Board, d.Device, d.Version, d.Slot, d.State, d.Channel, d.Offered, d.SeenAt.Unix())
+		d.FeedID, d.Board, d.Device, d.Version, d.Slot, d.State, d.Channel, d.Offered, d.SeenAt.Unix())
 	return err
 }
 
 // DeleteDeviceRow removes the report row of a panel without an id (older firmware or
 // checks that sent none). Rows of panels with an id are not removed this way.
-func (s *Store) DeleteDeviceRow(ctx context.Context, frameID, board string) error {
-	return s.mustAffect(s.db.ExecContext(ctx, `DELETE FROM firmware_devices WHERE frame_id = ? AND board = ? AND device = ''`, frameID, board))
+func (s *Store) DeleteDeviceRow(ctx context.Context, feedID, board string) error {
+	return s.mustAffect(s.db.ExecContext(ctx, `DELETE FROM firmware_devices WHERE feed_id = ? AND board = ? AND device = ''`, feedID, board))
 }
 
-// MoveDeviceFrame points a panel's report row at another frame (after its paired
+// MoveDeviceFeed points a panel's report row at another feed (after its paired
 // token is moved); its channel setting is kept.
-func (s *Store) MoveDeviceFrame(ctx context.Context, board, device, frameID string) error {
+func (s *Store) MoveDeviceFeed(ctx context.Context, board, device, feedID string) error {
 	if device == "" {
 		return nil
 	}
-	_, err := s.db.ExecContext(ctx, `UPDATE firmware_devices SET frame_id = ? WHERE board = ? AND device = ?`, frameID, board, device)
+	_, err := s.db.ExecContext(ctx, `UPDATE firmware_devices SET feed_id = ? WHERE board = ? AND device = ?`, feedID, board, device)
 	return err
 }
 
@@ -373,7 +373,7 @@ func (s *Store) SetDeviceChannelOverride(ctx context.Context, board, device, cha
 
 // FirmwareDevices lists every panel's last report, most recent first.
 func (s *Store) FirmwareDevices(ctx context.Context) ([]FirmwareDevice, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT frame_id, board, device, version, slot, state, channel, offered, seen_at, channel_override
+	rows, err := s.db.QueryContext(ctx, `SELECT feed_id, board, device, version, slot, state, channel, offered, seen_at, channel_override
 		FROM firmware_devices ORDER BY seen_at DESC`)
 	if err != nil {
 		return nil, err
@@ -383,7 +383,7 @@ func (s *Store) FirmwareDevices(ctx context.Context) ([]FirmwareDevice, error) {
 	for rows.Next() {
 		var d FirmwareDevice
 		var seen int64
-		if err := rows.Scan(&d.FrameID, &d.Board, &d.Device, &d.Version, &d.Slot, &d.State, &d.Channel, &d.Offered, &seen, &d.ChannelOverride); err != nil {
+		if err := rows.Scan(&d.FeedID, &d.Board, &d.Device, &d.Version, &d.Slot, &d.State, &d.Channel, &d.Offered, &seen, &d.ChannelOverride); err != nil {
 			return nil, err
 		}
 		d.SeenAt = time.Unix(seen, 0).UTC()

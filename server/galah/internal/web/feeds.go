@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
@@ -11,29 +12,47 @@ import (
 	"github.com/mjoconr/galah/internal/store"
 )
 
-// Admin views for frames and duplicates.
+// Admin views for feeds and duplicates.
+// formFeed reads the feed id from an admin form: "feed", or "frame" from a page
+// opened before the rename.
+func formFeed(f url.Values) string {
+	if v := f.Get("feed"); v != "" {
+		return v
+	}
+	return f.Get("frame")
+}
+
+// redirectOldFrames sends old /admin/frames... bookmarks to the same /admin/feeds... page.
+func (s *Server) redirectOldFrames(w http.ResponseWriter, r *http.Request) {
+	to := pathFeeds + strings.TrimPrefix(r.URL.Path, "/admin/frames")
+	if r.URL.RawQuery != "" {
+		to += "?" + r.URL.RawQuery
+	}
+	http.Redirect(w, r, to, http.StatusMovedPermanently)
+}
+
 const (
-	pathFrames     = "/admin/frames"
+	pathFeeds      = "/admin/feeds"
 	pathDuplicates = "/admin/duplicates"
 )
 
-// ---- the frame API (token -> frame) ----
+// ---- the feed API (token -> feed) ----
 
-// frameHandler is an API handler that already knows which frame the bearer token is.
-type frameHandler func(w http.ResponseWriter, r *http.Request, f store.Frame)
+// feedHandler is an API handler that already knows which feed the bearer token is.
+type feedHandler func(w http.ResponseWriter, r *http.Request, f store.Feed)
 
-// requireToken maps the bearer token to its frame: a paired panel's own token (see
-// pairing.go), or a frame's shared token (every frame has its own; the first frame
-// carries the pre-frames device token, so old firmware keeps working).
-func (s *Server) requireToken(next frameHandler) http.HandlerFunc {
+// requireToken maps the bearer token to its feed: a paired panel's own token (see
+// pairing.go), or a feed's shared token (every feed has its own; the first feed
+// carries the pre-feeds device token, so old firmware keeps working).
+func (s *Server) requireToken(next feedHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		var f store.Frame
+		var f store.Feed
 		if ok {
-			f, ok = s.Store.FrameForToken(r.Context(), strings.TrimSpace(got))
+			f, ok = s.Store.FeedForToken(r.Context(), strings.TrimSpace(got))
 		}
 		if !ok {
-			if n, _ := s.Store.Frames(r.Context()); len(n) == 0 {
+			if n, _ := s.Store.Feeds(r.Context()); len(n) == 0 {
 				writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "not ready"})
 				return
 			}
@@ -45,14 +64,14 @@ func (s *Server) requireToken(next frameHandler) http.HandlerFunc {
 	}
 }
 
-// ---- admin: frames ----
+// ---- admin: feeds ----
 
-type frameRow struct {
+type feedRow struct {
 	ID      string
 	Name    string
 	Photos  int
 	Summary string
-	Weather int // weather-library photos on this frame
+	Weather int // weather-library photos on this feed
 }
 
 type pick struct {
@@ -63,17 +82,17 @@ type pick struct {
 	Checked bool
 }
 
-type frameDetail struct {
+type feedDetail struct {
 	ID, Name, Token, Endpoint string
 	AllGroups, Uploads        bool
 	Chats                     []pick
 	Senders                   []pick
 	Photos                    int
-	Weather                   int // weather-library photos on this frame
+	Weather                   int // weather-library photos on this feed
 	CanDelete                 bool
 }
 
-func ruleSummary(f store.Frame) string {
+func ruleSummary(f store.Feed) string {
 	var parts []string
 	switch {
 	case f.AllGroups:
@@ -98,31 +117,31 @@ func ruleSummary(f store.Frame) string {
 	return strings.Join(parts, " \u00b7 ")
 }
 
-func (s *Server) adminFramesPage(w http.ResponseWriter, r *http.Request) {
+func (s *Server) adminFeedsPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	d := s.base(r, "frames", "Frames", "Each photo frame has its own token and its own choice of groups and people. Hiding a photo removes it from every frame.")
-	frames, _ := s.Store.Frames(ctx)
-	for _, f := range frames {
-		d.Frames = append(d.Frames, frameRow{ID: f.ID, Name: f.Name, Photos: s.Store.CountFramePhotos(ctx, f), Summary: ruleSummary(f),
+	d := s.base(r, "feeds", "Feeds", "Each photo feed has its own token and its own choice of groups and people. Hiding a photo removes it from every feed.")
+	feeds, _ := s.Store.Feeds(ctx)
+	for _, f := range feeds {
+		d.Feeds = append(d.Feeds, feedRow{ID: f.ID, Name: f.Name, Photos: s.Store.CountFeedPhotos(ctx, f), Summary: ruleSummary(f),
 			Weather: s.Store.CountFrameWeatherPhotos(ctx, f)})
 	}
-	s.render(w, "frames.html", "layout", d)
+	s.render(w, "feeds.html", "layout", d)
 }
 
-func (s *Server) adminFramePage(w http.ResponseWriter, r *http.Request) {
+func (s *Server) adminFeedPage(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	f, ok, err := s.Store.Frame(ctx, r.PathValue("id"))
+	f, ok, err := s.Store.Feed(ctx, r.PathValue("id"))
 	if err != nil || !ok {
 		s.notFound(w, r)
 		return
 	}
-	d := s.base(r, "frames", f.Name, "Choose which photos this frame shows. A photo is shown when any of its sources (a group and sender it came from, or an upload) matches.")
-	fd := &frameDetail{ID: f.ID, Name: f.Name, Token: f.Token, AllGroups: f.AllGroups, Uploads: f.IncludeUploads, Photos: s.Store.CountFramePhotos(ctx, f), Weather: s.Store.CountFrameWeatherPhotos(ctx, f)}
-	frames, _ := s.Store.Frames(ctx)
-	fd.CanDelete = len(frames) > 1
+	d := s.base(r, "feeds", f.Name, "Choose which photos this feed shows. A photo is shown when any of its sources (a group and sender it came from, or an upload) matches.")
+	fd := &feedDetail{ID: f.ID, Name: f.Name, Token: f.Token, AllGroups: f.AllGroups, Uploads: f.IncludeUploads, Photos: s.Store.CountFeedPhotos(ctx, f), Weather: s.Store.CountFrameWeatherPhotos(ctx, f)}
+	feeds, _ := s.Store.Feeds(ctx)
+	fd.CanDelete = len(feeds) > 1
 	fd.Endpoint = s.apiURL(r)
 
-	// groups: every chat with photos, every ticked group, and whatever the frame already names
+	// groups: every chat with photos, every ticked group, and whatever the feed already names
 	names := map[string]string{}
 	counts := map[string]int{}
 	var order []string
@@ -186,8 +205,8 @@ func (s *Server) adminFramePage(w http.ResponseWriter, r *http.Request) {
 			fd.Senders = append(fd.Senders, pick{Value: k, Label: strings.TrimPrefix(k, "name:"), Detail: "not seen in ticked groups", Checked: true})
 		}
 	}
-	d.Frame = fd
-	s.render(w, "frame.html", "layout", d)
+	d.Feed = fd
+	s.render(w, "feed.html", "layout", d)
 }
 
 func senderDetail(x store.SenderInfo) string {
@@ -205,79 +224,79 @@ func (s *Server) apiURL(r *http.Request) string {
 	return scheme + "://" + r.Host + "/api/v1/photos.json"
 }
 
-func (s *Server) frameFlash(w http.ResponseWriter, r *http.Request, id, msg string) {
+func (s *Server) feedFlash(w http.ResponseWriter, r *http.Request, id, msg string) {
 	if id == "" {
-		redirectTo(w, r, pathFrames, msg, "")
+		redirectTo(w, r, pathFeeds, msg, "")
 		return
 	}
-	redirectTo(w, r, pathFrames+"/"+id, msg, "")
+	redirectTo(w, r, pathFeeds+"/"+id, msg, "")
 }
 
-func (s *Server) adminFrameCreate(w http.ResponseWriter, r *http.Request) {
+func (s *Server) adminFeedCreate(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
-	f, err := s.Store.CreateFrame(r.Context(), r.PostForm.Get("name"))
+	f, err := s.Store.CreateFeed(r.Context(), r.PostForm.Get("name"))
 	if err != nil {
-		s.frameFlash(w, r, "", "Could not add the frame: "+err.Error())
+		s.feedFlash(w, r, "", "Could not add the feed: "+err.Error())
 		return
 	}
-	s.frameFlash(w, r, f.ID, "Frame added. Choose which groups it shows, then give the frame its token.")
+	s.feedFlash(w, r, f.ID, "Feed added. Choose which groups it shows, then give the feed its token.")
 }
 
-func (s *Server) adminFrameRename(w http.ResponseWriter, r *http.Request) {
+func (s *Server) adminFeedRename(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	id := r.PathValue("id")
-	switch err := s.Store.RenameFrame(r.Context(), id, r.PostForm.Get("name")); {
+	switch err := s.Store.RenameFeed(r.Context(), id, r.PostForm.Get("name")); {
 	case errors.Is(err, store.ErrNotFound):
 		s.notFound(w, r)
 	case err != nil:
-		s.frameFlash(w, r, id, err.Error())
+		s.feedFlash(w, r, id, err.Error())
 	default:
-		s.frameFlash(w, r, id, "Renamed.")
+		s.feedFlash(w, r, id, "Renamed.")
 	}
 }
 
-func (s *Server) adminFrameRules(w http.ResponseWriter, r *http.Request) {
+func (s *Server) adminFeedRules(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	id := r.PathValue("id")
 	f := r.PostForm
-	err := s.Store.SetFrameRules(r.Context(), id, f.Get("all_groups") != "", f.Get("uploads") != "", f["chat"], f["sender"])
+	err := s.Store.SetFeedRules(r.Context(), id, f.Get("all_groups") != "", f.Get("uploads") != "", f["chat"], f["sender"])
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		s.notFound(w, r)
 	case err != nil:
-		s.frameFlash(w, r, id, "Saving failed: "+err.Error())
+		s.feedFlash(w, r, id, "Saving failed: "+err.Error())
 	default:
-		s.frameFlash(w, r, id, "Saved. The frame picks the change up at its next refresh.")
+		s.feedFlash(w, r, id, "Saved. The feed picks the change up at its next refresh.")
 	}
 }
 
-func (s *Server) adminFrameToken(w http.ResponseWriter, r *http.Request) {
+func (s *Server) adminFeedToken(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	switch _, err := s.Store.RegenerateFrameToken(r.Context(), id); {
+	switch _, err := s.Store.RegenerateFeedToken(r.Context(), id); {
 	case errors.Is(err, store.ErrNotFound):
 		s.notFound(w, r)
 	case err != nil:
-		s.frameFlash(w, r, id, "Could not regenerate the token: "+err.Error())
+		s.feedFlash(w, r, id, "Could not regenerate the token: "+err.Error())
 	default:
-		s.frameFlash(w, r, id, "New token generated. Give it to this frame - the old one no longer works.")
+		s.feedFlash(w, r, id, "New token generated. Give it to this feed - the old one no longer works.")
 	}
 }
 
-func (s *Server) adminFrameDelete(w http.ResponseWriter, r *http.Request) {
+func (s *Server) adminFeedDelete(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	switch err := s.Store.DeleteFrame(r.Context(), id); {
+	switch err := s.Store.DeleteFeed(r.Context(), id); {
 	case errors.Is(err, store.ErrNotFound):
 		s.notFound(w, r)
-	case errors.Is(err, store.ErrLastFrame):
-		s.frameFlash(w, r, id, "The last frame cannot be deleted.")
+	case errors.Is(err, store.ErrLastFeed):
+		s.feedFlash(w, r, id, "The last feed cannot be deleted.")
 	case err != nil:
-		s.frameFlash(w, r, id, "Delete failed: "+err.Error())
+		s.feedFlash(w, r, id, "Delete failed: "+err.Error())
 	default:
-		s.frameFlash(w, r, "", "Frame deleted.")
+		s.feedFlash(w, r, "", "Feed deleted.")
 	}
 }
 
-// ---- admin: one photo's sources and frames (feeds the large-photo dialog) ----
+// ---- admin: one photo's sources and feeds (feeds the large-photo dialog) ----
 
 type infoSource struct {
 	Chat    string `json:"chat"`
@@ -288,7 +307,7 @@ type infoSource struct {
 	When    string `json:"when"`
 }
 
-type infoFrame struct {
+type infoFeed struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
 	Shown    bool   `json:"shown"`
@@ -302,7 +321,7 @@ type photoInfo struct {
 	Hidden   bool         `json:"hidden"`
 	DupState string       `json:"dup_state"`
 	Sources  []infoSource `json:"sources"`
-	Frames   []infoFrame  `json:"frames"`
+	Feeds    []infoFeed   `json:"feeds"`
 	Error    string       `json:"error,omitempty"`
 }
 
@@ -318,7 +337,7 @@ func (s *Server) buildInfo(r *http.Request, id string) (photoInfo, int) {
 		}
 		return photoInfo{Error: "internal"}, http.StatusInternalServerError
 	}
-	info := photoInfo{OK: true, ID: id, Hidden: p.Hidden, DupState: p.DupState, Sources: []infoSource{}, Frames: []infoFrame{}}
+	info := photoInfo{OK: true, ID: id, Hidden: p.Hidden, DupState: p.DupState, Sources: []infoSource{}, Feeds: []infoFeed{}}
 	srcs, _ := s.Store.Sources(ctx, id)
 	for _, x := range srcs {
 		chat := x.ChatName
@@ -335,9 +354,9 @@ func (s *Server) buildInfo(r *http.Request, id string) (photoInfo, int) {
 		info.Sources = append(info.Sources, infoSource{Chat: chat, Type: x.ChatType, Sender: who, Message: x.MsgID, Account: x.AccountJID,
 			When: x.TakenAt.In(s.loc).Format("2 Jan 2006 3:04 PM")})
 	}
-	states, _ := s.Store.FrameStates(ctx, id)
+	states, _ := s.Store.FeedStates(ctx, id)
 	for _, st := range states {
-		info.Frames = append(info.Frames, infoFrame{ID: st.Frame.ID, Name: st.Frame.Name, Shown: st.Shown, ByRule: st.RuleMatch, Override: st.Override})
+		info.Feeds = append(info.Feeds, infoFeed{ID: st.Feed.ID, Name: st.Feed.Name, Shown: st.Shown, ByRule: st.RuleMatch, Override: st.Override})
 	}
 	return info, http.StatusOK
 }
@@ -347,12 +366,12 @@ func (s *Server) adminPhotoInfo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, code, info)
 }
 
-// adminPhotoFrames shows or stops showing one photo on one frame (a per-photo override;
-// no override is stored when the frame's rule already gives that answer).
-func (s *Server) adminPhotoFrames(w http.ResponseWriter, r *http.Request) {
+// adminPhotoFeeds shows or stops showing one photo on one feed (a per-photo override;
+// no override is stored when the feed's rule already gives that answer).
+func (s *Server) adminPhotoFeeds(w http.ResponseWriter, r *http.Request) {
 	_ = r.ParseForm()
 	id := r.PathValue("id")
-	frame, shown := r.PostForm.Get("frame"), r.PostForm.Get("shown") == "1"
+	feed, shown := formFeed(r.PostForm), r.PostForm.Get("shown") == "1"
 	fail := func(code int, msg string) {
 		if wantsJSON(r) {
 			writeJSON(w, code, photoInfo{Error: msg})
@@ -368,12 +387,12 @@ func (s *Server) adminPhotoFrames(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusNotFound, "not found")
 		return
 	}
-	if err := s.Store.SetFrameShown(r.Context(), frame, id, shown); err != nil {
+	if err := s.Store.SetFeedShown(r.Context(), feed, id, shown); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			fail(http.StatusNotFound, "no such frame")
+			fail(http.StatusNotFound, "no such feed")
 			return
 		}
-		s.Logf("frame toggle: %v", err)
+		s.Logf("feed toggle: %v", err)
 		fail(http.StatusInternalServerError, "Update failed")
 		return
 	}

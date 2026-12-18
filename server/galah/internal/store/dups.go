@@ -145,7 +145,7 @@ func (s *Store) KeepBoth(ctx context.Context, id string) error {
 }
 
 // MergePhotos keeps one photo and hides the other, copying the hidden one's sources onto
-// the kept photo so every frame that matched either still shows it. The hidden photo keeps
+// the kept photo so every feed that matched either still shows it. The hidden photo keeps
 // its own sources, so Restore simply brings it back.
 func (s *Store) MergePhotos(ctx context.Context, keepID, dropID string) error {
 	if keepID == dropID {

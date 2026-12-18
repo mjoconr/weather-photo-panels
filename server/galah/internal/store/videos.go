@@ -9,7 +9,7 @@ import (
 )
 
 // The video archive keeps the original files of WhatsApp videos posted in ticked chats,
-// plus a row describing each one. Archived videos are not frame photos.
+// plus a row describing each one. Archived videos are not feed photos.
 const schemaVideos = `
 CREATE TABLE IF NOT EXISTS video_archive (
 	id            TEXT PRIMARY KEY,

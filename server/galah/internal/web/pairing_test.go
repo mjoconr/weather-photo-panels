@@ -41,11 +41,11 @@ func flash(rec *httptest.ResponseRecorder) string {
 
 func TestPanelPairingPhoneFlow(t *testing.T) {
 	e := newEnv(t)
-	first, _ := e.st.FirstFrame(t.Context())
+	first, _ := e.st.FirstFeed(t.Context())
 
 	code, p := e.pairRequest("AABBCCDDEEFF", "jc1060p470")
 	if code != 200 || p.RequestID == "" || len(p.PollSecret) != 64 || p.ExpiresIn != 600 ||
-		p.ApprovePath != "/admin/pair?code="+p.UserCode || p.ApproveURL != "https://galah.example.com"+p.ApprovePath {
+		p.ApprovePath != "/admin/panels?code="+p.UserCode || p.ApproveURL != "https://galah.example.com"+p.ApprovePath {
 		t.Fatalf("request: %d %+v", code, p)
 	}
 	if c, r := e.pairPoll(p.RequestID, p.PollSecret); c != 200 || r.Status != "pending" || r.Token != "" {
@@ -56,21 +56,21 @@ func TestPanelPairingPhoneFlow(t *testing.T) {
 	}
 
 	// the phone lands on the admin page from the QR code (lower case and no dash work too)
-	page := e.do("GET", "/admin/pair?code="+strings.ToLower(strings.ReplaceAll(p.UserCode, "-", "")), nil, nil).Body.String()
-	for _, want := range []string{p.UserCode, "aabbccddeeff", "7-inch JC1060P470C", `action="/admin/pair/approve"`, `value="` + p.RequestID + `"`} {
+	page := e.do("GET", "/admin/panels?code="+strings.ToLower(strings.ReplaceAll(p.UserCode, "-", "")), nil, nil).Body.String()
+	for _, want := range []string{p.UserCode, "aabbccddeeff", "7-inch JC1060P470C", `action="/admin/panels/approve"`, `value="` + p.RequestID + `"`} {
 		if !strings.Contains(page, want) {
 			t.Errorf("pair page lacks %q", want)
 		}
 	}
-	if !strings.Contains(e.do("GET", "/admin/pair?code=ZZZZ-ZZZZ", nil, nil).Body.String(), "No panel is waiting with code ZZZZ-ZZZZ") {
+	if !strings.Contains(e.do("GET", "/admin/panels?code=ZZZZ-ZZZZ", nil, nil).Body.String(), "No panel is waiting with code ZZZZ-ZZZZ") {
 		t.Error("unknown code not explained")
 	}
-	if !strings.Contains(e.do("GET", "/admin/firmware", nil, nil).Body.String(), `href="/admin/pair"`) {
+	if !strings.Contains(e.do("GET", "/admin/firmware", nil, nil).Body.String(), `href="/admin/panels"`) {
 		t.Error("nav lacks the Panels link")
 	}
 
 	// cross-site approve is refused
-	rec := e.do("POST", "/admin/pair/approve", []byte(url.Values{"id": {p.RequestID}, "frame": {first.ID}}.Encode()), map[string]string{
+	rec := e.do("POST", "/admin/pair/approve", []byte(url.Values{"id": {p.RequestID}, "feed": {first.ID}}.Encode()), map[string]string{
 		"Content-Type": "application/x-www-form-urlencoded", "Origin": "https://evil.example.net"})
 	if rec.Code != 403 {
 		t.Fatalf("cross-site approve: %d", rec.Code)
@@ -81,11 +81,11 @@ func TestPanelPairingPhoneFlow(t *testing.T) {
 		}
 	}
 
-	if msg := flash(e.post("/admin/pair/approve", url.Values{"id": {p.RequestID}, "frame": {first.ID}, "label": {"Kitchen panel"}})); !strings.Contains(msg, "Approved") {
+	if msg := flash(e.post("/admin/pair/approve", url.Values{"id": {p.RequestID}, "feed": {first.ID}, "label": {"Kitchen panel"}})); !strings.Contains(msg, "Approved") {
 		t.Fatalf("approve: %q", msg)
 	}
 	c, got := e.pairPoll(p.RequestID, p.PollSecret)
-	if c != 200 || got.Status != "approved" || len(got.Token) != 64 || got.FrameID != first.ID || got.FrameName != first.Name {
+	if c != 200 || got.Status != "approved" || len(got.Token) != 64 || got.FeedID != first.ID || got.FeedName != first.Name {
 		t.Fatalf("approved poll: %d %+v", c, got)
 	}
 	if c, again := e.pairPoll(p.RequestID, p.PollSecret); c != 404 || again.Token != "" {
@@ -101,7 +101,7 @@ func TestPanelPairingPhoneFlow(t *testing.T) {
 			t.Errorf("firmware with token: %d", c)
 		}
 	}
-	page = e.do("GET", "/admin/pair", nil, nil).Body.String()
+	page = e.do("GET", "/admin/panels", nil, nil).Body.String()
 	for _, want := range []string{"Kitchen panel", "aabbccddeeff", "Revoke", "active"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("paired list lacks %q", want)
@@ -125,7 +125,7 @@ func TestPanelPairingPhoneFlow(t *testing.T) {
 	if rec := e.do("GET", "/api/v1/photos.json", nil, map[string]string{"Authorization": "Bearer " + e.token}); rec.Code != 200 {
 		t.Errorf("shared token after revoke: %d", rec.Code)
 	}
-	if !strings.Contains(e.do("GET", "/admin/pair", nil, nil).Body.String(), "revoked") {
+	if !strings.Contains(e.do("GET", "/admin/panels", nil, nil).Body.String(), "revoked") {
 		t.Error("revoked panel not shown")
 	}
 	if msg := flash(e.post("/admin/pair/delete", url.Values{"id": {toks[0].ID}})); msg != "Removed." {
@@ -135,7 +135,7 @@ func TestPanelPairingPhoneFlow(t *testing.T) {
 
 func TestPanelPairingRejectExpireAndInput(t *testing.T) {
 	e := newEnv(t)
-	first, _ := e.st.FirstFrame(t.Context())
+	first, _ := e.st.FirstFeed(t.Context())
 	now := time.Now()
 	e.st.SetClock(func() time.Time { return now })
 
@@ -146,13 +146,13 @@ func TestPanelPairingRejectExpireAndInput(t *testing.T) {
 	if _, r := e.pairPoll(p.RequestID, p.PollSecret); r.Status != "rejected" || r.Token != "" {
 		t.Fatalf("rejected poll: %+v", r)
 	}
-	if msg := flash(e.post("/admin/pair/approve", url.Values{"id": {p.RequestID}, "frame": {first.ID}})); !strings.Contains(msg, "Not approved") {
+	if msg := flash(e.post("/admin/pair/approve", url.Values{"id": {p.RequestID}, "feed": {first.ID}})); !strings.Contains(msg, "Not approved") {
 		t.Errorf("approve after reject: %q", msg)
 	}
 
 	_, p = e.pairRequest("aabbccddeeff", "jc1060p470")
 	now = now.Add(store.PairTTL + time.Second)
-	if msg := flash(e.post("/admin/pair/approve", url.Values{"id": {p.RequestID}, "frame": {first.ID}})); !strings.Contains(msg, "no longer waiting") {
+	if msg := flash(e.post("/admin/pair/approve", url.Values{"id": {p.RequestID}, "feed": {first.ID}})); !strings.Contains(msg, "no longer waiting") {
 		t.Errorf("approve expired: %q", msg)
 	}
 	if _, r := e.pairPoll(p.RequestID, p.PollSecret); r.Status != "expired" {

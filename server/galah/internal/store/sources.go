@@ -27,7 +27,7 @@ func ChatTypeFor(source, chatJID string) string {
 	}
 }
 
-// SenderKey is the stable identity frames filter on: the sender's JID, or (when WhatsApp
+// SenderKey is the stable identity feeds filter on: the sender's JID, or (when WhatsApp
 // gave none) their display name.
 func SenderKey(jid, name string) string {
 	if jid != "" {
@@ -41,7 +41,7 @@ func SenderKey(jid, name string) string {
 
 // Source is one place a photo came from: a chat (group or, later, direct), a sender and a
 // WhatsApp message - or a manual upload. A photo can have several (the same picture posted
-// in two groups, re-sent, or forwarded); a frame shows it if ANY source matches.
+// in two groups, re-sent, or forwarded); a feed shows it if ANY source matches.
 type Source struct {
 	ID         int64
 	PhotoID    string

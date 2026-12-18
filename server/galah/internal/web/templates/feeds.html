@@ -1,0 +1,10 @@
+{{define "body"}}
+{{range .Feeds}}
+<div class="item"><a class="grow link" href="/admin/feeds/{{.ID}}"><strong>{{.Name}}</strong><small>{{.Summary}}</small></a>{{if .Weather}}<a class="pill" href="/admin/weather?feed={{.ID}}">{{.Weather}} weather photo{{if ne .Weather 1}}s{{end}}</a>{{end}}<span class="pill">{{.Photos}} photo{{if ne .Photos 1}}s{{end}}</span></div>
+{{end}}
+<form method="post" action="/admin/feeds" class="item">
+<span class="grow"><strong>Add a feed</strong><small>It starts empty; choose its groups on the next page.</small>
+<input type="text" name="name" maxlength="60" placeholder="Feed name, e.g. Grandma's feed" required></span>
+<button type="submit">Add feed</button>
+</form>
+{{end}}

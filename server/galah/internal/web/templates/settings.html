@@ -1,7 +1,7 @@
 {{define "body"}}
-<div class="item"><div class="grow"><strong>Frame tokens and photo selection</strong><small>Each frame has its own token and its own groups and people. Manage them under Frames. Frame endpoint: <code>{{.APIURL}}</code></small></div><a class="btn sec" href="/admin/frames">Frames</a></div>
+<div class="item"><div class="grow"><strong>Feed tokens and photo selection</strong><small>Each feed has its own token and its own groups and people. Manage them under Feeds. Feed endpoint: <code>{{.APIURL}}</code></small></div><a class="btn sec" href="/admin/feeds">Feeds</a></div>
 <form method="post" action="/admin/settings" class="stack">
-<div class="item"><div class="grow"><strong>Screen schedule and slideshow</strong><small>Times are {{.Timezone}}. These apply to every frame.</small>
+<div class="item"><div class="grow"><strong>Screen schedule and slideshow</strong><small>Times are {{.Timezone}}. These apply to every feed.</small>
 <div class="row fields">
 <label>Night off from <input type="time" name="night_start" value="{{.NightStart}}" required></label>
 <label>until <input type="time" name="night_end" value="{{.NightEnd}}" required></label>

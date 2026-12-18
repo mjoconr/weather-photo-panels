@@ -39,7 +39,7 @@ func ParsePhotoCursor(s string) (PhotoCursor, bool) {
 // PhotoQuery narrows the admin photo listing.
 type PhotoQuery struct {
 	Filter    PhotoFilter // FilterVisible (default) or FilterHidden
-	Frame     *Frame      // only photos on this frame
+	Feed      *Feed       // only photos on this feed
 	ChatJID   string      // only photos with a source in this chat
 	SenderKey string      // only photos with a source from this sender
 	Weather   WeatherView // weather-library photos: excluded (default), only them, or all
@@ -53,7 +53,7 @@ type WeatherView int
 const (
 	WeatherExclude WeatherView = iota // family photos only (default Photos view)
 	WeatherOnly                       // the weather library
-	WeatherAny                        // both (a single frame's view)
+	WeatherAny                        // both (a single feed's view)
 )
 
 // weatherSQL is true for weather-library photos: those uploaded with a
@@ -72,8 +72,8 @@ func (s *Store) ListPhotosPage(ctx context.Context, q PhotoQuery, limit int, aft
 	}
 	sql := `SELECT ` + photoCols + ` FROM photos p WHERE p.hidden = ?`
 	args := []any{hidden}
-	if q.Frame != nil {
-		clause, a := selectClause(*q.Frame)
+	if q.Feed != nil {
+		clause, a := selectClause(*q.Feed)
 		sql += ` AND ` + clause
 		args = append(args, a...)
 	}

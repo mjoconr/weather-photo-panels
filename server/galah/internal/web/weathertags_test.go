@@ -74,11 +74,11 @@ func TestWeatherRetag(t *testing.T) {
 	if !strings.Contains(body, `value="storm" selected`) || !strings.Contains(body, `value="night" selected`) {
 		t.Errorf("card dropdowns not preselected")
 	}
-	// frame filter kept on redirect
-	f, _ := e.st.FirstFrame(ctx)
-	rec = e.post("/admin/weather/tags", url.Values{"id": {p.ID}, "frame": {f.ID}, "condition": {"fog"}, "daypart": {""}})
-	if loc := rec.Header().Get("Location"); !strings.HasPrefix(loc, "/admin/weather?frame="+f.ID) {
-		t.Errorf("redirect lost frame: %q", loc)
+	// feed filter kept on redirect
+	f, _ := e.st.FirstFeed(ctx)
+	rec = e.post("/admin/weather/tags", url.Values{"id": {p.ID}, "feed": {f.ID}, "condition": {"fog"}, "daypart": {""}})
+	if loc := rec.Header().Get("Location"); !strings.HasPrefix(loc, "/admin/weather?feed="+f.ID) {
+		t.Errorf("redirect lost feed: %q", loc)
 	}
 	// invalid value rejected, tags unchanged
 	rec = e.post("/admin/weather/tags", url.Values{"id": {p.ID}, "condition": {"hail"}, "daypart": {"night"}})
@@ -120,10 +120,10 @@ func TestWeatherRetag(t *testing.T) {
 	}
 }
 
-func TestFramesShowWeatherPhotoCount(t *testing.T) {
+func TestFeedsShowWeatherPhotoCount(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	f, _ := e.st.FirstFrame(ctx)
+	f, _ := e.st.FirstFeed(ctx)
 	for i, c := range []color.RGBA{{10, 20, 30, 255}, {40, 50, 60, 255}, {70, 80, 90, 255}} {
 		p, err := e.in.Ingest(ctx, patternJPEG(t, 1200, 700, c), photos.Meta{Source: "upload"})
 		if err != nil {
@@ -135,14 +135,14 @@ func TestFramesShowWeatherPhotoCount(t *testing.T) {
 			}
 		}
 	}
-	for _, path := range []string{"/admin/frames", "/admin/frames/" + f.ID} {
+	for _, path := range []string{"/admin/feeds", "/admin/feeds/" + f.ID} {
 		body := e.do("GET", path, nil, nil).Body.String()
-		if !strings.Contains(body, "2 weather photos") || !strings.Contains(body, "/admin/weather?frame="+f.ID) {
+		if !strings.Contains(body, "2 weather photos") || !strings.Contains(body, "/admin/weather?feed="+f.ID) {
 			t.Errorf("%s missing weather count/link:\n%s", path, body)
 		}
 	}
-	if body := e.do("GET", "/admin/weather?frame="+f.ID, nil, nil).Body.String(); strings.Count(body, `action="/admin/weather/tags"`) != 2 {
-		t.Errorf("frame weather view should show 2 tag forms")
+	if body := e.do("GET", "/admin/weather?feed="+f.ID, nil, nil).Body.String(); strings.Count(body, `action="/admin/weather/tags"`) != 2 {
+		t.Errorf("feed weather view should show 2 tag forms")
 	}
 }
 

@@ -10,7 +10,7 @@ import (
 	"github.com/mjoconr/galah/internal/photos"
 )
 
-// The frame-token photo list carries each weather photo's condition and
+// The feed-token photo list carries each weather photo's condition and
 // daypart tags, and leaves them out for untagged photos (older panels ignore
 // the extra fields).
 func TestPhotosJSONIncludesConditionAndDaypart(t *testing.T) {

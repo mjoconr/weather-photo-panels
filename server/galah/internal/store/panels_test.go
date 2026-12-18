@@ -21,9 +21,9 @@ func TestPanelPairingStore(t *testing.T) {
 	}
 	now := time.Unix(1_800_000_000, 0)
 	s.SetClock(func() time.Time { return now })
-	fr, ok := s.FirstFrame(ctx)
+	fr, ok := s.FirstFeed(ctx)
 	if !ok {
-		t.Fatal("no frame")
+		t.Fatal("no feed")
 	}
 
 	p, err := s.StartPairing(ctx, "AABBCCDDEEFF", "jc1060p470")
@@ -44,8 +44,8 @@ func TestPanelPairingStore(t *testing.T) {
 	if pend, _ := s.PendingPairs(ctx); len(pend) != 1 || pend[0].UserCode != p.UserCode {
 		t.Fatalf("pending list: %+v", pend)
 	}
-	if err := s.ApprovePairing(ctx, p.ID, "nosuchframe", ""); err == nil {
-		t.Fatal("unknown frame approved")
+	if err := s.ApprovePairing(ctx, p.ID, "nosuchfeed", ""); err == nil {
+		t.Fatal("unknown feed approved")
 	}
 	if err := s.ApprovePairing(ctx, p.ID, fr.ID, " Kitchen "); err != nil {
 		t.Fatal(err)
@@ -54,7 +54,7 @@ func TestPanelPairingStore(t *testing.T) {
 		t.Fatalf("reject after approve: %v", err)
 	}
 	res, err := s.PollPairing(ctx, p.ID, p.PollSecret)
-	if err != nil || res.Status != PairApproved || len(res.Token) != 64 || res.FrameID != fr.ID {
+	if err != nil || res.Status != PairApproved || len(res.Token) != 64 || res.FeedID != fr.ID {
 		t.Fatalf("approved poll: %+v %v", res, err)
 	}
 	// single use: the request is gone
@@ -70,14 +70,14 @@ func TestPanelPairingStore(t *testing.T) {
 	if len(toks) != 1 || toks[0].Label != "Kitchen" || toks[0].DeviceID != "aabbccddeeff" || !toks[0].Active() || !toks[0].LastSeenAt.IsZero() {
 		t.Fatalf("tokens: %+v", toks)
 	}
-	// panel token and the shared token both resolve to the frame
-	if f, ok := s.FrameForToken(ctx, res.Token); !ok || f.ID != fr.ID {
+	// panel token and the shared token both resolve to the feed
+	if f, ok := s.FeedForToken(ctx, res.Token); !ok || f.ID != fr.ID {
 		t.Fatal("panel token not accepted")
 	}
-	if f, ok := s.FrameForToken(ctx, fr.Token); !ok || f.ID != fr.ID {
+	if f, ok := s.FeedForToken(ctx, fr.Token); !ok || f.ID != fr.ID {
 		t.Fatal("shared token not accepted")
 	}
-	if _, ok := s.FrameForToken(ctx, "nope"); ok {
+	if _, ok := s.FeedForToken(ctx, "nope"); ok {
 		t.Fatal("bad token accepted")
 	}
 	toks, _ = s.PanelTokens(ctx)
@@ -91,7 +91,7 @@ func TestPanelPairingStore(t *testing.T) {
 	if err := s.RevokePanelToken(ctx, toks[0].ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := s.FrameForToken(ctx, res.Token); ok {
+	if _, ok := s.FeedForToken(ctx, res.Token); ok {
 		t.Fatal("revoked token accepted")
 	}
 	if err := s.RevokePanelToken(ctx, toks[0].ID); err == nil {
@@ -146,17 +146,17 @@ func TestPanelPairingStore(t *testing.T) {
 		t.Fatal("blank device accepted")
 	}
 
-	// deleting a frame removes its panel tokens
-	f2, _ := s.CreateFrame(ctx, "Second")
+	// deleting a feed removes its panel tokens
+	f2, _ := s.CreateFeed(ctx, "Second")
 	now = now.Add(PairTTL * 3) // let the capped requests expire
 	p5, _ := s.StartPairing(ctx, "445566778899", "jc1060p470")
 	_ = s.ApprovePairing(ctx, p5.ID, f2.ID, "")
 	res5, _ := s.PollPairing(ctx, p5.ID, p5.PollSecret)
-	if err := s.DeleteFrame(ctx, f2.ID); err != nil {
+	if err := s.DeleteFeed(ctx, f2.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := s.FrameForToken(ctx, res5.Token); ok {
-		t.Fatal("token of deleted frame accepted")
+	if _, ok := s.FeedForToken(ctx, res5.Token); ok {
+		t.Fatal("token of deleted feed accepted")
 	}
 }
 
@@ -180,7 +180,7 @@ func TestPanelPairingMigration(t *testing.T) {
 	if err := s.EnsureDefaults(ctx); err != nil {
 		t.Fatal(err)
 	}
-	fr, _ := s.FirstFrame(ctx)
+	fr, _ := s.FirstFeed(ctx)
 	s.Close()
 	db, err := sql.Open("sqlite", DSN(path))
 	if err != nil {
@@ -196,9 +196,9 @@ func TestPanelPairingMigration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("open %d: %v", i, err)
 		}
-		f, ok := s.FirstFrame(ctx)
+		f, ok := s.FirstFeed(ctx)
 		if !ok || f.ID != fr.ID || f.Token != fr.Token {
-			t.Fatalf("open %d lost the frame", i)
+			t.Fatalf("open %d lost the feed", i)
 		}
 		if i == 0 {
 			p, err := s.StartPairing(ctx, "aabbccddeeff", "jc1060p470")
@@ -209,7 +209,7 @@ func TestPanelPairingMigration(t *testing.T) {
 			res, _ := s.PollPairing(ctx, p.ID, p.PollSecret)
 			tok = res.Token
 		}
-		if _, ok := s.FrameForToken(ctx, tok); !ok {
+		if _, ok := s.FeedForToken(ctx, tok); !ok {
 			t.Fatalf("open %d: panel token lost", i)
 		}
 		s.Close()

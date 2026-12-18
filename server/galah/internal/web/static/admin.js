@@ -235,7 +235,7 @@
   var vAct = document.getElementById('v-act');
   var vPrev = document.getElementById('v-prev');
   var vNext = document.getElementById('v-next');
-  var vFrames = document.getElementById('v-frames');
+  var vFeeds = document.getElementById('v-feeds');
   var vSources = document.getElementById('v-sources');
   var vDup = document.getElementById('v-dup');
   var current = null;
@@ -266,16 +266,16 @@
     loadInfo(card);
   }
 
-  // Sources and per-frame switches for the photo on show. The panel has a fixed height, so
+  // Sources and per-feed switches for the photo on show. The panel has a fixed height, so
   // arriving data never moves the picture.
   function renderInfo(info, card) {
-    vFrames.textContent = '';
-    (info.frames || []).forEach(function (f) {
+    vFeeds.textContent = '';
+    (info.feeds || []).forEach(function (f) {
       var l = document.createElement('label'); l.className = 'chk sm';
       var c = document.createElement('input'); c.type = 'checkbox'; c.checked = !!f.shown;
       var t = document.createElement('span'); t.textContent = f.name + (f.override ? ' (set by hand)' : '');
-      c.addEventListener('change', function () { toggleFrame(card, f, c); });
-      l.appendChild(c); l.appendChild(t); vFrames.appendChild(l);
+      c.addEventListener('change', function () { toggleFeed(card, f, c); });
+      l.appendChild(c); l.appendChild(t); vFeeds.appendChild(l);
     });
     vSources.textContent = '';
     (info.sources || []).forEach(function (s) {
@@ -290,25 +290,25 @@
   }
   function loadInfo(card) {
     var seq = ++infoSeq;
-    vFrames.textContent = ''; vSources.textContent = ''; vDup.hidden = true;
+    vFeeds.textContent = ''; vSources.textContent = ''; vDup.hidden = true;
     fetch('/admin/photos/' + card.dataset.id + '/info', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
       .then(function (r) { return r.json(); })
       .then(function (info) { if (seq === infoSeq && info.ok) { renderInfo(info, card); } })
       .catch(function () { /* the picture still works without the details */ });
   }
-  function toggleFrame(card, f, box) {
+  function toggleFeed(card, f, box) {
     var params = new URLSearchParams();
-    params.set('frame', f.id); params.set('shown', box.checked ? '1' : '0');
-    var url = '/admin/photos/' + card.dataset.id + '/frames';
+    params.set('feed', f.id); params.set('shown', box.checked ? '1' : '0');
+    var url = '/admin/photos/' + card.dataset.id + '/feeds';
     box.disabled = true;
     postJSON(url, params).then(function (info) {
       if (current === card) { renderInfo(info, card); }
-      var still = (info.frames || []).some(function (x) { return x.id === f.id && x.shown; });
-      if (grid.getAttribute('data-frame') === f.id && !still) { // this view is that frame's photos: it leaves the grid
+      var still = (info.feeds || []).some(function (x) { return x.id === f.id && x.shown; });
+      if (grid.getAttribute('data-feed') === f.id && !still) { // this view is that feed's photos: it leaves the grid
         closeViewer();
         var rec = removeCard(card);
         toast('Removed from ' + f.name, function () {
-          var p2 = new URLSearchParams(); p2.set('frame', f.id); p2.set('shown', '1');
+          var p2 = new URLSearchParams(); p2.set('feed', f.id); p2.set('shown', '1');
           postJSON(url, p2).then(function () { reinsertCard(rec); }).catch(function (err) { toast('Could not undo: ' + err.message); });
         });
       }

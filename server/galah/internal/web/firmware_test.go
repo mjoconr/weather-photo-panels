@@ -101,7 +101,7 @@ func TestFirmwareManifestAndDownload(t *testing.T) {
 	if rec.Code != 200 || !bytes.Equal(rec.Body.Bytes(), img) || rec.Header().Get("Content-Length") != "100000" {
 		t.Fatalf("download %d len %d", rec.Code, rec.Body.Len())
 	}
-	// auth: manifest and download need a frame token
+	// auth: manifest and download need a feed token
 	for _, p := range []string{"/api/v1/firmware/jc1060p470/latest", m.URL} {
 		if rec := e.do("GET", p, nil, nil); rec.Code != 401 {
 			t.Errorf("%s without token: %d", p, rec.Code)
@@ -110,13 +110,13 @@ func TestFirmwareManifestAndDownload(t *testing.T) {
 			t.Errorf("%s bad token: %d", p, rec.Code)
 		}
 	}
-	// a second frame's token works too (each panel has its own frame)
-	sis, err := e.st.CreateFrame(context.Background(), "Second")
+	// a second feed's token works too (each panel has its own feed)
+	sis, err := e.st.CreateFeed(context.Background(), "Second")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if code, _ := e.manifest(sis.Token, "jc1060p470", ""); code != 200 {
-		t.Errorf("second frame: %d", code)
+		t.Errorf("second feed: %d", code)
 	}
 	// the image belongs to its board only
 	if rec := e.do("GET", strings.Replace(m.URL, "jc1060p470", "jc8012p4a1", 1), nil, map[string]string{"Authorization": "Bearer " + e.token}); rec.Code != 404 {
