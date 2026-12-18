@@ -307,5 +307,6 @@ details.also .item{margin-top:10px}
 .setup h4{margin:10px 0 4px}
 .setup li{margin:4px 0}
 .setup code{word-break:break-all}
+.item .setup strong{display:inline}
 .link-fields{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
 .item .link-fields input[type=text]{margin-top:0;flex:1 1 200px;width:auto}
