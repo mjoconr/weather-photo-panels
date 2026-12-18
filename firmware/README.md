@@ -38,9 +38,8 @@ Design decisions are in [../docs/FIRMWARE-DECISIONS.md](../docs/FIRMWARE-DECISIO
 
 ## Prerequisites
 
-- ESP-IDF **5.5.4** for the 4.3″ S3 (`~/esp/esp-idf-5.5.4`).
-- ESP-IDF **6.x** for the P4 boards, when they get firmware (`~/esp/esp-idf-6.1.0`).
-- Python **3.12** (`~/.local/bin/python3.12`). ESP-IDF is not tested on 3.15.
+- ESP-IDF **6.1.1** for all three boards, including the 4.3″ S3 (`~/esp/esp-idf-6.1.1`).
+- ESP-IDF 6.1's own Python **3.13** environment (`~/.espressif/python_env/idf6.1_py3.13_env`).
 - CMake, Ninja and the Xcode command-line tools (macOS). The scripts are
   written for a Mac host.
 - `esptool.py` from the ESP-IDF environment, or `python3 -m esptool`.
@@ -160,9 +159,8 @@ From the repository root:
 
 | Variable | Default |
 |---|---|
-| `WEATHER_IDF_55` | `~/esp/esp-idf-5.5.4` |
-| `WEATHER_IDF_6` | `~/esp/esp-idf-6.1.0` |
-| `WEATHER_PYTHON` | `~/.local/bin/python3.12` |
+| `WEATHER_IDF_6` | `~/esp/esp-idf-6.1.1` |
+| `WEATHER_IDF6_PYENV` | `~/.espressif/python_env/idf6.1_py3.13_env` |
 | `WEATHER_BUILD_DIR` | `firmware/build/<board>` |
 | `WEATHER_ARTIFACT_DIR` | `~/build/artifacts/weather` |
 

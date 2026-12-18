@@ -40,7 +40,7 @@ pressure with a 3-hour trend, wind, rain, today's high and low, and a 5-day fore
 
 ## Quick start (4.3″ JC4827W543, on a Mac)
 
-1. Install ESP-IDF 5.5.4 and Python 3.12. See [firmware/README.md](firmware/README.md).
+1. Install ESP-IDF 6.1.1. See [firmware/README.md](firmware/README.md).
 2. Give the panel a weather source, which is the part everyone has to do themselves:
    - **No station?** Run the [Open-Meteo script](weather-sources/open-meteo/open_meteo_to_json.py)
      on any always-on machine and serve its output folder over HTTP.

@@ -19,8 +19,6 @@ dependencies:
     version: "2.11.7"
     rules:
       - if: "target == esp32p4"
-  # cJSON left ESP-IDF in 6.0; the 4.3" build (IDF 5.5) uses the built-in json.
+  # cJSON left ESP-IDF in 6.0, so every board needs the managed component.
   espressif/cjson:
     version: "^1.7"
-    rules:
-      - if: "target == esp32p4"

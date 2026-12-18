@@ -51,7 +51,7 @@ elseif(WEATHER_BOARD STREQUAL "jc4827w543")
                            INCLUDE_DIRS "."
                            REQUIRES esp_lcd_nv3041a esp_lcd spi_flash esp_psram esp_timer driver
                                     lvgl esp_lcd_touch esp_lcd_touch_gt911
-                                    nvs_flash esp_wifi esp_netif esp_event esp_http_client json
+                                    nvs_flash esp_wifi esp_netif esp_event esp_http_client cjson
                                     esp_http_server lwip mbedtls app_update esp_app_format)
 else()
     message(FATAL_ERROR "WEATHER_BOARD '${WEATHER_BOARD}' has no firmware yet (jc4827w543 or jc1060p470)")
