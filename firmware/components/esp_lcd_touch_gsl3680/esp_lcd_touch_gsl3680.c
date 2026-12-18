@@ -146,6 +146,7 @@ static esp_err_t touch_gsl3680_i2c_read(esp_lcd_touch_handle_t tp, uint16_t reg,
 static esp_err_t touch_gsl3680_i2c_write(esp_lcd_touch_handle_t tp, uint16_t reg, uint8_t *data, uint8_t len);
 
 /* gsl3680 reset */
+static esp_err_t touch_gsl3680_hw_reset(esp_lcd_touch_handle_t tp);
 static esp_err_t touch_gsl3680_reset(esp_lcd_touch_handle_t tp);
 /* Read status and config register */
 static esp_err_t touch_gsl3680_read_cfg(esp_lcd_touch_handle_t tp);
@@ -245,10 +246,19 @@ esp_err_t esp_lcd_touch_new_i2c_gsl3680(esp_lcd_panel_io_handle_t io, const esp_
     ESP_LOGI(TAG,"init gls3680");
     ret = touch_gsl3680_read_cfg(esp_lcd_touch_gsl3680);
     ESP_GOTO_ON_ERROR(ret, err, TAG, "GSL3680 read config failed");
-    ret = esp_lcd_touch_gsl3680_init(esp_lcd_touch_gsl3680);
+    /* Bring-up, with one retry: a warm boot can occasionally leave the
+     * GSL3680 not running its RAM firmware (0xb0 not 5a5a5a5a). */
+    for (int attempt = 1; attempt <= 2; attempt++) {
+        ret = esp_lcd_touch_gsl3680_init(esp_lcd_touch_gsl3680);
+        if (ret == ESP_OK) {
+            ret = esp_lcd_touch_gsl3680_read_ram_fw(esp_lcd_touch_gsl3680);
+        }
+        if (ret == ESP_OK) {
+            break;
+        }
+        ESP_LOGW(TAG, "GSL3680 init attempt %d/2 failed (%s)", attempt, esp_err_to_name(ret));
+    }
     ESP_GOTO_ON_ERROR(ret, err, TAG, "GSL3680 init failed");
-    ret = esp_lcd_touch_gsl3680_read_ram_fw(esp_lcd_touch_gsl3680);
-    ESP_GOTO_ON_ERROR(ret, err, TAG, "GSL3680 read RAM FW failed");
     // touch_gsl3680_read_cfg(esp_lcd_touch_gsl3680);
 
     /* Prepare pin for touch interrupt */
@@ -451,6 +461,12 @@ static esp_err_t esp_lcd_touch_gsl3680_init(esp_lcd_touch_handle_t tp)
     esp_err_t ret = ESP_OK;
 
     ESP_LOGI(TAG,"start init");
+    /* Hardware reset (SHUTDOWN/RST low) only here, before the RAM firmware is
+     * loaded. The GSL3680 keeps its firmware in internal RAM, which is lost
+     * when the chip is held in shutdown, so after load_fw() only the software
+     * reset (0xe0 = 0x88) may be used. */
+    ret = touch_gsl3680_hw_reset(tp);
+    ESP_GOTO_ON_ERROR(ret, err, TAG, "GSL3680 hardware reset failed");
     ret = esp_lcd_touch_gsl3680_clear_reg(tp);
     ESP_GOTO_ON_ERROR(ret, err, TAG, "GSL3680 clear reg failed");
     ret = touch_gsl3680_reset(tp);
@@ -469,21 +485,34 @@ err:
 }
 
 
+/* Pulse the hardware reset (SHUTDOWN) pin. Only safe before load_fw(). */
+static esp_err_t touch_gsl3680_hw_reset(esp_lcd_touch_handle_t tp)
+{
+    assert(tp != NULL);
+    if (tp->config.rst_gpio_num == GPIO_NUM_NC) {
+        return ESP_OK;
+    }
+    ESP_LOGI(TAG, "hardware reset");
+    ESP_RETURN_ON_ERROR(gpio_set_level(tp->config.rst_gpio_num, 0), TAG, "GPIO set level error!");
+    vTaskDelay(pdMS_TO_TICKS(20));
+    ESP_RETURN_ON_ERROR(gpio_set_level(tp->config.rst_gpio_num, 1), TAG, "GPIO set level error!");
+    vTaskDelay(pdMS_TO_TICKS(20));
+    return ESP_OK;
+}
+
 static esp_err_t touch_gsl3680_reset(esp_lcd_touch_handle_t tp)
 {
     unsigned char write_buf[4];
     uint8_t addr;
     assert(tp != NULL);
 
-    ESP_RETURN_ON_ERROR(gpio_set_level(tp->config.rst_gpio_num, 0), TAG, "GPIO set level error!");
-    vTaskDelay(pdMS_TO_TICKS(20));
-    ESP_RETURN_ON_ERROR(gpio_set_level(tp->config.rst_gpio_num, 1), TAG, "GPIO set level error!");
-    vTaskDelay(pdMS_TO_TICKS(20));
-
-    // addr = 0xe0;
-    // write_buf[0] = 0x88;
-    // touch_gsl3680_i2c_write(tp,addr,write_buf,1);
-    // vTaskDelay(pdMS_TO_TICKS(10));
+    /* Software reset only. The supplier driver pulsed the hardware reset pin
+     * here, which after load_fw() shut the chip down long enough to wipe the
+     * RAM firmware on a warm board, so 0xb0 read back 0,0,0,0. */
+    addr = 0xe0;
+    write_buf[0] = 0x88;
+    touch_gsl3680_i2c_write(tp,addr,write_buf,1);
+    vTaskDelay(pdMS_TO_TICKS(10));
     addr = 0xe4;
     write_buf[0]=0x04;
     touch_gsl3680_i2c_write(tp,addr,write_buf,1);
@@ -639,13 +668,7 @@ static esp_err_t esp_lcd_touch_gsl3680_clear_reg(esp_lcd_touch_handle_t tp)
     uint8_t wrbuf[4];
 
     ESP_LOGI(TAG,"clear reg");
-    // addr = 0xe0;
-    // wrbuf[0] = 0x88;
-    // touch_gsl3680_i2c_write(tp,addr,wrbuf,1);
-    ESP_RETURN_ON_ERROR(gpio_set_level(tp->config.rst_gpio_num, 0), TAG, "GPIO set level error!");
-    vTaskDelay(pdMS_TO_TICKS(20));
-    ESP_RETURN_ON_ERROR(gpio_set_level(tp->config.rst_gpio_num, 1), TAG, "GPIO set level error!");
-    vTaskDelay(pdMS_TO_TICKS(20));
+    /* Hardware reset is done by the caller (touch_gsl3680_hw_reset) before this. */
     addr = 0x88;
     wrbuf[0] = 0x01;
     touch_gsl3680_i2c_write(tp,addr,wrbuf,1);
