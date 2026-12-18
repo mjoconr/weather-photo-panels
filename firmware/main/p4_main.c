@@ -297,11 +297,12 @@ static void touch_start(lv_display_t *disp)
         /* Raw GSL3680 output is portrait: X 0..800, Y 0..1280 (its config maps
          * the axes and swaps them back when reporting). The supplier's BSP sets
          * mirror_y = 1, but its LVGL display is also set up mirrored in X and Y
-         * (180 degrees). This firmware shows the panel unmirrored, and the
-         * picture is the right way up, so the touch is left unmirrored to
-         * match. With mirror_y = 1 a tap at the bottom was reported near the
-         * top, so the Pair button could not be hit. */
-        .flags = {.swap_xy = 0, .mirror_x = 0, .mirror_y = 0},
+         * (180 degrees). This firmware shows the panel unmirrored. Tested on
+         * the 10.1" panel: Y is right way up with mirror_y = 0 (with
+         * mirror_y = 1 a tap at the bottom was reported near the top), but X is
+         * mirrored left-to-right, so tapping Forget on the left triggered Keep
+         * on the right and vice versa. mirror_x = 1 corrects that. */
+        .flags = {.swap_xy = 0, .mirror_x = 1, .mirror_y = 0},
     };
     esp_lcd_touch_handle_t tp = NULL;
     int64_t t0 = esp_timer_get_time();

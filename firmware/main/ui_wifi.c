@@ -159,9 +159,9 @@ static void add_button(lv_obj_t *box, const char *text, action_t act, bool prima
     }
     lv_obj_set_style_text_font(btn, portrait ? FONT_M : FONT_S, 0);
     if (portrait) {
-        /* 10.1" portrait: bigger touch targets. */
-        lv_obj_set_style_min_height(btn, 72, 0);
-        lv_obj_set_style_min_width(btn, 150, 0);
+        /* 10.1" portrait: one full-width button per row, stacked in the footer. */
+        lv_obj_set_width(btn, LV_PCT(100));
+        lv_obj_set_style_min_height(btn, 68, 0);
         lv_obj_set_style_pad_hor(btn, 22, 0);
     }
 }
@@ -173,6 +173,12 @@ static void style_box(lv_obj_t *box)
     if (w >= 800) {
         width = w / 2;
     }
+    const bool portrait = lv_display_get_vertical_resolution(NULL) > lv_display_get_horizontal_resolution(NULL);
+    if (portrait && w >= 800) {
+        /* 10.1" portrait: wider box, and let it grow to fit every button. */
+        width = 640;
+        lv_obj_set_height(box, LV_SIZE_CONTENT);
+    }
     lv_obj_set_width(box, width);
     lv_obj_set_style_bg_color(box, lv_color_hex(COL_PANEL), 0);
     lv_obj_set_style_text_color(box, lv_color_hex(COL_TEXT), 0);
@@ -182,10 +188,15 @@ static void style_box(lv_obj_t *box)
     lv_obj_t *footer = lv_msgbox_get_footer(box);
     if (footer != NULL) {
         lv_obj_set_style_bg_color(footer, lv_color_hex(COL_PANEL), 0);
-        if (lv_display_get_vertical_resolution(NULL) > lv_display_get_horizontal_resolution(NULL)) {
-            lv_obj_set_flex_flow(footer, LV_FLEX_FLOW_ROW_WRAP);
+        if (portrait) {
+            /* Stack the buttons vertically; the default single-row footer
+             * height clipped the wrapped buttons on the 10.1". */
+            lv_obj_set_width(footer, LV_PCT(100));
+            lv_obj_set_height(footer, LV_SIZE_CONTENT);
+            lv_obj_set_flex_flow(footer, LV_FLEX_FLOW_COLUMN);
+            lv_obj_set_style_pad_all(footer, 16, 0);
             lv_obj_set_style_pad_row(footer, 14, 0);
-            lv_obj_set_style_pad_column(footer, 14, 0);
+            lv_obj_set_scrollable(footer, false);
         }
     }
 }
