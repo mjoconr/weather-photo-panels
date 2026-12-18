@@ -158,15 +158,30 @@ func (s *Service) adoptDevices(ctx context.Context, devs []*wastore.Device) erro
 	return nil
 }
 
-// startAccount builds and connects the account's client. whatsmeow reconnects it on its
-// own after network errors.
+// startAccount builds and connects the account's client. Later reconnects use the
+// per-account backoff in reconnect.go. If the account is already running, a pending
+// reconnect is brought forward to now (unless reconnecting is halted).
 func (s *Service) startAccount(acc string, dev *wastore.Device) error {
 	s.mu.Lock()
 	if s.accts == nil {
 		s.accts = map[string]*acct{}
 	}
 	if old := s.accts[acc]; old != nil && old.client != nil {
+		retry := old.rcPending && old.halted == "" && !old.connecting && !s.closed
+		var c *whatsmeow.Client
+		var seq uint64
+		if retry {
+			if old.rcTimer != nil {
+				old.rcTimer.Stop()
+				old.rcTimer = nil
+			}
+			old.rcSeq++
+			seq, c = old.rcSeq, old.client
+		}
 		s.mu.Unlock()
+		if retry {
+			go s.reconnectNow(acc, c, seq)
+		}
 		return nil // already running
 	}
 	c := s.buildClient(dev)
@@ -174,8 +189,8 @@ func (s *Service) startAccount(acc string, dev *wastore.Device) error {
 	s.accts[acc] = a
 	s.mu.Unlock()
 	if err := c.Connect(); err != nil {
-		s.updateAcct(acc, c, func(a *acct) { a.connecting, a.lastErr = false, err.Error() })
-		_ = s.st.SetAccountStatus(s.rootContext(), acc, store.AccountDisconnected, err.Error())
+		// No network yet (for example galah started before the router): keep trying with backoff.
+		s.scheduleReconnect(acc, c, "connect failed: "+err.Error(), store.AccountDisconnected)
 		return err
 	}
 	return nil
@@ -199,6 +214,9 @@ func (s *Service) onPaired(c *whatsmeow.Client, e *events.PairSuccess) {
 		s.accts = map[string]*acct{}
 	}
 	old := s.accts[acc]
+	if old != nil {
+		old.stopAccountTimers()
+	}
 	s.accts[acc] = &acct{jid: acc, client: c, connecting: true}
 	if s.pairClient == c {
 		s.pairClient, s.pairing, s.qr, s.pairErr = nil, false, nil, ""
@@ -224,6 +242,7 @@ func (s *Service) onLoggedOut(c *whatsmeow.Client, id types.JID, e *events.Logge
 	for jid, a := range s.accts {
 		if a.client == c && c != nil {
 			acc = jid
+			a.stopAccountTimers()
 			a.client, a.connected, a.connecting, a.lastErr = nil, false, false, reason
 		}
 	}
@@ -315,6 +334,9 @@ func (s *Service) SetAccountEnabled(ctx context.Context, acc string, on bool) er
 		s.mu.Lock()
 		r := s.accts[acc]
 		delete(s.accts, acc)
+		if r != nil {
+			r.stopAccountTimers()
+		}
 		s.mu.Unlock()
 		if r != nil && r.client != nil {
 			r.client.Disconnect()
@@ -348,6 +370,9 @@ func (s *Service) Unlink(ctx context.Context, acc string) error {
 	s.mu.Lock()
 	r := s.accts[acc]
 	delete(s.accts, acc)
+	if r != nil {
+		r.stopAccountTimers()
+	}
 	s.mu.Unlock()
 	var firstErr error
 	if r != nil && r.client != nil && r.client.Store != nil && r.client.Store.ID != nil {

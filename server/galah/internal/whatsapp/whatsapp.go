@@ -123,6 +123,9 @@ type Service struct {
 	resolveGroup  func(ctx context.Context, jid types.JID) string
 	account       func() string // linked account JID when the context carries none; nil = the primary client
 
+	closed bool            // set by Close: no reconnects after this
+	rc     *reconnectHooks // nil = real timers, randomness and whatsmeow Connect (tests override)
+
 	videoDir  string // where archived videos live; "" disables the video archive
 	vidRun    sync.Mutex
 	vidAgain  atomic.Bool
@@ -136,6 +139,14 @@ type acct struct {
 	connected  bool
 	connecting bool
 	lastErr    string
+
+	// reconnect manager (reconnect.go)
+	rcAttempt int     // reconnects scheduled since the link was last healthy
+	rcTimer   rcTimer // pending reconnect
+	upTimer   rcTimer // healthy-uptime timer, started on login
+	rcSeq     uint64  // bumped whenever timers are cancelled, so a fired timer can tell it is stale
+	rcPending bool    // a reconnect is scheduled or running
+	halted    string  // why reconnecting stopped ("" = not stopped)
 }
 
 // Options configure New.
@@ -178,7 +189,9 @@ func (s *Service) Close() error {
 		s.stopLoop()
 	}
 	s.mu.Lock()
+	s.closed = true
 	for _, a := range s.accts {
+		a.stopAccountTimers()
 		if a.client != nil {
 			a.client.Disconnect()
 		}
@@ -192,7 +205,8 @@ func (s *Service) Close() error {
 
 func (s *Service) buildClient(dev *wastore.Device) *whatsmeow.Client {
 	c := whatsmeow.NewClient(dev, s.wlog)
-	var id types.JID // whatsmeow clears Store.ID when it drops a removed device, so remember it
+	c.EnableAutoReconnect = false // galah reconnects with its own backoff (reconnect.go)
+	var id types.JID              // whatsmeow clears Store.ID when it drops a removed device, so remember it
 	if dev.ID != nil {
 		id = *dev.ID
 	}
@@ -215,7 +229,7 @@ func (s *Service) handleEvent(c *whatsmeow.Client, evt any) {
 	ctx := s.rootContext()
 	switch e := evt.(type) {
 	case *events.Connected:
-		s.updateAcct(acc, c, func(a *acct) { a.connected, a.connecting, a.lastErr = true, false, "" })
+		s.onConnected(acc, c)
 		if acc != "" {
 			_ = s.st.SetAccountStatus(ctx, acc, store.AccountConnected, "")
 			if c.Store != nil {
@@ -225,23 +239,24 @@ func (s *Service) handleEvent(c *whatsmeow.Client, evt any) {
 		s.logf("whatsapp: %s connected", logAcct(acc))
 		go s.RunBackfill(ctx) // groups already ticked: pick up pending history
 	case *events.Disconnected:
-		s.updateAcct(acc, c, func(a *acct) { a.connected = false })
-		if acc != "" {
-			_ = s.st.SetAccountStatus(ctx, acc, store.AccountDisconnected, "connection lost")
-		}
 		s.logf("whatsapp: %s disconnected", logAcct(acc))
-	case *events.StreamReplaced:
-		s.updateAcct(acc, c, func(a *acct) { a.connected, a.lastErr = false, "replaced by another connection of the same device" })
-		if acc != "" {
-			_ = s.st.SetAccountStatus(ctx, acc, store.AccountDisconnected, "stream replaced")
+		if acc == "" { // an unfinished pairing: the QR channel reports it
+			return
 		}
-	case *events.ConnectFailure:
-		why := fmt.Sprintf("connect failure: %v", e.Reason)
-		s.updateAcct(acc, c, func(a *acct) { a.lastErr = why })
-		if acc != "" {
-			_ = s.st.SetAccountStatus(ctx, acc, store.AccountDisconnected, why)
+		s.onDisconnected(acc, c)
+	case *events.KeepAliveTimeout:
+		s.onKeepAliveTimeout(acc, c, e)
+	case *events.StreamReplaced, *events.ConnectFailure, *events.ClientOutdated, *events.TemporaryBan, *events.ManualLoginReconnect:
+		if acc == "" {
+			why := fmt.Sprintf("%T", evt)
+			if s.pairClient == c {
+				s.mu.Lock()
+				s.pairErr = "pairing failed: " + why
+				s.mu.Unlock()
+			}
+			return
 		}
-		s.logf("whatsapp: %s %s", logAcct(acc), why)
+		s.onConnectRefused(acc, c, evt)
 	case *events.Message:
 		go s.process(c, acc, e)
 	case *events.HistorySync:
