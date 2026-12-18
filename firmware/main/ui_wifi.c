@@ -7,6 +7,9 @@
 #include "galah_pair.h"
 #if CONFIG_IDF_TARGET_ESP32P4
 #include "photo_galah.h" /* microSD galah cache status */
+#include "photo_sd.h"    /* manual microSD format */
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 #endif
 #include "lvgl.h"
 #include "sdkconfig.h"
@@ -52,6 +55,10 @@ typedef enum {
     ACT_CANCEL,
     ACT_CLOSE_SETUP,
     ACT_PAIR,
+#if CONFIG_IDF_TARGET_ESP32P4
+    ACT_FORMAT_ASK,
+    ACT_FORMAT,
+#endif
 } action_t;
 
 static bool s_down;
@@ -78,9 +85,22 @@ static char s_pview_code[16];
 static uint32_t s_pseq = UINT32_MAX;
 static bool s_portal_up;
 
+#if CONFIG_IDF_TARGET_ESP32P4
+/* Manual SD format: 0 idle, 1 running, 2 done (s_fmt_result set). */
+static volatile int s_fmt_state;
+static volatile int s_fmt_result;
+static lv_obj_t *s_fmt_text; /* text label of the format status dialog */
+static int s_fmt_shown = -1;
+#endif
+
 static int64_t now_ms(void)
 {
     return esp_timer_get_time() / 1000;
+}
+
+bool ui_wifi_dialog_open(void)
+{
+    return s_dialog != NULL || s_want_dialog;
 }
 
 bool ui_wifi_pointer(int x, int y, bool down)
@@ -120,9 +140,16 @@ static void close_dialog(void)
         lv_msgbox_close(s_dialog);
         s_dialog = NULL;
     }
+#if CONFIG_IDF_TARGET_ESP32P4
+    s_fmt_text = NULL;
+    s_fmt_shown = -1;
+#endif
 }
 
 static void open_dialog(int kind);
+#if CONFIG_IDF_TARGET_ESP32P4
+static void format_start(void);
+#endif
 
 static void on_action(lv_event_t *event)
 {
@@ -144,6 +171,14 @@ static void on_action(lv_event_t *event)
     case ACT_PAIR:
         galah_pair_request(false);
         break;
+#if CONFIG_IDF_TARGET_ESP32P4
+    case ACT_FORMAT_ASK:
+        open_dialog(2);
+        break;
+    case ACT_FORMAT:
+        format_start();
+        break;
+#endif
     case ACT_CANCEL:
     default:
         break;
@@ -207,7 +242,49 @@ static void style_box(lv_obj_t *box)
     }
 }
 
-/* kind 0: "Wi-Fi setup?"  kind 1: confirm forgetting the saved network. */
+#if CONFIG_IDF_TARGET_ESP32P4
+static void format_show_result(void);
+
+static void format_task(void *arg)
+{
+    (void)arg;
+    photo_sd_format_result_t r = photo_sd_format();
+    s_fmt_result = (int)r;
+    s_fmt_state = 2;
+    vTaskDelete(NULL);
+}
+
+static void format_start(void)
+{
+    if (s_fmt_state != 1) {
+        s_fmt_state = 1;
+        if (xTaskCreate(format_task, "sd_format", 6144, NULL, 2, NULL) != pdPASS) {
+            s_fmt_result = PHOTO_SD_FORMAT_ERROR;
+            s_fmt_state = 2;
+        }
+    }
+    open_dialog(3);
+}
+
+static void format_show_result(void)
+{
+    if (s_fmt_text == NULL) {
+        return;
+    }
+    const char *msg = "Format failed.";
+    if (s_fmt_result == PHOTO_SD_FORMAT_OK) {
+        msg = "SD card formatted.";
+    } else if (s_fmt_result == PHOTO_SD_FORMAT_NO_CARD) {
+        msg = "No SD card found.";
+    }
+    lv_label_set_text(s_fmt_text, msg);
+    add_button(s_dialog, "Close", ACT_CANCEL, false);
+    s_fmt_shown = 2;
+}
+#endif
+
+/* kind 0: "Wi-Fi setup?"  kind 1: confirm forgetting the saved network.
+ * kind 2: confirm formatting the SD card.  kind 3: SD format status. */
 static void open_dialog(int kind)
 {
     if (s_dialog != NULL) {
@@ -246,7 +323,24 @@ static void open_dialog(int kind)
         if (st.has_credentials) {
             add_button(s_dialog, "Forget Wi-Fi", ACT_FORGET_ASK, false);
         }
+#if CONFIG_IDF_TARGET_ESP32P4
+        add_button(s_dialog, "Format SD", ACT_FORMAT_ASK, false);
+#endif
         add_button(s_dialog, "Cancel", ACT_CANCEL, false);
+#if CONFIG_IDF_TARGET_ESP32P4
+    } else if (kind == 2) {
+        lv_msgbox_add_title(s_dialog, "Format SD card?");
+        lv_msgbox_add_text(s_dialog, "Format SD card? This erases everything on the card and formats it as FAT32.");
+        add_button(s_dialog, "Format", ACT_FORMAT, true);
+        add_button(s_dialog, "Cancel", ACT_CANCEL, false);
+    } else if (kind == 3) {
+        lv_msgbox_add_title(s_dialog, "Format SD card");
+        s_fmt_text = lv_msgbox_add_text(s_dialog, "Formatting…");
+        s_fmt_shown = 1;
+        if (s_fmt_state != 1) {
+            format_show_result();
+        }
+#endif
     } else {
         lv_msgbox_add_title(s_dialog, "Forget Wi-Fi?");
         snprintf(text, sizeof(text), "The panel forgets %.32s, goes offline and starts Wi-Fi setup.", st.sta_ssid);
@@ -568,6 +662,11 @@ static void pair_tick(bool portal)
 
 void ui_wifi_tick(void)
 {
+#if CONFIG_IDF_TARGET_ESP32P4
+    if (s_fmt_state == 2 && s_fmt_shown == 1 && s_dialog != NULL && s_fmt_text != NULL) {
+        format_show_result();
+    }
+#endif
     if (s_want_dialog) {
         s_want_dialog = false;
         open_dialog(0);

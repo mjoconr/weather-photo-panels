@@ -505,7 +505,12 @@ void app_main(void)
     galah_pair_start(); /* galah token and pairing, before its users */
     photo_galah_start();
     ota_start(); /* after Wi-Fi and NVS are up */
+#ifdef WEATHER_BOARD_JC8012P4A1
+    /* The 10.1" starts dark: ui_10in turns the backlight on once the time is
+     * known (or Wi-Fi setup needs the screen), so a night restart stays black. */
+#else
     backlight_set(BACKLIGHT_PERCENT);
+#endif
     ESP_LOGI(TAG, PANEL_NAME " + " TOUCH_NAME " + LVGL ready");
 
     xTaskCreate(ui_task, "ui_tick", 8192, NULL, 3, NULL);

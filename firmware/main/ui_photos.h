@@ -122,6 +122,9 @@ void photo_sources_changed(void);
 /* The embedded samples (assets/photos). */
 const photo_source_t *photo_embedded_source(void);
 
+/* True if jpeg (photo_slot_t.src) is one of the embedded sample photos. */
+bool photo_is_embedded(const void *jpeg);
+
 /* Get a photo for req from the active source (falling back to the embedded samples),
  * decode it into slot. Returns false (and logs) on failure. */
 bool photo_load(const photo_req_t *req, photo_slot_t *slot);

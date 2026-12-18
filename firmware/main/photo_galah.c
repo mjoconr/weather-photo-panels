@@ -125,6 +125,7 @@ static struct {
 } s_failed[8];
 
 static int find_entry(const char *id);
+static void sd_resave_ram(void);
 
 static void *ps_alloc(size_t n)
 {
@@ -306,10 +307,31 @@ static void make_caption(const cJSON *p, char *out, size_t n)
 #define SD_PATH_MAX 128
 
 static SemaphoreHandle_t s_sd_lock; /* serialises card access */
+static SemaphoreHandle_t s_sd_gate; /* taken while the galah task uses the card */
+static volatile bool s_sd_paused;   /* photo_sd_format() holds the card */
+static bool s_sd_resave;           /* after a format: save the RAM photos again */
 static bool s_sd_dir_ok;           /* cache directory exists */
 static int s_sd_count;             /* cached *.jpg files */
 static int s_skip_n;               /* offline: photos neither in RAM nor on the card */
 static char (*s_skip)[ID_MAX];
+
+/* Every card access on the galah task starts with sd_enter() and ends with
+ * sd_leave(). While photo_sd_format() runs it holds s_sd_gate, so the galah
+ * task waits there and never touches /sdcard during the format. */
+static void sd_enter(void)
+{
+    if (s_sd_gate != NULL) {
+        xSemaphoreTake(s_sd_gate, portMAX_DELAY);
+    }
+}
+
+static void sd_leave(void)
+{
+    if (s_sd_gate != NULL) {
+        xSemaphoreGive(s_sd_gate);
+    }
+}
+
 
 /* The cache directory, creating it if needed. False when there is no card. */
 static bool sd_cache_dir(char *dir, size_t n)
@@ -395,6 +417,7 @@ static bool sd_write_atomic(const char *dir, const char *name, const uint8_t *da
 static void sd_cache_scan(void)
 {
     char dir[SD_PATH_MAX];
+    sd_enter();
     xSemaphoreTake(s_sd_lock, portMAX_DELAY);
     int count = 0;
     if (sd_cache_dir(dir, sizeof(dir))) {
@@ -415,12 +438,14 @@ static void sd_cache_scan(void)
     }
     s_sd_count = count;
     xSemaphoreGive(s_sd_lock);
+    sd_leave();
 }
 
 /* Load <id>.jpg from the card. NULL on a miss; a corrupt file is deleted. */
 static uint8_t *sd_cache_load(const char *id, size_t *len)
 {
     char path[SD_PATH_MAX + ID_MAX + 8];
+    sd_enter();
     xSemaphoreTake(s_sd_lock, portMAX_DELAY);
     uint8_t *buf = NULL;
     if (sd_cache_path(id, ".jpg", path, sizeof(path))) {
@@ -443,6 +468,7 @@ static uint8_t *sd_cache_load(const char *id, size_t *len)
         }
     }
     xSemaphoreGive(s_sd_lock);
+    sd_leave();
     return buf;
 }
 
@@ -450,6 +476,7 @@ static void sd_cache_save(const char *id, const uint8_t *jpeg, size_t len)
 {
     char dir[SD_PATH_MAX], path[SD_PATH_MAX + ID_MAX + 8];
     struct stat st;
+    sd_enter();
     xSemaphoreTake(s_sd_lock, portMAX_DELAY);
     if (sd_cache_dir(dir, sizeof(dir)) && sd_cache_path(id, ".jpg", path, sizeof(path))) {
         bool existed = stat(path, &st) == 0;
@@ -463,16 +490,19 @@ static void sd_cache_save(const char *id, const uint8_t *jpeg, size_t len)
         }
     }
     xSemaphoreGive(s_sd_lock);
+    sd_leave();
 }
 
 static void sd_index_save(const uint8_t *body, size_t len)
 {
     char dir[SD_PATH_MAX];
+    sd_enter();
     xSemaphoreTake(s_sd_lock, portMAX_DELAY);
     if (sd_cache_dir(dir, sizeof(dir)) && !sd_write_atomic(dir, "index.json", body, len)) {
         ESP_LOGW(TAG, "sd cache: cannot save index.json");
     }
     xSemaphoreGive(s_sd_lock);
+    sd_leave();
 }
 
 static bool id_in_list(const entry_t *list, int n, const char *id)
@@ -489,6 +519,7 @@ static bool id_in_list(const entry_t *list, int n, const char *id)
 static void sd_cache_prune(const entry_t *list, int n)
 {
     char dir[SD_PATH_MAX];
+    sd_enter();
     xSemaphoreTake(s_sd_lock, portMAX_DELAY);
     if (sd_cache_dir(dir, sizeof(dir))) {
         DIR *d = opendir(dir);
@@ -528,6 +559,7 @@ static void sd_cache_prune(const entry_t *list, int n)
         ESP_LOGI(TAG, "sd cache pruned %d removed, %d kept", pruned, kept);
     }
     xSemaphoreGive(s_sd_lock);
+    sd_leave();
 }
 
 /* Drop RAM slots whose photo galah no longer lists. The slot handed to the
@@ -558,7 +590,7 @@ static bool drop_unlisted_slots(void)
 
 void photo_galah_cache_stats(bool *sd_ready, int *sd_count)
 {
-    bool ready = photo_sd_mounted();
+    bool ready = photo_sd_mounted() && !s_sd_paused;
     if (sd_ready != NULL) {
         *sd_ready = ready;
     }
@@ -665,11 +697,13 @@ static bool load_saved_index(void)
     char path[SD_PATH_MAX + ID_MAX + 8];
     size_t len = 0;
     uint8_t *body = NULL;
+    sd_enter();
     xSemaphoreTake(s_sd_lock, portMAX_DELAY);
     if (sd_cache_path("index", ".json", path, sizeof(path))) {
         body = sd_read_file(path, LIST_MAX, &len);
     }
     xSemaphoreGive(s_sd_lock);
+    sd_leave();
     if (body == NULL) {
         return false;
     }
@@ -1089,6 +1123,7 @@ static void galah_task(void *arg)
         photo_sources_changed();
     }
     for (;;) {
+        sd_resave_ram();
         bool connected = wifi_setup_connected() || wifi_setup_wait_connected(listed ? 0 : 5000);
         if (connected && !was_connected) {
             s_skip_n = 0;
@@ -1181,8 +1216,9 @@ bool photo_galah_start(void)
     }
     s_lock = xSemaphoreCreateMutex();
     s_sd_lock = xSemaphoreCreateMutex();
+    s_sd_gate = xSemaphoreCreateMutex();
     galah_on_token_change(token_changed);
-    if (s_lock == NULL || s_sd_lock == NULL || xTaskCreate(galah_task, "photo_galah", 8192, NULL, 3, &s_task) != pdPASS) {
+    if (s_lock == NULL || s_sd_lock == NULL || s_sd_gate == NULL || xTaskCreate(galah_task, "photo_galah", 8192, NULL, 3, &s_task) != pdPASS) {
         ESP_LOGE(TAG, "galah task failed");
         return false;
     }
@@ -1193,4 +1229,66 @@ bool photo_galah_start(void)
     ESP_LOGI(TAG, "galah photos enabled (landscape %dx%d, matched to weather and time of day)", PHOTO_W, PHOTO_H);
 #endif
     return true;
+}
+
+void photo_galah_sd_pause(void)
+{
+    if (s_sd_gate != NULL) {
+        xSemaphoreTake(s_sd_gate, portMAX_DELAY); /* waits for a card access in progress */
+    }
+    s_sd_paused = true;
+}
+
+void photo_galah_sd_resume(bool formatted)
+{
+    if (formatted) {
+        if (s_sd_lock != NULL) {
+            xSemaphoreTake(s_sd_lock, portMAX_DELAY);
+        }
+        s_sd_dir_ok = false;
+        s_sd_count = 0;
+        s_sd_resave = true;
+        if (s_sd_lock != NULL) {
+            xSemaphoreGive(s_sd_lock);
+        }
+    }
+    s_sd_paused = false;
+    if (s_sd_gate != NULL) {
+        xSemaphoreGive(s_sd_gate);
+    }
+    if (s_task != NULL) {
+        xTaskNotifyGive(s_task);
+    }
+}
+
+/* After a format: put the photos kept in RAM back on the empty card. */
+static void sd_resave_ram(void)
+{
+    if (!s_sd_resave) {
+        return;
+    }
+    s_sd_resave = false;
+    if (!photo_sd_mounted()) {
+        return;
+    }
+    for (int i = 0; i < CACHE_N; ++i) {
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+        uint8_t *copy = NULL;
+        size_t len = 0;
+        char id[ID_MAX] = "";
+        if (s_cache[i].jpeg != NULL) {
+            len = s_cache[i].len;
+            copy = ps_alloc(len);
+            if (copy != NULL) {
+                memcpy(copy, s_cache[i].jpeg, len);
+                snprintf(id, sizeof(id), "%s", s_cache[i].id);
+            }
+        }
+        xSemaphoreGive(s_lock);
+        if (copy != NULL) {
+            sd_cache_save(id, copy, len);
+            free(copy);
+        }
+    }
+    sd_cache_scan();
 }

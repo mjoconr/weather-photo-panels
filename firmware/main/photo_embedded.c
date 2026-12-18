@@ -38,3 +38,9 @@ const photo_source_t *photo_embedded_source(void)
     return &s_embedded;
 }
 
+bool photo_is_embedded(const void *jpeg)
+{
+    const uint8_t *p = jpeg;
+    return p != NULL && ((p >= emb_sunny_jpg_s && p < emb_sunny_jpg_e) || (p >= emb_rain_jpg_s && p < emb_rain_jpg_e) ||
+                         (p >= emb_storm_jpg_s && p < emb_storm_jpg_e) || (p >= emb_night_jpg_s && p < emb_night_jpg_e));
+}

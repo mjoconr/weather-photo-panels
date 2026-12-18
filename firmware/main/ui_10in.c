@@ -46,8 +46,10 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "lvgl.h"
+#include "nvs.h"
 #include "ota.h"
 #include "photo_galah.h"
+#include "wifi_setup.h"
 #include "station.h"
 #include "ui.h"
 #include "ui_photos.h"
@@ -72,6 +74,9 @@ static const char *TAG = "ui10";
 #define NIGHT_END_MIN (6 * 60)
 #define BL_DAY 100
 #define BL_WAKE 30
+#define BOOT_WAIT_MS 30000 /* dark boot: longest wait for NTP before showing the clock anyway */
+#define BOOT_NIGHT_NS "ui10"
+#define BOOT_NIGHT_KEY "night"
 
 #define FNT(x) (&inter_##x)
 
@@ -297,6 +302,15 @@ static int s_backlight = -1;
 
 static bool s_wifi_owned, s_finger_down;
 
+/* Dark boot: stay black with the backlight off until NTP sets the clock, so a
+ * restart during the night blackout never lights up. Ends when the time is
+ * known, when Wi-Fi setup needs the screen, or after BOOT_WAIT_MS (then the
+ * last known night state decides: dark at night, dim otherwise). */
+static bool s_boot_dark = true;
+static bool s_boot_last_night;
+static bool s_night_loaded;
+static int8_t s_night_saved_val = -1;
+
 static void backlight(int pct)
 {
     if (pct != s_backlight) {
@@ -507,6 +521,14 @@ static void show_photo(int kind)
         s_kind = first ? -1 : kind; /* no retry loop; the next slide or source change tries again */
         return;
     }
+    if (fallback && photo_galah_configured() && photo_is_embedded(s_slot[n].src)) {
+        /* galah is configured: never show the stock samples while waiting for
+         * a galah photo (from the SD cache or the network). Stay on the calm
+         * clock until one is ready. */
+        s_photo_gen = gen;
+        s_load_fail_at = now_ms();
+        return;
+    }
     s_photo_gen = gen;
     if (!first && !fallback && !s_photo_fallback && s_slot[n].src == s_photo_src) {
         s_kind = kind; /* the same galah photo (the next one is still downloading) */
@@ -702,7 +724,7 @@ static void on_night_clicked(lv_event_t *e)
         return;
     }
     s_wake_until = now_ms() + WAKE_MS;
-    ESP_LOGI(TAG, "tap at night: clock for %d s", WAKE_MS / 1000);
+    ESP_LOGI(TAG, "tap %s: clock for %d s", s_boot_dark ? "during dark boot" : "at night", WAKE_MS / 1000);
 }
 
 /* ---- build -------------------------------------------------------------- */
@@ -842,11 +864,90 @@ void ui_pointer(int x, int y, bool down)
 
 /* ---- tick --------------------------------------------------------------- */
 
+static void boot_night_load(void)
+{
+    nvs_handle_t h;
+    uint8_t v = 0;
+    if (nvs_open(BOOT_NIGHT_NS, NVS_READONLY, &h) == ESP_OK) {
+        if (nvs_get_u8(h, BOOT_NIGHT_KEY, &v) == ESP_OK) {
+            s_boot_last_night = v != 0;
+        }
+        nvs_close(h);
+    }
+    s_night_saved_val = (int8_t)s_boot_last_night;
+}
+
+/* Remember whether the panel is in the night blackout, for the next boot. */
+static void boot_night_save(bool black)
+{
+    if (s_night_saved_val == (int8_t)black) {
+        return;
+    }
+    nvs_handle_t h;
+    if (nvs_open(BOOT_NIGHT_NS, NVS_READWRITE, &h) == ESP_OK) {
+        if (nvs_set_u8(h, BOOT_NIGHT_KEY, black ? 1 : 0) == ESP_OK && nvs_commit(h) == ESP_OK) {
+            s_night_saved_val = (int8_t)black;
+        }
+        nvs_close(h);
+    }
+}
+
+/* Before NTP: black screen, backlight off. A tap shows the dim "--:--" clock. */
+static void boot_dark_show(void)
+{
+    if (!s_blackout) {
+        s_blackout = true;
+        lv_obj_set_hidden(s_night, false);
+    }
+    bool awake = now_ms() < s_wake_until;
+    if (awake) {
+        lv_label_set_text(s_night_clock, "--:--");
+    }
+    lv_obj_set_hidden(s_night_clock, !awake);
+    backlight(awake ? BL_WAKE : 0);
+}
+
 static void night_tick(const struct tm *tm, bool time_ok)
 {
+    if (!s_night_loaded) {
+        s_night_loaded = true; /* NVS is up once the UI ticks (after Wi-Fi start) */
+        boot_night_load();
+        ESP_LOGI(TAG, "dark boot: backlight stays off until the time is known (night at last power-off: %s)",
+                 s_boot_last_night ? "yes" : "no");
+    }
+    wifi_setup_status_t st;
+    wifi_setup_status(&st);
+    bool setup = st.portal || !st.has_credentials || ui_wifi_dialog_open();
+    if (!time_ok && !setup) {
+        /* No clock yet. Dark for the first BOOT_WAIT_MS; after that keep dark
+         * only if the panel was in the night blackout when it last knew the time. */
+        bool waiting = now_ms() < BOOT_WAIT_MS;
+        if (waiting || s_boot_last_night) {
+            if (!waiting && s_boot_dark) {
+                ESP_LOGI(TAG, "dark boot: no time after %d s, staying dark (night at last power-off)",
+                         BOOT_WAIT_MS / 1000);
+            }
+            s_boot_dark = true;
+            boot_dark_show();
+            return;
+        }
+    }
+    if (s_boot_dark) {
+        s_boot_dark = false;
+        ESP_LOGI(TAG, "dark boot over: %s", time_ok ? "time known" : setup ? "Wi-Fi setup needs the screen" : "no time, showing the clock");
+        if (!time_ok) {
+            /* Day (or setup): leave the black overlay used by the dark boot. */
+            s_blackout = false;
+            lv_obj_set_hidden(s_night, true);
+            s_wake_until = 0;
+        }
+    }
     int t = time_ok ? tm->tm_hour * 60 + tm->tm_min : -1;
     bool black = t >= 0 && (NIGHT_START_MIN > NIGHT_END_MIN ? (t >= NIGHT_START_MIN || t < NIGHT_END_MIN)
                                                             : (t >= NIGHT_START_MIN && t < NIGHT_END_MIN));
+    if (time_ok) {
+        boot_night_save(black);
+    }
     if (black != s_blackout) {
         s_blackout = black;
         lv_obj_set_hidden(s_night, !black);
