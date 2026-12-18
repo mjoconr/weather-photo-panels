@@ -1,20 +1,66 @@
 {{define "body"}}
-<form method="post" action="/admin/upload" enctype="multipart/form-data" class="stack">
-<label class="item"><span class="grow"><strong>Photos</strong><small>JPEG, PNG, WebP or HEIC. You can pick several.</small>
-<input type="file" name="photo" accept="image/jpeg,image/png,image/webp,image/heic" multiple required></span></label>
+<form method="post" action="/admin/upload" enctype="multipart/form-data" class="stack upload" id="upload-form" data-locked="{{if .UploadLocked}}1{{end}}">
+<input type="hidden" name="feeds_set" value="1">
+<input type="hidden" name="feed_choice" value="1">
+
+<section class="up-step" aria-labelledby="up-feed-h">
+<h3 id="up-feed-h"><span class="up-num">1</span> Choose the feed</h3>
+{{if .UploadLocked}}
+<div class="dest-banner" id="dest-locked">
+<span class="dest-kicker">Adding photos to</span>
+<strong class="dest-name">{{.UploadLockedName}}</strong>
+{{if gt (len .UploadFeeds) 1}}<button type="button" class="sec" id="change-feed">Change feed</button>{{else}}<span class="dest-note">This is the only feed.</span>{{end}}
+</div>
+{{else}}
+<p class="note up-hint" id="feed-hint">{{if eq (len .UploadFeeds) 1}}This is the only feed.{{else}}Pick where these photos should go. Nothing is selected until you choose.{{end}}</p>
+{{end}}
+<div class="feed-cards" id="feed-cards" role="radiogroup" aria-labelledby="up-feed-h" {{if .UploadLocked}}hidden{{end}}>
+{{range .UploadFeeds}}<label class="feed-card"><input type="radio" name="feed" value="{{.Value}}" data-name="{{.Label}}" {{if .Checked}}checked{{end}}><span class="feed-card-name">{{.Label}}</span>{{if .Detail}}<small>{{.Detail}}</small>{{end}}</label>
+{{end}}
+</div>
+<details class="also" id="also" hidden>
+<summary>Also show on other feeds</summary>
+<div class="picks">
+{{range .UploadFeeds}}<label class="chk"><input type="checkbox" name="also" value="{{.Value}}" data-name="{{.Label}}"><span class="grow"><b>{{.Label}}</b></span></label>
+{{end}}
+</div>
+</details>
+</section>
+
+<section class="up-step" aria-labelledby="up-files-h">
+<h3 id="up-files-h"><span class="up-num">2</span> Add photos</h3>
+<div class="dropzone" id="dropzone">
+<p class="dz-title">Drag photos here</p>
+<p class="dz-sub">From Finder, Photos, or a folder. JPEG, PNG, WebP and iPhone HEIC all work.</p>
+<label class="btn dz-pick" for="photo-input">Choose photos&hellip;</label>
+<input type="file" id="photo-input" name="photo" accept="image/*,.heic,.heif,image/heic,image/heif" multiple required>
+</div>
+<ul class="queue" id="queue" aria-live="polite"></ul>
+<p class="note" id="queue-note" hidden></p>
+</section>
+
+<section class="up-step" aria-labelledby="up-details-h">
+<h3 id="up-details-h"><span class="up-num">3</span> Details <small class="opt">(optional)</small></h3>
 <label class="item"><span class="grow"><strong>Sender</strong><small>Shown under the photo, e.g. Sarah</small>
 <input type="text" name="sender" maxlength="80" placeholder="optional"></span></label>
 <label class="item"><span class="grow"><strong>Caption</strong><small>Shown on the feed if set</small>
 <input type="text" name="caption" maxlength="300" placeholder="optional"></span></label>
+<details class="also">
+<summary>Weather-panel labels</summary>
 <label class="item"><span class="grow"><strong>Weather condition</strong><small>Only for weather-panel photos. Weather-tagged photos go to Weather library, not the family Photos page.</small>
 <select name="condition"><option value="">(none &mdash; family photo)</option>{{range .UploadConditions}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select></span></label>
 <label class="item"><span class="grow"><strong>Time of day</strong><small>Only for weather-panel photos.</small>
 <select name="daypart"><option value="">(none)</option>{{range .UploadDayparts}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select></span></label>
-<div class="item col"><strong>Show on these feeds</strong><small>Feeds set to include manual uploads start ticked.</small>
-<input type="hidden" name="feeds_set" value="1">
-<div class="picks">
-{{range .UploadFeeds}}<label class="chk"><input type="checkbox" name="feed" value="{{.Value}}" {{if .Checked}}checked{{end}}><span class="grow"><b>{{.Label}}</b></span></label>{{end}}
-</div></div>
-<p><button type="submit">Upload</button> <a class="btn sec" href="/admin/photos">View photos</a></p>
+</details>
+</section>
+
+<div class="up-confirm" id="up-confirm">
+<span class="dest-kicker">Destination</span>
+<strong id="dest-summary" class="dest-name small">No feed chosen yet</strong>
+</div>
+<p class="up-actions"><button type="submit" id="upload-btn">Choose a feed first</button> <a class="btn sec" href="/admin/photos">View photos</a></p>
+<div class="up-result" id="up-result" role="status" aria-live="polite" hidden></div>
 </form>
+<script src="/admin/static/upload.js?v={{.Ver}}" defer></script>
 {{end}}
+

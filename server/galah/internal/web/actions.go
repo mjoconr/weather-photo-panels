@@ -31,7 +31,11 @@ const (
 func redirectTo(w http.ResponseWriter, r *http.Request, path, msg, anchor string) {
 	u := path
 	if msg != "" {
-		u += "?" + url.Values{"msg": {msg}}.Encode()
+		sep := "?"
+		if strings.Contains(u, "?") {
+			sep = "&"
+		}
+		u += sep + url.Values{"msg": {msg}}.Encode()
 	}
 	if anchor != "" {
 		u += "#" + anchor
@@ -96,31 +100,61 @@ func (s *Server) adminRegenToken(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) adminUpload(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
+	wantsJSON := strings.Contains(r.Header.Get("Accept"), "application/json")
+	fail := func(code int, msg string) {
+		if wantsJSON {
+			writeJSON(w, code, uploadResult{Message: msg, Errors: []string{msg}})
+			return
+		}
+		redirectTo(w, r, pathUpload, msg, "")
+	}
 	if err := r.ParseMultipartForm(16 << 20); err != nil {
-		redirectTo(w, r, pathUpload, "Upload failed: "+err.Error(), "")
+		fail(http.StatusBadRequest, "Upload failed: "+err.Error())
 		return
 	}
 	defer r.MultipartForm.RemoveAll()
 	files := r.MultipartForm.File["photo"]
 	if len(files) == 0 {
-		redirectTo(w, r, pathUpload, "Choose a photo first.", "")
+		fail(http.StatusBadRequest, "Choose a photo first.")
 		return
 	}
 	sender, caption := r.FormValue("sender"), r.FormValue("caption")
 	condition, daypart := tagValue(r.FormValue("condition")), tagValue(r.FormValue("daypart"))
 	// The upload form's dropdowns send known values or ""; anything else is refused.
 	if !knownTag(weatherConditions, condition) || !knownTag(weatherDayparts, daypart) {
-		redirectTo(w, r, pathUpload, "Choose a weather condition and time of day from the lists.", "")
+		fail(http.StatusBadRequest, "Choose a weather condition and time of day from the lists.")
 		return
 	}
 	feeds, _ := s.Store.Feeds(r.Context())
+	byID := map[string]store.Feed{}
+	for _, f := range feeds {
+		byID[f.ID] = f
+	}
 	chosen := map[string]bool{}
 	chosenIDs := r.MultipartForm.Value["feed"]
 	if len(r.MultipartForm.Value["feeds_set"]) == 0 && len(r.MultipartForm.Value["frames_set"]) > 0 {
 		chosenIDs = r.MultipartForm.Value["frame"] // upload form opened before the rename
 	}
+	chosenIDs = append(append([]string{}, chosenIDs...), r.MultipartForm.Value["also"]...)
+	explicit := len(r.MultipartForm.Value["feed_choice"]) > 0 // the revamped form always sends it
+	var chosenNames []string
 	for _, id := range chosenIDs {
-		chosen[id] = true
+		f, ok := byID[id]
+		if !ok {
+			if explicit {
+				fail(http.StatusBadRequest, "That feed no longer exists. Reload the page and choose a feed.")
+				return
+			}
+			continue
+		}
+		if !chosen[id] {
+			chosen[id] = true
+			chosenNames = append(chosenNames, "\u201c"+f.Name+"\u201d")
+		}
+	}
+	if explicit && len(chosen) == 0 {
+		fail(http.StatusBadRequest, "Choose which feed these photos go to. Nothing was uploaded.")
+		return
 	}
 	assign := len(r.MultipartForm.Value["feeds_set"]) > 0 || len(r.MultipartForm.Value["frames_set"]) > 0 // the form always sends it; absent = leave rules alone
 	var added, dups int
@@ -139,12 +173,14 @@ func (s *Server) adminUpload(w http.ResponseWriter, r *http.Request) {
 		}
 		o, err := s.Ingest.IngestOutcome(r.Context(), data, photos.Meta{Source: "upload", Sender: sender, Caption: caption, TakenAt: time.Now()})
 		id := ""
+		dup := false
 		switch {
 		case err == nil && o.Status != photos.StatusKnown:
 			added++
 			id = o.Photo.ID
 		case err == nil || errors.Is(err, store.ErrDuplicate):
 			dups++
+			dup = true
 			id = o.Existing // already held: still tag it and put it on the chosen feeds
 		}
 		if id != "" {
@@ -155,6 +191,16 @@ func (s *Server) adminUpload(w http.ResponseWriter, r *http.Request) {
 			}
 			if assign { // the upload form is authoritative for which feeds show this photo
 				for _, f := range feeds {
+					if dup && explicit {
+						// A photo already held keeps where it is shown; only add the chosen feeds.
+						if !chosen[f.ID] {
+							continue
+						}
+						if err := s.Store.SetFeedShown(r.Context(), f.ID, id, true); err != nil {
+							errs = append(errs, fh.Filename+": feed "+f.Name+": "+err.Error())
+						}
+						continue
+					}
 					if err := s.Store.SetFeedShown(r.Context(), f.ID, id, chosen[f.ID]); err != nil {
 						errs = append(errs, fh.Filename+": feed "+f.Name+": "+err.Error())
 					}
@@ -162,10 +208,13 @@ func (s *Server) adminUpload(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if err != nil && !errors.Is(err, store.ErrDuplicate) {
-			errs = append(errs, fh.Filename+": "+err.Error())
+			errs = append(errs, fh.Filename+": "+uploadProblem(fh.Filename, err))
 		}
 	}
 	msg := fmt.Sprintf("Added %d photo(s).", added)
+	if len(chosenNames) > 0 {
+		msg = fmt.Sprintf("Added %d photo(s) to %s.", added, strings.Join(chosenNames, " and "))
+	}
 	if dups > 0 {
 		msg += fmt.Sprintf(" %d already existed.", dups)
 	}
@@ -175,7 +224,31 @@ func (s *Server) adminUpload(w http.ResponseWriter, r *http.Request) {
 	if condition != "" || daypart != "" {
 		msg += " Weather tags set: the photos are in Weather library."
 	}
-	redirectTo(w, r, pathUpload, msg, "")
+	if wantsJSON {
+		writeJSON(w, http.StatusOK, uploadResult{Added: added, Duplicates: dups, Errors: errs, Message: msg})
+		return
+	}
+	back := pathUpload
+	if explicit && len(chosen) == 1 {
+		back += "?feed=" + url.QueryEscape(chosenIDs[0]) // keep the chosen feed for the next upload
+	}
+	redirectTo(w, r, back, msg, "")
+}
+
+// uploadResult is the JSON reply to an upload sent by the page's script.
+type uploadResult struct {
+	Added      int      `json:"added"`
+	Duplicates int      `json:"duplicates"`
+	Errors     []string `json:"errors,omitempty"`
+	Message    string   `json:"message"`
+}
+
+// uploadProblem turns a decode failure into a short explanation.
+func uploadProblem(name string, err error) string {
+	if errors.Is(err, photos.ErrUnsupported) {
+		return "not a supported image (use JPEG, PNG, WebP or HEIC): " + err.Error()
+	}
+	return err.Error()
 }
 
 // Weather tag values the 7" panel understands (firmware/main/photo_match.c).

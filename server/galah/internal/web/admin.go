@@ -134,6 +134,8 @@ type adminData struct {
 	// upload: weather tag choices
 	UploadConditions []tagChoice
 	UploadDayparts   []tagChoice
+	UploadLocked     bool // opened from one feed (?feed=ID): that feed is shown as a banner
+	UploadLockedName string
 
 	// photos
 	View     string // "photos" or "hidden"
@@ -162,7 +164,7 @@ func parseTemplates() (map[string]*template.Template, error) {
 // still pick up a new build.
 func assetVersion() string {
 	h := sha256.New()
-	for _, n := range []string{"static/admin.css", "static/admin.js"} {
+	for _, n := range []string{"static/admin.css", "static/admin.js", "static/upload.js"} {
 		b, _ := staticFS.ReadFile(n)
 		h.Write(b)
 	}
@@ -175,7 +177,7 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 	switch name {
 	case "admin.css":
 		ctype = "text/css; charset=utf-8"
-	case "admin.js":
+	case "admin.js", "upload.js":
 		ctype = "text/javascript; charset=utf-8"
 	default:
 		s.notFound(w, r)
@@ -342,10 +344,35 @@ func (s *Server) adminPhotos(hidden bool) http.HandlerFunc {
 }
 
 func (s *Server) adminUploadPage(w http.ResponseWriter, r *http.Request) {
-	d := s.base(r, "upload", "Upload", "Add photos by hand, for example from your phone. They are rendered for the feed exactly like WhatsApp photos.")
+	d := s.base(r, "upload", "Upload", "Add photos by hand, for example from your phone or by dragging them from Photos. They are rendered for the feed exactly like WhatsApp photos.")
 	feeds, _ := s.Store.Feeds(r.Context())
+	want := r.URL.Query().Get("feed")
+	locked := ""
 	for _, f := range feeds {
-		d.UploadFeeds = append(d.UploadFeeds, pick{Value: f.ID, Label: f.Name, Checked: f.IncludeUploads})
+		if f.ID == want {
+			locked = f.ID
+		}
+	}
+	for _, f := range feeds {
+		p := pick{Value: f.ID, Label: f.Name}
+		switch {
+		case locked != "":
+			p.Checked = f.ID == locked
+		case len(feeds) == 1:
+			p.Checked = true // the only feed: nothing to get wrong
+		}
+		if f.IncludeUploads {
+			p.Detail = "Shows manual uploads"
+		}
+		d.UploadFeeds = append(d.UploadFeeds, p)
+	}
+	if locked != "" {
+		d.UploadLocked = true
+		for _, f := range feeds {
+			if f.ID == locked {
+				d.UploadLockedName = f.Name
+			}
+		}
 	}
 	d.UploadConditions, d.UploadDayparts = weatherConditions, weatherDayparts
 	s.render(w, "upload.html", "layout", d)

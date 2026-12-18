@@ -29,7 +29,7 @@ ESP32-P4 frame ──HTTPS──► Caddy ──► 127.0.0.1:8080 internal/web
 | `cmd/galah` | wiring, signal handling |
 | `internal/config` | environment config |
 | `internal/store` | SQLite metadata (WAL, foreign keys) |
-| `internal/photos` | decode (JPEG/PNG/WebP, HEIC via `heif-convert`), EXIF 1-8, framing, JPEG encode, ingest + dedupe |
+| `internal/photos` | decode (JPEG/PNG/WebP, HEIC/HEIF in pure Go), EXIF 1-8, framing, JPEG encode, ingest + dedupe |
 | `internal/whatsapp` | whatsmeow client, QR pairing, group list, message filter, history backfill |
 | `internal/web` | feed API + `/admin` UI (embedded `html/template`, no CDN) |
 
@@ -40,7 +40,7 @@ ESP32-P4 frame ──HTTPS──► Caddy ──► 127.0.0.1:8080 internal/web
 * EXIF orientation 1-8 is applied first.
 * Upright portrait photos with aspect between 0.52 and 0.78 (e.g. 3:4, 9:16) fill the frame (CatmullRom); if height must be trimmed, 75% of the trim comes off the bottom so heads aren't clipped.
 * Everything else (landscape, square, panoramas) is drawn **uncropped** and centred over a heavily blurred, darkened copy of itself, with a soft shadow.
-* HEIC (only possible via manual upload from an iPhone): install `libheif-examples` (`apt install libheif-examples`) and galah shells out to `heif-convert`; otherwise the upload is rejected with that hint. WhatsApp always delivers JPEG.
+* HEIC/HEIF (manual uploads from an iPhone or Apple Photos): decoded in-process by the pure-Go decoder `github.com/gen2brain/h265/heic`, so no package is needed on the server and the static binary stays static. HEIF rotation/mirror transforms are applied, and EXIF orientation only when the file has no transform of its own (Apple writes both). If the pure-Go decoder refuses a file, galah falls back to `heif-convert` when it is installed (`apt install libheif-examples`); that is optional. Originals are kept as `.heic`. WhatsApp always delivers JPEG.
 
 ### WhatsApp: what "read-only" means here
 

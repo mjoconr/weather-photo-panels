@@ -1,6 +1,6 @@
 {{define "body"}}
 {{with .Feed}}
-<p class="crumb"><a href="/admin/feeds">&larr; All feeds</a> &middot; <a href="/admin/photos?feed={{.ID}}">See this feed's {{.Photos}} photo{{if ne .Photos 1}}s{{end}}</a></p>
+<p class="crumb"><a href="/admin/feeds">&larr; All feeds</a> &middot; <a href="/admin/upload?feed={{.ID}}">Upload photos to this feed</a> &middot; <a href="/admin/photos?feed={{.ID}}">See this feed's {{.Photos}} photo{{if ne .Photos 1}}s{{end}}</a></p>
 {{if .Weather}}<p class="note">This feed shows <a href="/admin/weather?feed={{.ID}}">{{.Weather}} weather photo{{if ne .Weather 1}}s{{end}}</a>. Weather-tagged uploads live under <a href="/admin/weather">Weather library</a>, not the family Photos page, so a weather feed can show &ldquo;No groups&rdquo; here and still have photos.</p>{{end}}
 
 <form method="post" action="/admin/feeds/{{.ID}}/rename" class="item">

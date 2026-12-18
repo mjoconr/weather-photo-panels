@@ -329,8 +329,8 @@ func TestUploadCanBeAssignedToFeeds(t *testing.T) {
 	other, _ := e.st.CreateFeed(ctx, "Other")
 	first, _ := e.st.FirstFeed(ctx)
 	page := e.do("GET", "/admin/upload", nil, nil).Body.String()
-	if !strings.Contains(page, "Other") || !strings.Contains(page, "name=\"feed\" value=\""+first.ID+"\" checked") {
-		t.Errorf("upload page should list feeds, ticking those that take uploads:\n%s", page)
+	if !strings.Contains(page, "Other") || !strings.Contains(page, first.ID) || strings.Contains(page, " checked>") {
+		t.Errorf("upload page should list feeds, with none pre-selected when there are several:\n%s", page)
 	}
 	// only "Other" ticked: the first feed (which takes uploads by rule) is switched off for this photo
 	rec := e.uploadTo(testJPEG(t, 90, 140, colorRed), map[string]string{"feeds_set": "1", "feed": other.ID})

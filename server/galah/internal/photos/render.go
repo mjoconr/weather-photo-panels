@@ -52,7 +52,7 @@ type Rendered struct {
 	Sig    store.Signature // perceptual fingerprint of the oriented source
 }
 
-// Render decodes data (JPEG, PNG, WebP; HEIC via heif-convert when installed),
+// Render decodes data (JPEG, PNG, WebP, HEIC/HEIF),
 // applies EXIF orientation, and produces the frame JPEG plus a thumbnail.
 func Render(data []byte) (*Rendered, error) {
 	src, format, _, err := decodeOriented(data)
@@ -72,7 +72,7 @@ func Render(data []byte) (*Rendered, error) {
 	if err != nil {
 		return nil, err
 	}
-	ext := map[string]string{"jpeg": "jpg", "png": "png", "webp": "webp"}[format]
+	ext := map[string]string{"jpeg": "jpg", "png": "png", "webp": "webp", "heic": "heic"}[format]
 	if ext == "" {
 		ext = "bin"
 	}
@@ -80,16 +80,16 @@ func Render(data []byte) (*Rendered, error) {
 		SrcW: src.Bounds().Dx(), SrcH: src.Bounds().Dy(), Layout: layout, Sig: SignatureOf(src)}, nil
 }
 
-// decodeOriented decodes JPEG/PNG/WebP (HEIC via heif-convert when installed) and applies
+// decodeOriented decodes JPEG/PNG/WebP/HEIC and applies
 // the EXIF orientation. It returns the upright RGBA image, the detected format and the
 // orientation that was applied.
 func decodeOriented(data []byte) (*image.RGBA, string, int, error) {
 	if isHEIF(data) {
-		conv, err := convertHEIF(data)
+		img, orientation, err := decodeHEIFImage(data)
 		if err != nil {
 			return nil, "", 0, err
 		}
-		data = conv
+		return img, "heic", orientation, nil
 	}
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
@@ -358,12 +358,15 @@ func isHEIF(b []byte) bool {
 	return false
 }
 
+// errNoHEIFConvert means the optional heif-convert fallback is not installed.
+var errNoHEIFConvert = errors.New("heif-convert not installed")
+
 // convertHEIF shells out to heif-convert (package libheif-examples) if it is installed.
 // WhatsApp always sends JPEG, so this only matters for manual uploads from an iPhone.
 func convertHEIF(data []byte) ([]byte, error) {
 	bin, err := exec.LookPath("heif-convert")
 	if err != nil {
-		return nil, fmt.Errorf("%w: HEIC needs 'heif-convert' (apt install libheif-examples) or export as JPEG", ErrUnsupported)
+		return nil, errNoHEIFConvert
 	}
 	dir, err := os.MkdirTemp("", "galah-heic-")
 	if err != nil {
