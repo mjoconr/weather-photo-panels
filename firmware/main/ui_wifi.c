@@ -151,12 +151,19 @@ static void add_button(lv_obj_t *box, const char *text, action_t act, bool prima
 {
     lv_obj_t *btn = lv_msgbox_add_footer_button(box, text);
     lv_obj_add_event_cb(btn, on_action, LV_EVENT_CLICKED, (void *)(intptr_t)act);
+    const bool portrait = lv_display_get_vertical_resolution(NULL) > lv_display_get_horizontal_resolution(NULL);
     if (primary) {
         lv_obj_set_style_bg_color(btn, lv_color_hex(COL_ACCENT), 0);
     } else {
         lv_obj_set_style_bg_color(btn, lv_color_hex(0x2c3846), 0);
     }
-    lv_obj_set_style_text_font(btn, FONT_S, 0);
+    lv_obj_set_style_text_font(btn, portrait ? FONT_M : FONT_S, 0);
+    if (portrait) {
+        /* 10.1" portrait: bigger touch targets. */
+        lv_obj_set_style_min_height(btn, 72, 0);
+        lv_obj_set_style_min_width(btn, 150, 0);
+        lv_obj_set_style_pad_hor(btn, 22, 0);
+    }
 }
 
 static void style_box(lv_obj_t *box)
@@ -175,6 +182,11 @@ static void style_box(lv_obj_t *box)
     lv_obj_t *footer = lv_msgbox_get_footer(box);
     if (footer != NULL) {
         lv_obj_set_style_bg_color(footer, lv_color_hex(COL_PANEL), 0);
+        if (lv_display_get_vertical_resolution(NULL) > lv_display_get_horizontal_resolution(NULL)) {
+            lv_obj_set_flex_flow(footer, LV_FLEX_FLOW_ROW_WRAP);
+            lv_obj_set_style_pad_row(footer, 14, 0);
+            lv_obj_set_style_pad_column(footer, 14, 0);
+        }
     }
 }
 

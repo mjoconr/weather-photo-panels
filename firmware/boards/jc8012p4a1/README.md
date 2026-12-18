@@ -1,7 +1,10 @@
 # JC8012P4A1C: 10.1″ photo frame (ESP32-P4 + C6)
 
-**No application for this board yet.** The design is written and can be tried
-in the browser; the server it talks to ([galah](../../../server/galah/README.md)) exists.
+**First firmware builds; not yet flashed or tested on the panel.** It follows
+the design and the browser preview; the server it talks to
+([galah](../../../server/galah/README.md)) exists.
+
+    ./firmware/scripts/build.sh jc8012p4a1
 
 - **Design:** [docs/DESIGN-10IN-JC8012P4A1.md](../../../docs/DESIGN-10IN-JC8012P4A1.md):
   native 800×1280 portrait, galah HTTPS API (Bearer token, ETag/304), PSRAM
@@ -30,5 +33,12 @@ native, no rotation**, matching galah's 800×1280 output.
 
 What exists:
 
-- `sdkconfig.defaults`: sets 16 MB flash and the partition table path.
-- `partitions.csv`: 6 MB factory app and SPIFFS, no OTA.
+- Shared ESP32-P4 code in `main/` (p4_main.c, Wi-Fi via the C6, galah photos,
+  pairing, OTA, microSD), with `ui_10in.c` for this panel.
+- `jd9365_init.inc`: the "New Panel" JD9365 init table (see its header).
+- Drivers in `firmware/components/`: `esp_lcd_jd9365` (Apache-2.0) and
+  `esp_lcd_touch_gsl3680` (supplier code; part is GPL-2.0-or-later, see its README).
+- `sdkconfig.defaults`: as the 7-inch (QIO 16 MB flash, 32 MB PSRAM, C6 on SDIO slot 1).
+- `partitions.csv`: two 6 MB OTA app slots with rollback, nvs at 0x11000.
+  The factory firmware's nvs was at 0xb000, so the first USB flash starts
+  with empty settings.

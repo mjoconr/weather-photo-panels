@@ -1,9 +1,15 @@
-/* ESP32-P4 board bring-up for the 7" JC1060P470C: JD9165 over MIPI-DSI,
- * GT911 touch, PWM backlight, LVGL through esp_lvgl_port.
+/* ESP32-P4 board bring-up, shared by the two P4 panels:
  *
- * Panel timings, the pin map and the PSRAM/LVGL buffer choices are the ones the
- * supplier's V3 demo runs with on this board. The JD9165 register table is in
- * boards/jc1060p470/jd9165_init.inc (see the header there for its source). */
+ *  - 7" JC1060P470C (jc1060p470): JD9165 over MIPI-DSI, GT911 touch, 1024x600.
+ *    The JD9165 register table is in boards/jc1060p470/jd9165_init.inc.
+ *  - 10.1" JC8012P4A1C (jc8012p4a1, WEATHER_BOARD_JC8012P4A1): JD9365 over
+ *    MIPI-DSI, GSL3680 touch, 800x1280 native portrait (no rotation). The
+ *    JD9365 register table is in boards/jc8012p4a1/jd9365_init.inc.
+ *
+ * Both: PWM backlight on GPIO23, LVGL through esp_lvgl_port, Wi-Fi through the
+ * ESP32-C6 over SDIO. Panel timings, the pin maps and the PSRAM/LVGL buffer
+ * choices are the ones the supplier's demos run with on these boards (see the
+ * headers of the .inc files for their source). */
 #include <inttypes.h>
 #include <string.h>
 
@@ -16,12 +22,22 @@
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "esp_ldo_regulator.h"
+#ifdef WEATHER_BOARD_JC8012P4A1
+#include "esp_lcd_jd9365.h"
+#include "esp_lcd_touch.h"
+/* From components/esp_lcd_touch_gsl3680. Its header also defines the chip's
+ * firmware table as a static array, so it is included only by the driver. */
+esp_err_t esp_lcd_touch_new_i2c_gsl3680(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t *config,
+                                        esp_lcd_touch_handle_t *out_touch);
+#define GSL3680_I2C_ADDR 0x40
+#else
 #include "esp_lcd_jd9165.h"
+#include "esp_lcd_touch_gt911.h"
+#endif
 #include "esp_lcd_mipi_dsi.h"
 #include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_vendor.h"
-#include "esp_lcd_touch_gt911.h"
 #include "esp_log.h"
 #include "esp_lvgl_port.h"
 #include "esp_psram.h"
@@ -37,13 +53,32 @@
 
 static const char *TAG = "weather_p4";
 
+#ifdef WEATHER_BOARD_JC8012P4A1
+#define BOARD_NAME "JC8012P4A1C (10.1in)"
+#define PANEL_NAME "JD9365"
+#define TOUCH_NAME "GSL3680"
+#define LCD_H_RES 800  /* native portrait, no rotation */
+#define LCD_V_RES 1280
+#define LCD_RST_GPIO 27
+#define LCD_DSI_LANE_MBPS 840
+#define LCD_DPI_CLOCK_MHZ 70
+#define TOUCH_RST_GPIO 22
+#define TOUCH_INT_GPIO 21
+#else
+#define BOARD_NAME "JC1060P470C"
+#define PANEL_NAME "JD9165"
+#define TOUCH_NAME "GT911"
 #define LCD_H_RES 1024
 #define LCD_V_RES 600
 #define LCD_RST_GPIO 0
-#define LCD_BL_GPIO 23
-#define LCD_DSI_LANES 2
 #define LCD_DSI_LANE_MBPS 750
 #define LCD_DPI_CLOCK_MHZ 52
+#endif
+#if LCD_H_RES != PANEL_W || LCD_V_RES != PANEL_H
+#error "PANEL_W/PANEL_H from main/CMakeLists.txt do not match this board"
+#endif
+#define LCD_BL_GPIO 23
+#define LCD_DSI_LANES 2
 #define DSI_PHY_LDO_CHAN 3
 #define DSI_PHY_LDO_MV 2500
 #define TOUCH_I2C_PORT I2C_NUM_1
@@ -52,8 +87,13 @@ static const char *TAG = "weather_p4";
 #define TOUCH_I2C_HZ 400000
 #define BACKLIGHT_PERCENT 100
 
+#ifdef WEATHER_BOARD_JC8012P4A1
+#include "jd9365_init.inc"
+#else
 #include "jd9165_init.inc"
+#endif
 
+#ifndef WEATHER_BOARD_JC8012P4A1
 /* The GT911 on this board is configured for 800x480 on some panel revisions.
  * Read what it reports and scale to the 1024x600 panel only if it differs. */
 static uint32_t s_touch_x_max = LCD_H_RES;
@@ -72,6 +112,7 @@ static void touch_scale(esp_lcd_touch_handle_t tp, uint16_t *x, uint16_t *y, uin
         y[i] = sy >= LCD_V_RES ? LCD_V_RES - 1 : (uint16_t)sy;
     }
 }
+#endif
 
 static esp_err_t backlight_init(void)
 {
@@ -101,6 +142,11 @@ static void backlight_set(int percent)
     ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_1);
 }
 
+void p4_backlight_set(int percent)
+{
+    backlight_set(percent < 0 ? 0 : percent > 100 ? 100 : percent);
+}
+
 static lv_display_t *display_start(void)
 {
     static esp_ldo_channel_handle_t phy_ldo;
@@ -127,6 +173,24 @@ static lv_display_t *display_start(void)
         .in_color_format = LCD_COLOR_FMT_RGB565,
         .out_color_format = LCD_COLOR_FMT_RGB565,
         .num_fbs = 1,
+#ifdef WEATHER_BOARD_JC8012P4A1
+        .video_timing = {
+            .h_size = LCD_H_RES,
+            .v_size = LCD_V_RES,
+            .hsync_back_porch = 20,
+            .hsync_pulse_width = 20,
+            .hsync_front_porch = 40,
+            .vsync_back_porch = 10,
+            .vsync_pulse_width = 4,
+            .vsync_front_porch = 30,
+        },
+    };
+    jd9365_vendor_config_t vendor = {
+        .init_cmds = jd9365_init_cmds,
+        .init_cmds_size = sizeof(jd9365_init_cmds) / sizeof(jd9365_init_cmds[0]),
+        .mipi_config = {.dsi_bus = bus, .dpi_config = &dpi, .lane_num = LCD_DSI_LANES},
+    };
+#else
         .video_timing = {
             .h_size = LCD_H_RES,
             .v_size = LCD_V_RES,
@@ -143,6 +207,7 @@ static lv_display_t *display_start(void)
         .init_cmds_size = sizeof(jd9165_init_cmds) / sizeof(jd9165_init_cmds[0]),
         .mipi_config = {.dsi_bus = bus, .dpi_config = &dpi},
     };
+#endif
     const esp_lcd_panel_dev_config_t dev = {
         .bits_per_pixel = 16,
         .rgb_ele_order = LCD_RGB_ELEMENT_ORDER_RGB,
@@ -150,10 +215,22 @@ static lv_display_t *display_start(void)
         .vendor_config = &vendor,
     };
     esp_lcd_panel_handle_t panel = NULL;
+#ifdef WEATHER_BOARD_JC8012P4A1
+    ESP_ERROR_CHECK(esp_lcd_new_panel_jd9365(io, &dev, &panel));
+    /* The JD9365 driver wraps the DPI panel, so this is the DPI handle: let
+     * the 2D-DMA copy LVGL's draw areas into the frame buffer (as the BSP). */
+    if (esp_lcd_dpi_panel_enable_dma2d(panel) != ESP_OK) {
+        ESP_LOGW(TAG, "DMA2D not available for the panel, CPU copies");
+    }
+    ESP_ERROR_CHECK(esp_lcd_panel_reset(panel));
+    ESP_ERROR_CHECK(esp_lcd_panel_init(panel));
+    ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(panel, true));
+#else
     ESP_ERROR_CHECK(esp_lcd_new_panel_jd9165(io, &dev, &panel));
     ESP_ERROR_CHECK(esp_lcd_panel_reset(panel));
     ESP_ERROR_CHECK(esp_lcd_panel_init(panel));
-    ESP_LOGI(TAG, "JD9165 panel up, %dx%d", LCD_H_RES, LCD_V_RES);
+#endif
+    ESP_LOGI(TAG, PANEL_NAME " panel up, %dx%d", LCD_H_RES, LCD_V_RES);
 
     const lvgl_port_display_cfg_t disp_cfg = {
         .io_handle = io,
@@ -163,9 +240,16 @@ static lv_display_t *display_start(void)
         .hres = LCD_H_RES,
         .vres = LCD_V_RES,
         .monochrome = false,
+#ifdef WEATHER_BOARD_JC8012P4A1
+        /* Native portrait, exactly what galah renders: no rotation at all. */
+        .rotation = {.swap_xy = false, .mirror_x = false, .mirror_y = false},
+        .color_format = LV_COLOR_FORMAT_RGB565,
+        .flags = {.buff_dma = false, .buff_spiram = false, .sw_rotate = false},
+#else
         .rotation = {.swap_xy = true, .mirror_x = false, .mirror_y = false},
         .color_format = LV_COLOR_FORMAT_RGB565,
         .flags = {.buff_dma = false, .buff_spiram = false, .sw_rotate = true},
+#endif
     };
     const lvgl_port_display_dsi_cfg_t dsi_cfg = {.flags = {.avoid_tearing = false}};
     lv_display_t *disp = lvgl_port_add_disp_dsi(&disp_cfg, &dsi_cfg);
@@ -187,6 +271,54 @@ static void touch_start(lv_display_t *disp)
         return;
     }
 
+#ifdef WEATHER_BOARD_JC8012P4A1
+    /* GSL3680 at 0x40: the driver resets it (GPIO22), uploads its firmware and
+     * waits for it to start. Any failure here only costs touch: the display
+     * and the rest of the firmware carry on. */
+    esp_lcd_panel_io_handle_t tp_io = NULL;
+    const esp_lcd_panel_io_i2c_config_t io_cfg = {
+        .dev_addr = GSL3680_I2C_ADDR,
+        .control_phase_bytes = 1,
+        .dc_bit_offset = 0,
+        .lcd_cmd_bits = 8,
+        .flags = {.disable_control_phase = 1},
+        .scl_speed_hz = TOUCH_I2C_HZ,
+    };
+    if (esp_lcd_new_panel_io_i2c(i2c, &io_cfg, &tp_io) != ESP_OK) {
+        ESP_LOGW(TAG, "touch: GSL3680 panel IO failed, running without touch");
+        return;
+    }
+    const esp_lcd_touch_config_t tp_cfg = {
+        .x_max = LCD_H_RES,
+        .y_max = LCD_V_RES,
+        .rst_gpio_num = TOUCH_RST_GPIO,
+        .int_gpio_num = TOUCH_INT_GPIO,
+        .levels = {.reset = 0, .interrupt = 0},
+        /* Raw GSL3680 output is portrait: X 0..800, Y 0..1280 (its config maps
+         * the axes and swaps them back when reporting). The supplier's BSP sets
+         * mirror_y = 1, but its LVGL display is also set up mirrored in X and Y
+         * (180 degrees). This firmware shows the panel unmirrored, and the
+         * picture is the right way up, so the touch is left unmirrored to
+         * match. With mirror_y = 1 a tap at the bottom was reported near the
+         * top, so the Pair button could not be hit. */
+        .flags = {.swap_xy = 0, .mirror_x = 0, .mirror_y = 0},
+    };
+    esp_lcd_touch_handle_t tp = NULL;
+    int64_t t0 = esp_timer_get_time();
+    esp_err_t err = esp_lcd_touch_new_i2c_gsl3680(tp_io, &tp_cfg, &tp);
+    if (err != ESP_OK) {
+        /* On failure the driver frees its handle (but still returns it). */
+        ESP_LOGE(TAG, "touch: GSL3680 did not start (%s) after %d ms; running WITHOUT touch, display unaffected",
+                 esp_err_to_name(err), (int)((esp_timer_get_time() - t0) / 1000));
+        return;
+    }
+    const lvgl_port_touch_cfg_t touch_cfg = {.disp = disp, .handle = tp};
+    if (lvgl_port_add_touch(&touch_cfg) == NULL) {
+        ESP_LOGW(TAG, "touch: LVGL input device failed, running without touch");
+        return;
+    }
+    ESP_LOGI(TAG, "touch: GSL3680 ready in %d ms", (int)((esp_timer_get_time() - t0) / 1000));
+#else
     esp_lcd_panel_io_handle_t tp_io = NULL;
     esp_lcd_panel_io_i2c_config_t io_cfg = ESP_LCD_TOUCH_IO_I2C_GT911_CONFIG();
     io_cfg.scl_speed_hz = TOUCH_I2C_HZ;
@@ -223,6 +355,7 @@ static void touch_start(lv_display_t *disp)
     const lvgl_port_touch_cfg_t touch_cfg = {.disp = disp, .handle = tp};
     lvgl_port_add_touch(&touch_cfg);
     ESP_LOGI(TAG, "GT911 touch ready");
+#endif
 }
 
 /* Refresh statistics, logged every 10 s: how often LVGL redrew, how long a
@@ -327,7 +460,7 @@ void app_main(void)
 {
     esp_chip_info_t chip;
     esp_chip_info(&chip);
-    ESP_LOGI(TAG, "Weather panel firmware, JC1060P470C");
+    ESP_LOGI(TAG, "Weather panel firmware, " BOARD_NAME);
     ESP_LOGI(TAG, "chip=%d cores=%u revision=%u psram=%u bytes", chip.model, chip.cores, chip.revision,
              (unsigned)esp_psram_get_size());
 
@@ -361,7 +494,7 @@ void app_main(void)
     photo_galah_start();
     ota_start(); /* after Wi-Fi and NVS are up */
     backlight_set(BACKLIGHT_PERCENT);
-    ESP_LOGI(TAG, "JD9165 + GT911 + LVGL ready");
+    ESP_LOGI(TAG, PANEL_NAME " + " TOUCH_NAME " + LVGL ready");
 
     xTaskCreate(ui_task, "ui_tick", 8192, NULL, 3, NULL);
 }

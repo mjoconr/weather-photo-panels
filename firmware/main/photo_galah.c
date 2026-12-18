@@ -1,4 +1,4 @@
-/* galah photo source for the 7" panel (see ui_photos.h).
+/* galah photo source for the ESP32-P4 panels (see ui_photos.h).
  *
  * Settings come from the gitignored wifi_secret.h:
  *   #define GALAH_URL          "https://galah.example.com"
@@ -8,9 +8,10 @@
  * embedded samples.
  *
  * A background task reads /api/v1/photos.json (each weather photo carries its
- * "condition" and "daypart" tags) and downloads photos as landscape 1024x600
- * baseline JPEGs (?size=1024x600, served by galah), with a caption sidecar
- * built like the preview's: location = chat name, credit = sender. The UI only
+ * "condition" and "daypart" tags) and downloads photos as PHOTO_W x PHOTO_H
+ * baseline JPEGs (?size=1024x600 on the 7", ?size=800x1280 on the 10.1",
+ * galah's own frame size), with a caption sidecar built like the preview's:
+ * location = chat name, credit = sender. The UI only
  * ever gets photos that were downloaded earlier, so it never waits for the
  * network. Until the first photo is ready, or whenever galah cannot be
  * reached, get() fails and the next source (microSD, then the embedded
@@ -20,7 +21,12 @@
  * (photo_req_t.cond) and a daypart, and the panel rotates through the photos
  * tagged for that combination, or the closest fallback (photo_match.c). The
  * background task keeps the cache filled with photos from that bucket and
- * tells the UI (photo_sources_changed()) when the photo to show changes. */
+ * tells the UI (photo_sources_changed()) when the photo to show changes.
+ *
+ * The 10.1" photo frame (WEATHER_BOARD_JC8012P4A1) is not matched to the
+ * weather: it shows every photo of the frame in turn, one every
+ * frame.slide_seconds (from photos.json, 30 s by default), and its caption
+ * sidecar also carries the photo's "caption" and "sender". */
 #include "photo_galah.h"
 
 #include <stdio.h>
@@ -63,7 +69,14 @@ static const char *TAG = "photo_galah";
 #define REFRESH_MS (10 * 60 * 1000)
 #define RETRY_MS (60 * 1000)
 #define POLL_MS 2000               /* how often the task looks for a new request */
+#ifdef WEATHER_BOARD_JC8012P4A1
+#define GALAH_FRAME_MODE 1
+#define ROTATE_MS 30000            /* default slide time; photos.json frame.slide_seconds wins */
+#else
+#define GALAH_FRAME_MODE 0
 #define ROTATE_MS 60000            /* next photo of the same bucket after a minute */
+#endif
+static int s_rotate_ms = ROTATE_MS;
 #define FAILED_RETRY_US (10LL * 60 * 1000000)
 
 typedef struct {
@@ -257,7 +270,18 @@ static void make_caption(const cJSON *p, char *out, size_t n)
     json_append(out, n, where);
     strncat(out, "\",\"credit\":\"", n - strlen(out) - 1);
     json_append(out, n, credit);
+#if GALAH_FRAME_MODE
+    strncat(out, "\",\"licence\":\"\",\"sender\":\"", n - strlen(out) - 1);
+    json_append(out, n, credit);
+    strncat(out, "\",\"caption\":\"", n - strlen(out) - 1);
+    /* Leave room for the closing quote and brace. */
+    if (n > 3) {
+        json_append(out, n - 2, jstr(p, "caption"));
+    }
+    strncat(out, "\"}", n - strlen(out) - 1);
+#else
     strncat(out, "\",\"licence\":\"\"}", n - strlen(out) - 1);
+#endif
 }
 
 static bool refresh_list(void)
@@ -276,6 +300,12 @@ static bool refresh_list(void)
         return false;
     }
     const cJSON *photos = cJSON_GetObjectItemCaseSensitive(root, "photos");
+#if GALAH_FRAME_MODE
+    const cJSON *slide = cJSON_GetObjectItemCaseSensitive(cJSON_GetObjectItemCaseSensitive(root, "frame"), "slide_seconds");
+    if (cJSON_IsNumber(slide) && slide->valueint >= 5 && slide->valueint <= 3600) {
+        s_rotate_ms = slide->valueint * 1000;
+    }
+#endif
     entry_t *list = ps_alloc(sizeof(entry_t) * MAX_LIST);
     int count = 0, tagged = 0;
     const cJSON *p = NULL;
@@ -370,6 +400,14 @@ static int current_bucket(int *bucket, int *level)
         *level = PM_CYCLING;
         return 0;
     }
+#if GALAH_FRAME_MODE
+    /* Photo frame: every photo of the frame, in galah's order. */
+    for (int i = 0; i < s_list_n; ++i) {
+        bucket[i] = i;
+    }
+    *level = PM_CYCLING;
+    return s_list_n;
+#endif
     pm_tag_t *tags = ps_alloc(sizeof(pm_tag_t) * (size_t)s_list_n);
     if (tags == NULL) {
         *level = PM_CYCLING;
@@ -513,7 +551,7 @@ static void plan(char *download_id, bool *notify)
 static bool download(const char *id)
 {
     char url[280];
-    snprintf(url, sizeof(url), "%s/api/v1/photos/%s.jpg?size=1024x600", s_base, id);
+    snprintf(url, sizeof(url), "%s/api/v1/photos/%s.jpg?size=%dx%d", s_base, id, PHOTO_W, PHOTO_H);
     uint8_t *jpeg = NULL;
     int n = http_get(url, &jpeg, JPEG_MAX);
     if (n <= 0) {
@@ -561,7 +599,7 @@ static bool download(const char *id)
     s_cache[slot].used = ++s_clock;
     s_cache[slot].shown = false;
     xSemaphoreGive(s_lock);
-    ESP_LOGI(TAG, "cached photo %d (%d bytes, landscape)", slot, n);
+    ESP_LOGI(TAG, "cached photo %d (%d bytes, %dx%d)", slot, n, PHOTO_W, PHOTO_H);
     return true;
 }
 
@@ -602,6 +640,11 @@ static bool galah_get(const photo_req_t *req, photo_data_t *out)
     xSemaphoreTake(s_lock, portMAX_DELAY);
     int cond = cond_from_req(req);
     int dp = (int)req->daypart;
+#if GALAH_FRAME_MODE
+    /* The frame shows every photo in turn, whatever the weather. */
+    cond = PM_COND_UNKNOWN;
+    dp = PM_MIDDAY;
+#endif
     if (!s_want_known || cond != s_want_cond || dp != s_want_dp) {
         s_want_known = true;
         s_want_cond = cond;
@@ -665,8 +708,8 @@ static void galah_task(void *arg)
         bool notify = false;
         xSemaphoreTake(s_lock, portMAX_DELAY);
         if (s_cur_id[0] && !s_pending_valid && !s_rotate &&
-            esp_timer_get_time() - s_cur_at >= (int64_t)ROTATE_MS * 1000) {
-            s_rotate = true; /* rotate within the bucket every minute */
+            esp_timer_get_time() - s_cur_at >= (int64_t)s_rotate_ms * 1000) {
+            s_rotate = true; /* rotate within the bucket (every minute; the frame's slide time on the 10.1") */
         }
         xSemaphoreGive(s_lock);
         xSemaphoreTake(s_lock, portMAX_DELAY);
@@ -691,6 +734,21 @@ static void galah_task(void *arg)
             }
         }
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(net_ok ? POLL_MS : RETRY_MS));
+    }
+}
+
+void photo_galah_next(void)
+{
+    if (s_lock == NULL) {
+        return;
+    }
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    if (s_cur_id[0] && !s_pending_valid) {
+        s_rotate = true;
+    }
+    xSemaphoreGive(s_lock);
+    if (s_task) {
+        xTaskNotifyGive(s_task);
     }
 }
 
@@ -724,6 +782,10 @@ bool photo_galah_start(void)
         return false;
     }
     photo_set_source(&s_galah); /* tried first; the microSD stays as the fallback */
-    ESP_LOGI(TAG, "galah photos enabled (landscape 1024x600, matched to weather and time of day)");
+#if GALAH_FRAME_MODE
+    ESP_LOGI(TAG, "galah photos enabled (%dx%d photo frame, every photo in turn)", PHOTO_W, PHOTO_H);
+#else
+    ESP_LOGI(TAG, "galah photos enabled (landscape %dx%d, matched to weather and time of day)", PHOTO_W, PHOTO_H);
+#endif
     return true;
 }

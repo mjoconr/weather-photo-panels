@@ -86,12 +86,12 @@
     var p = nowParts(), ck = clock12(p.h, p.m);
     var sun = w.sun || {}, mins = p.h * 60 + p.m;
     var night = mins < hhmm(sun.rise, 360) || mins >= hhmm(sun.set, 1200);
-    // Third figure: whole-number pressure, or today's high if there is no barometer.
-    var third = num(c.barometer) !== null
-      ? "<b>" + f0(c.barometer) + " <small>hPa</small></b><span>" + (num(c.barometerTrend3h) === null ? "pressure" : c.barometerTrend3h > 0.5 ? "rising" : c.barometerTrend3h < -0.5 ? "falling" : "steady") + "</span>"
-      : "<b>" + f0(t.outTempMax) + "°</b><span>today's high</span>";
+    // Right side of row 2: today's high and low, or humidity if they are missing (no air pressure).
+    var hl = num(t.outTempMax) !== null && num(t.outTempMin) !== null
+      ? "High " + f0(t.outTempMax) + "°  ·  Low " + f0(t.outTempMin) + "°"
+      : num(c.outHumidity) !== null ? f0(c.outHumidity) + "% humidity" : "";
     var fc = "";
-    if (p.h >= 15 && days[1]) fc = "Tomorrow: " + String(days[1].precis || "").replace(/\.$/, "") + " " + f0(days[1].min) + "–" + f0(days[1].max) + "°";
+    if (p.h >= 15 && days[1]) fc = "Tomorrow: " + String(days[1].precis || "").replace(/\.$/, "") + " <span class='nowrap'>" + f0(days[1].min) + "–" + f0(days[1].max) + "°</span>";
     else if (days[0]) fc = "Today: " + String(days[0].precis || "").replace(/\.$/, "") + (num(days[0].max) !== null ? ", up to " + f0(days[0].max) + "°" : "");
     var epoch = w.time && num(w.time.epoch), age = epoch === null ? Infinity : Date.now() / 1000 - epoch;
     var at = w.time && w.time.iso ? w.time.iso.substr(11, 5) : "";
@@ -102,8 +102,7 @@
     el.innerHTML =
       '<div class="r1"><div class="clock">' + ck.t + "<small>" + ck.ap + '</small></div><div class="date"><b>' + DAYS[p.dow] + "</b><span>" + p.day + " " + MONTHS[p.mon] + "</span></div></div>" +
       '<div class="r2"><div class="temp">' + sunIcon(iconFor((days[0] || {}).precis, night, num(c.rainRate) > 0)) + f0(c.outTemp) + "°</div>" +
-      '<div class="fig"><b>' + f0(c.outHumidity) + "%</b><span>humidity</span></div>" +
-      '<div class="fig">' + third + "</div></div>" +
+      '<div class="hl">' + esc(hl) + "</div></div>" +
       '<div class="r3"><span class="fc">' + esc(fc) + "</span>" + live + "</div>";
   }
 

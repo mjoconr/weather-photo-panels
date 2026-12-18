@@ -1,5 +1,5 @@
 #pragma once
-/* Photo backgrounds for the 7" panel.
+/* Photo backgrounds for the ESP32-P4 panels (7" weather console, 10.1" frame).
  *
  * The UI asks for a photo by kind (sunny, rain, storm, night) and time of day
  * (photo_req_t), and gets an
@@ -13,17 +13,27 @@
  *
  * galah (or microSD) will replace the embedded samples by calling
  * photo_set_source(); the UI does not change. No network code lives here.
- * The JPEG is decoded by the ESP32-P4 hardware engine; it must be baseline,
- * 1024x600 (the source resizes or the server serves that size). */
+ * The JPEG is decoded by the ESP32-P4 hardware engine; it must be baseline and
+ * exactly PHOTO_W x PHOTO_H: 1024x600 on the 7", 800x1280 on the 10.1" (the
+ * source resizes or the server serves that size). */
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
 #include "lvgl.h"
 
-#define PHOTO_W 1024
-#define PHOTO_H 600
+/* Panel size, set per board by main/CMakeLists.txt (default: the 7"). */
+#ifndef PANEL_W
+#define PANEL_W 1024
+#define PANEL_H 600
+#endif
+#define PHOTO_W PANEL_W
+#define PHOTO_H PANEL_H
+#ifdef WEATHER_BOARD_JC8012P4A1
+#define PHOTO_JSON_MAX 448 /* the frame's sidecar also carries caption and sender */
+#else
 #define PHOTO_JSON_MAX 256
+#endif
 
 /* Photo kinds the UI asks for (microSD folders and embedded samples). */
 enum { PHOTO_SUNNY, PHOTO_RAIN, PHOTO_STORM, PHOTO_NIGHT, PHOTO_COUNT };

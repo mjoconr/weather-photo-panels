@@ -28,8 +28,8 @@ dd.warn { color: #ffb86b; }
 .caption span { font-size: 24px; color: #e3e8ef; }
 .caption:empty { display: none; }
 
-/* High-contrast weather strip: solid dark panel, nothing below 26 px. */
-.strip { position: absolute; left: 0; right: 0; bottom: 0; height: 330px; padding: 26px 40px 24px; background: rgba(6,9,14,0.88); border-top: 2px solid rgba(255,255,255,0.18); display: flex; flex-direction: column; justify-content: space-between; }
+/* Calm weather strip: slimmer frosted scrim with a hairline top edge. */
+.strip { position: absolute; left: 0; right: 0; bottom: 0; height: 290px; padding: 22px 40px; background: linear-gradient(180deg, rgba(6,9,14,0.55), rgba(4,6,10,0.94)); border-top: 1px solid rgba(255,255,255,0.22); display: flex; flex-direction: column; justify-content: space-between; }
 .strip.hide { display: none; }
 .strip .r1, .strip .r2, .strip .r3 { display: flex; align-items: center; justify-content: space-between; white-space: nowrap; }
 .strip .r1 { align-items: flex-end; }
@@ -39,16 +39,15 @@ dd.warn { color: #ffb86b; }
 .strip .date b { display: block; font-size: 46px; line-height: 1.1; }
 .strip .date span { font-size: 38px; color: #d8dee8; }
 .strip .temp { display: flex; align-items: center; gap: 14px; font-size: 76px; font-weight: 700; line-height: 1; }
-.strip .fig { text-align: center; }
-.strip .fig b { display: block; font-size: 52px; line-height: 1; }
-.strip .fig b small { font-size: 30px; }
-.strip .fig span { font-size: 26px; color: #c9d1dc; }
-.strip .r3 { font-size: 34px; font-weight: 600; }
+.strip .hl { font-size: 32px; font-weight: 600; color: #e3e8ef; text-align: right; }
+.strip .r3 { font-size: 26px; font-weight: 600; }
 .strip .live { font-size: 22px; font-weight: 500; color: #9fe3b0; }
 .strip .live.old { color: #ffc56b; }
 .strip .dot { display: inline-block; width: 18px; height: 18px; border-radius: 9px; background: #3dd07a; margin-right: 10px; vertical-align: middle; }
 .strip .live.old .dot { background: #ffb020; }
-.strip .fc { overflow: hidden; text-overflow: ellipsis; max-width: 590px; }
+.strip .fc { max-width: 620px; white-space: normal; line-height: 1.15; }
+.strip .nowrap { white-space: nowrap; }
+.strip .live { flex: none; white-space: nowrap; margin-left: 16px; }
 
 .night { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; transition: opacity 1200ms ease; display: flex; align-items: center; justify-content: center; }
 .night.on { opacity: 1; pointer-events: auto; cursor: pointer; }

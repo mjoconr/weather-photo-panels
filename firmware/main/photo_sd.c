@@ -1,8 +1,9 @@
-/* microSD photo source for the 7" panel (see ui_photos.h).
+/* microSD photo source for the ESP32-P4 panels (see ui_photos.h).
  *
  * Card layout (FAT32): /bg/<kind>/<name>.jpg with an optional caption sidecar
  * /bg/<kind>/<name>.json ({"location": "...", "credit": "...", "licence": "..."}).
- * <kind> is sunny, rain, storm or night. JPEGs must be baseline, 1024x600.
+ * <kind> is sunny, rain, storm or night. JPEGs must be baseline, PHOTO_W x
+ * PHOTO_H (1024x600 on the 7", 800x1280 on the 10.1").
  * Each kind's photos are shown in turn. A kind with no photos on the card
  * falls back to the embedded sample.
  *

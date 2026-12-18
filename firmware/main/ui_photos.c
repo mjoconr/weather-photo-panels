@@ -120,7 +120,7 @@ static bool decode(const photo_data_t *d, int kind, photo_slot_t *slot)
         return false;
     }
     /* Drop the MCU padding: keep the top-left PHOTO_W x PHOTO_H pixels, packed
-     * with stride PHOTO_W * 2, so the scrim, crossfade and LVGL see 1024x600. */
+     * with stride PHOTO_W * 2, so the scrim, crossfade and LVGL see the panel size. */
     if (dec_w != PHOTO_W) {
         uint16_t *px16 = (uint16_t *)slot->buf;
         for (int y = 1; y < PHOTO_H; ++y) {

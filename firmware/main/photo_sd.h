@@ -1,6 +1,6 @@
 #pragma once
 /* microSD photo source (photo_sd.c). Card layout: /bg/<sunny|rain|storm|night>/
- * <name>.jpg (baseline, 1024x600) plus an optional <name>.json caption sidecar. */
+ * <name>.jpg (baseline, PHOTO_W x PHOTO_H) plus an optional <name>.json caption sidecar. */
 #include <stdbool.h>
 
 #include "ui_photos.h"

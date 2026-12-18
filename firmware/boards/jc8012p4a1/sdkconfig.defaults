@@ -1,4 +1,66 @@
+# JC8012P4A1C (10.1"): ESP32-P4 rev v3.x, 16 MB flash, 32 MB PSRAM. ESP-IDF 6.1.x.
+# Same chip, memory and ESP32-C6 wiring as the 7" JC1060P470C (checked on a
+# rev v3.2 board: Boya 16 MB flash, 32 MB PSRAM, C6 on SDIO slot 1).
+CONFIG_ESPTOOLPY_FLASHMODE_QIO=y
 CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="boards/jc8012p4a1/partitions.csv"
-# As on the 7-inch: room below the table for the ESP32-P4 v3 bootloader at 0x2000.
 CONFIG_PARTITION_TABLE_OFFSET=0x10000
+
+# The USB-C next to the P4 is its USB-Serial/JTAG port.
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+CONFIG_ESP_CONSOLE_SECONDARY_NONE=y
+
+# 200 MHz PSRAM is flagged experimental on the P4. The supplier's demo uses it.
+CONFIG_IDF_EXPERIMENTAL_FEATURES=y
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_SPEED_200M=y
+CONFIG_SPIRAM_XIP_FROM_PSRAM=y
+CONFIG_CACHE_L2_CACHE_256KB=y
+CONFIG_CACHE_L2_CACHE_LINE_128B=y
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=10240
+
+# Wi-Fi: the P4 has no radio. esp_wifi_remote + esp_hosted drive the onboard
+# ESP32-C6 over SDIO slot 1 (4-bit, 40 MHz): CLK 18, CMD 19, D0-D3 14-17,
+# C6 reset on GPIO54 (active high). Same wiring as the supplier's demo.
+CONFIG_SLAVE_IDF_TARGET_ESP32C6=y
+CONFIG_ESP_HOSTED_SDIO_HOST_INTERFACE=y
+CONFIG_ESP_HOSTED_SDIO_SLOT_1=y
+CONFIG_ESP_HOSTED_SDIO_4_BIT_BUS=y
+CONFIG_ESP_HOSTED_SDIO_CLOCK_FREQ_KHZ=40000
+CONFIG_ESP_HOSTED_SDIO_PIN_CLK=18
+CONFIG_ESP_HOSTED_SDIO_PIN_CMD=19
+CONFIG_ESP_HOSTED_SDIO_PIN_D0=14
+CONFIG_ESP_HOSTED_SDIO_PIN_D1=15
+CONFIG_ESP_HOSTED_SDIO_PIN_D2=16
+CONFIG_ESP_HOSTED_SDIO_PIN_D3=17
+CONFIG_ESP_HOSTED_SDIO_GPIO_RESET_SLAVE=54
+CONFIG_ESP_HOSTED_SDIO_RESET_ACTIVE_HIGH=y
+CONFIG_ESP_HOSTED_SLAVE_RESET_ON_EVERY_HOST_BOOTUP=y
+
+# LVGL: 16-bit colour (matches the DSI frame buffer). The UI uses the Inter
+# bitmap fonts in main/assets/fonts; Montserrat 14 stays as LVGL's default font.
+CONFIG_LV_COLOR_DEPTH_16=y
+CONFIG_LV_FONT_MONTSERRAT_14=y
+# The Wi-Fi setup view (main/ui_wifi.c, shared with the other panels) uses Montserrat 28 and 48.
+CONFIG_LV_FONT_MONTSERRAT_28=y
+CONFIG_LV_FONT_MONTSERRAT_48=y
+# Render with both CPU cores: the OS layer lets LVGL run two software draw units.
+CONFIG_LV_OS_FREERTOS=y
+CONFIG_LV_DRAW_SW_DRAW_UNIT_CNT=2
+# Keep LVGL's default draw-buffer alignment (4 / stride 1). esp_lvgl_port sends
+# partial areas to the panel as packed rows; a padded stride (e.g. 128) garbles
+# partial redraws. The crossfade allocates its own 128-byte aligned PPA buffers.
+# lv_snapshot, used by the WEATHER_SNAPSHOT=1 debug screenshot dump (main/ui_snapshot.c).
+CONFIG_LV_USE_SNAPSHOT=y
+# The 118 and 150 px Inter digits need the large font format.
+CONFIG_LV_FONT_FMT_TXT_LARGE=y
+# Icons are embedded PNGs; keep decoded copies in an image cache (PSRAM).
+CONFIG_LV_USE_LODEPNG=y
+CONFIG_LV_CACHE_DEF_SIZE=2097152
+CONFIG_LV_IMAGE_HEADER_CACHE_DEF_CNT=64
+
+# LVGL allocates from the C heap (PSRAM for large blocks). The default 64 KB
+# pool is too small for the scaled big-number labels' layers.
+CONFIG_LV_USE_CLIB_MALLOC=y
+CONFIG_LV_USE_CLIB_STRING=y
+CONFIG_LV_USE_CLIB_SPRINTF=y
