@@ -41,6 +41,7 @@ esp_err_t esp_lcd_touch_new_i2c_gsl3680(esp_lcd_panel_io_handle_t io, const esp_
 #include "esp_log.h"
 #include "esp_lvgl_port.h"
 #include "esp_psram.h"
+#include "hal/cache_ll.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "lvgl.h"
@@ -52,6 +53,16 @@ esp_err_t esp_lcd_touch_new_i2c_gsl3680(esp_lcd_panel_io_handle_t io, const esp_
 #include "ui.h"
 
 static const char *TAG = "weather_p4";
+
+/* Work around espressif/esp-idf#19369 on ESP32-P4 v3.x with IDF 6.1.1:
+ * cache_hal_init() leaves L2 cache arbitration in arbitrary/random mode (2),
+ * where one core can starve the other until the data bus times out with
+ * Load/Store access faults on valid SRAM or HP WDT resets. Force round-robin. */
+__attribute__((constructor(101))) static void p4_cache_round_robin(void)
+{
+    cache_ll_preload_set_strategy(CACHE_LL_LEVEL_ALL, CACHE_TYPE_ALL, CACHE_LL_ID_ALL,
+                                  CACHE_LL_PRELOAD_UNTIL_FETCH_DONE);
+}
 
 #ifdef WEATHER_BOARD_JC8012P4A1
 #define BOARD_NAME "JC8012P4A1C (10.1in)"

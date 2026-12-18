@@ -161,6 +161,9 @@ static void add_button(lv_obj_t *box, const char *text, action_t act, bool prima
     if (portrait) {
         /* 10.1" portrait: one full-width button per row, stacked in the footer. */
         lv_obj_set_width(btn, LV_PCT(100));
+        /* LVGL sizes footer buttons to 100% height; in the content-sized column
+         * footer that is circular and clips the label text. Size to the label. */
+        lv_obj_set_height(btn, LV_SIZE_CONTENT);
         lv_obj_set_style_min_height(btn, 68, 0);
         lv_obj_set_style_pad_hor(btn, 22, 0);
     }
