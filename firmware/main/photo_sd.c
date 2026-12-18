@@ -183,11 +183,12 @@ bool photo_sd_start(void)
     slot.flags |= SDMMC_SLOT_FLAG_INTERNAL_PULLUP;
     const esp_vfs_fat_sdmmc_mount_config_t mount = {
         .format_if_mount_failed = false, /* never touch the card's contents */
-        .max_files = 3,
+        .max_files = 6, /* /bg photos plus the galah cache (photo_galah.c) */
         .allocation_unit_size = 16 * 1024,
     };
     esp_err_t err = esp_vfs_fat_sdmmc_mount(MOUNT, &host, &slot, &mount, &s_card);
     if (err != ESP_OK) {
+        s_card = NULL;
         ESP_LOGI(TAG, "no microSD (%s)", esp_err_to_name(err));
         sd_pwr_ctrl_del_on_chip_ldo(pwr);
         return false;
@@ -208,4 +209,14 @@ bool photo_sd_start(void)
         photo_set_source(&s_sd);
     }
     return true;
+}
+
+bool photo_sd_mounted(void)
+{
+    return s_card != NULL;
+}
+
+const char *photo_sd_root(void)
+{
+    return MOUNT;
 }

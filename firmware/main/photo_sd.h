@@ -11,3 +11,9 @@
 bool photo_sd_start(void);
 
 const photo_source_t *photo_sd_source(void);
+
+/* True once the microSD is mounted, even if it holds no /bg photos. */
+bool photo_sd_mounted(void);
+
+/* The card's mount point ("/sdcard"). */
+const char *photo_sd_root(void);

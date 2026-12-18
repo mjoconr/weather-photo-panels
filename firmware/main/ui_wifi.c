@@ -5,6 +5,9 @@
 
 #include "esp_timer.h"
 #include "galah_pair.h"
+#if CONFIG_IDF_TARGET_ESP32P4
+#include "photo_galah.h" /* microSD galah cache status */
+#endif
 #include "lvgl.h"
 #include "sdkconfig.h"
 #include "wifi_setup.h"
@@ -212,7 +215,7 @@ static void open_dialog(int kind)
     }
     wifi_setup_status_t st;
     wifi_setup_status(&st);
-    char text[128];
+    char text[160];
     s_dialog = lv_msgbox_create(NULL);
     if (kind == 0) {
         lv_msgbox_add_title(s_dialog, "Wi-Fi setup?");
@@ -222,6 +225,19 @@ static void open_dialog(int kind)
         } else {
             snprintf(text, sizeof(text), "Set up Wi-Fi from your phone.");
         }
+#if CONFIG_IDF_TARGET_ESP32P4
+        if (photo_galah_configured()) {
+            bool sd_ready = false;
+            int sd_count = 0;
+            photo_galah_cache_stats(&sd_ready, &sd_count);
+            size_t l = strlen(text);
+            if (sd_ready) {
+                snprintf(text + l, sizeof(text) - l, "\nSD cache: %d photo%s", sd_count, sd_count == 1 ? "" : "s");
+            } else {
+                snprintf(text + l, sizeof(text) - l, "\nSD cache: no card");
+            }
+        }
+#endif
         lv_msgbox_add_text(s_dialog, text);
         add_button(s_dialog, "Set up", ACT_SETUP, true);
         if (galah_configured() && st.sta_connected) {
