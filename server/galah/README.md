@@ -200,8 +200,33 @@ Built so nothing jumps: thumbnails sit in fixed-aspect boxes (lazy-loaded), Hide
 | `GET /api/v1/photos.json` | bearer | feed contract below |
 | `GET /api/v1/photos/{id}.jpg` | bearer | rendered 800x1280 JPEG |
 | `/admin`, `/admin/*` | Caddy `remote_ip` | UI; POSTs also reject cross-site requests (Sec-Fetch-Site / Origin / Referer) |
+| `/u/<token>` | secret link token | phone upload link for one feed (see below); public, upload-only |
 
 `/admin` has no login of its own: **Caddy's IP allowlist is the gate** (see `deploy/Caddyfile.snippet`), the app binds to loopback only.
+
+## Phone upload links
+
+Each feed's page (**/admin -> Feeds -> a feed**) has **Phone upload links**. A link is a secret URL `https://galah.example.com/u/<token>` that lets someone add photos to **that one feed** from a phone, without an app and without reaching **/admin**. The page shows the feed name, one big **Choose photos** button (the iPhone Photos library, multiple selection, HEIC included), previews, optional name and caption, and uploads one photo per request. It also works as a plain form without JavaScript. With Safari **Add to Home Screen** it opens like a small app.
+
+* **Managing links.** Create a link with an optional label and default sender (filled in for the uploader). **Copy link**, **Rotate** (new address, the old one stops at once), **Revoke**, and **Delete** a revoked link. Links are removed with their feed.
+* **Storage.** Table `upload_links` (`id`, `feed_id`, `token`, `label`, `default_sender`, `created_at`, `last_used_at`, `revoked_at`). The token is kept as it is, like a feed's token, because the admin page shows the link again for copying.
+* **Scope.** A link can only add photos. It cannot list, view or delete photos, reach **/admin**, or choose another feed (a `feed` field in the upload is ignored). A new photo is pinned to the link's feed and kept off other feeds even when those show manual uploads; a photo already held is only added to the link's feed.
+* **Uploads.** `POST /u/<token>` takes `multipart/form-data` with the photo in field `photo`, `file` or `photos` (any file part is accepted), plus optional `sender` and `caption`; or one raw image body (`Content-Type: image/*`). JPEG, PNG, WebP and HEIC go through the normal render pipeline. Limit 32 MB per photo, 60 MB per request, 60 photos per form post.
+* **JSON.** With `Accept: application/json`, `?format=json` or an `X-Requested-With` header the reply is JSON: `{"ok":true,"added":1,"duplicates":0,"feed":"Main feed","message":"Added 1 photo to Main feed."}`, or an error with its status code. This suits an Apple Shortcut: *Get Contents of URL*, POST, Request Body *Form*, File field `file`.
+* **Protection.** Unknown and revoked tokens get the same 404. Per link, a burst of 40 uploads goes through, then about one every 3 seconds; per client address, 80 uploads then one every 2 seconds. Page loads are limited per address, and repeated unknown tokens from one address are throttled (429 with `Retry-After`). Every `/u/` response carries `Cache-Control: no-store` and `Referrer-Policy: no-referrer`.
+* **Caddy.** `/u/*` must be public and allow large bodies, while `/admin/*` stays limited to the LAN / VPN. Add this block before the `@admin` block (see `deploy/Caddyfile.snippet`):
+
+```
+@upload path /u/*
+handle @upload {
+	request_body {
+		max_size 64MB
+	}
+	reverse_proxy 127.0.0.1:8080
+}
+```
+
+Without it, `/u/*` falls into the catch-all `handle`, whose `request_body max_size 1MB` refuses phone photos.
 
 ## API contract for the ESP32-P4 firmware
 

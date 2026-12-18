@@ -7,6 +7,8 @@
 #                          not meant to be published. The app refuses proxied requests
 #                          unless they carry GALAH_HEALTH_TOKEN, and the block below
 #                          keeps it off the public site.
+# - /u/*                 : public phone upload links (/u/<token>, upload-only, one feed each);
+#                          the secret token in the URL is the credential, checked by the app
 # - /admin and /admin/*  : ONLY from the home LAN / VPN ranges (everyone else gets 403)
 # - everything else      : proxied too; the app answers 404 text/plain for /
 
@@ -15,6 +17,16 @@ galah.example.com {
 
 	@health path /healthz
 	respond @health "404 not found" 404
+
+	# Phone upload links must be reachable from outside the LAN. Without this block the
+	# catch-all below would cap the body at 1 MB and phone photos would be refused.
+	@upload path /u/*
+	handle @upload {
+		request_body {
+			max_size 64MB
+		}
+		reverse_proxy 127.0.0.1:8080
+	}
 
 	@admin path /admin /admin/*
 	handle @admin {

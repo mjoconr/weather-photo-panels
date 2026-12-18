@@ -30,6 +30,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mjoconr/galah/internal/photos"
@@ -80,6 +81,9 @@ type Server struct {
 	Version     string    // build version, reported by /healthz
 	Started     time.Time // process start, for uptime
 	DataDir     string    // whose filesystem's free space /healthz reports
+
+	linkOnce   sync.Once // phone upload link rate limiters, made on first use
+	linkLimits *linkLimits
 }
 
 const (
@@ -124,6 +128,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/pair/request", s.apiPairRequest)
 	mux.HandleFunc("POST /api/v1/pair/poll", s.apiPairPoll)
 
+	mux.HandleFunc("GET /u/assets/{file}", s.phoneAsset)
+	mux.HandleFunc("GET /u/{token}", s.phoneUploadPage)
+	mux.HandleFunc("POST /u/{token}", s.phoneUploadPost)
+	mux.HandleFunc("GET /u/m/{token}", s.phoneManifest)
+	mux.HandleFunc("/u/{rest...}", s.phoneUnknown)
+
 	mux.HandleFunc("GET /admin", s.admin(s.adminIndex))
 	mux.HandleFunc("GET /admin/{$}", s.admin(s.adminIndex))
 	mux.HandleFunc("GET /admin/static/{file}", s.static)
@@ -162,6 +172,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST "+pathFeeds+"/{id}/rules", s.admin(s.adminFeedRules))
 	mux.HandleFunc("POST "+pathFeeds+"/{id}/token", s.admin(s.adminFeedToken))
 	mux.HandleFunc("POST "+pathFeeds+"/{id}/delete", s.admin(s.adminFeedDelete))
+	mux.HandleFunc("POST "+pathFeeds+"/{id}/links", s.admin(s.adminLinkCreate))
+	mux.HandleFunc("POST "+pathFeeds+"/{id}/links/{link}/rotate", s.admin(s.adminLinkRotate))
+	mux.HandleFunc("POST "+pathFeeds+"/{id}/links/{link}/revoke", s.admin(s.adminLinkRevoke))
+	mux.HandleFunc("POST "+pathFeeds+"/{id}/links/{link}/delete", s.admin(s.adminLinkDelete))
 	mux.HandleFunc("POST /admin/photos/{id}/feeds", s.admin(s.adminPhotoFeeds))
 	mux.HandleFunc("POST /admin/photos/{id}/frames", s.admin(s.adminPhotoFeeds)) // old name
 	mux.HandleFunc("POST "+pathDuplicates+"/keep", s.admin(s.adminDupKeep))

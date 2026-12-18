@@ -291,3 +291,21 @@ details.also .item{margin-top:10px}
 }
 
 .feed-cards[hidden],details.also[hidden]{display:none}
+
+/* ---- phone upload links (feed page) ---- */
+.links{margin:22px 0}
+.links h3{margin:0 0 6px}
+.item.col{flex-direction:column;align-items:stretch}
+.item.col>.grow{flex:0 1 auto}
+.link .row{justify-content:flex-start}
+.link .row{display:flex;gap:8px;flex-wrap:wrap}
+.linkurl{display:block;margin-top:8px;word-break:break-all}
+.link.revoked{opacity:.7}
+.tag-revoked{font-size:.75rem;background:#fbe6e2;color:#a8332f;border-radius:999px;padding:2px 8px;margin-left:6px}
+.setup{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}
+.setup summary{cursor:pointer;font-weight:600;color:var(--green);padding:6px 0}
+.setup h4{margin:10px 0 4px}
+.setup li{margin:4px 0}
+.setup code{word-break:break-all}
+.link-fields{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
+.item .link-fields input[type=text]{margin-top:0;flex:1 1 200px;width:auto}

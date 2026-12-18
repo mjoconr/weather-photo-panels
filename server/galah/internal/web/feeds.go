@@ -90,6 +90,7 @@ type feedDetail struct {
 	Photos                    int
 	Weather                   int // weather-library photos on this feed
 	CanDelete                 bool
+	Links                     []linkRow
 }
 
 func ruleSummary(f store.Feed) string {
@@ -205,6 +206,7 @@ func (s *Server) adminFeedPage(w http.ResponseWriter, r *http.Request) {
 			fd.Senders = append(fd.Senders, pick{Value: k, Label: strings.TrimPrefix(k, "name:"), Detail: "not seen in ticked groups", Checked: true})
 		}
 	}
+	fd.Links = s.linkRows(r, f.ID)
 	d.Feed = fd
 	s.render(w, "feed.html", "layout", d)
 }

@@ -1,0 +1,91 @@
+package web
+
+import (
+	"html/template"
+	"net/http"
+)
+
+// phoneUnknown answers any other /u/... address exactly like an unknown token.
+func (s *Server) phoneUnknown(w http.ResponseWriter, r *http.Request) {
+	linkHeaders(w)
+	s.linkNotFound(w, r, wantsLinkJSON(r))
+}
+
+const phoneStyle = `<link rel="stylesheet" href="/u/assets/phone.css">`
+
+var phoneTpl = template.Must(template.New("phone").Parse(`<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Add photos">
+<meta name="theme-color" content="#2f6b45">
+<link rel="apple-touch-icon" href="/u/assets/icon-180.png">
+<link rel="icon" href="/u/assets/icon-180.png">
+<link rel="manifest" href="{{.Manifest}}">
+<title>Add photos to {{.FeedName}}</title>
+` + phoneStyle + `
+</head>
+<body>
+<main class="wrap">
+<header class="head">
+<p class="kicker">Add photos to</p>
+<h1>&ldquo;{{.FeedName}}&rdquo;</h1>
+</header>
+
+{{if .Msg}}<div class="msg {{if .MsgBad}}bad{{else}}good{{end}}" id="flash" role="status">{{.Msg}}</div>{{end}}
+
+<form method="post" action="{{.Action}}" enctype="multipart/form-data" id="phone-form" data-feed="{{.FeedName}}" data-sender="{{.DefaultSender}}">
+<div class="pick">
+<input type="file" id="photo-input" name="photo" accept="image/*,.heic,.heif" multiple class="file-input">
+<label for="photo-input" class="big-btn choose" id="choose-btn"><span class="ico" aria-hidden="true">&#128247;</span> Choose photos</label>
+<p class="hint">Opens your Photos. You can scroll back years and pick several at once.</p>
+</div>
+
+<section class="queue-box" id="queue-box" hidden aria-live="polite">
+<h2 id="queue-count"></h2>
+<ul class="queue" id="queue"></ul>
+</section>
+
+<div class="details">
+<label class="field"><span>Your name <small>(shown under the photo)</small></span>
+<input type="text" name="sender" id="sender" maxlength="80" value="{{.DefaultSender}}" autocomplete="name" placeholder="optional"></label>
+<label class="field"><span>Caption <small>(optional)</small></span>
+<input type="text" name="caption" id="caption" maxlength="300" placeholder="optional"></label>
+</div>
+
+<button type="submit" class="big-btn add" id="add-btn">Add photos to &ldquo;{{.FeedName}}&rdquo;</button>
+</form>
+
+<section class="done" id="done" hidden aria-live="polite">
+<p class="done-tick" aria-hidden="true">&#10003;</p>
+<h2 id="done-text"></h2>
+<p class="done-note" id="done-note"></p>
+<button type="button" class="big-btn choose" id="more-btn">Add more photos</button>
+</section>
+</main>
+<script src="/u/assets/phone.js" defer></script>
+</body>
+</html>
+`))
+
+var phoneNotFoundTpl = template.Must(template.New("nf").Parse(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer">
+<title>Link not found</title>` + phoneStyle + `</head>
+<body><main class="wrap"><header class="head"><h1>This link does not work</h1></header>
+<p class="hint">Please ask for a new upload link.</p></main></body></html>
+`))
+
+var phoneBusyTpl = template.Must(template.New("busy").Parse(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer">
+<title>Please wait</title>` + phoneStyle + `</head>
+<body><main class="wrap"><header class="head"><h1>Please wait a moment</h1></header>
+<p class="hint">{{.}}</p></main></body></html>
+`))
