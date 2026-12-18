@@ -12,6 +12,7 @@
 #include "freertos/task.h"
 #endif
 #include "lvgl.h"
+#include "ota.h" /* running firmware version */
 #include "sdkconfig.h"
 #include "wifi_setup.h"
 
@@ -292,7 +293,7 @@ static void open_dialog(int kind)
     }
     wifi_setup_status_t st;
     wifi_setup_status(&st);
-    char text[160];
+    char text[224];
     s_dialog = lv_msgbox_create(NULL);
     if (kind == 0) {
         lv_msgbox_add_title(s_dialog, "Wi-Fi setup?");
@@ -315,6 +316,11 @@ static void open_dialog(int kind)
             }
         }
 #endif
+        {
+            /* Running firmware version (same string galah shows for the panel). */
+            size_t l = strlen(text);
+            snprintf(text + l, sizeof(text) - l, "\nFirmware: %.31s", ota_version());
+        }
         lv_msgbox_add_text(s_dialog, text);
         add_button(s_dialog, "Set up", ACT_SETUP, true);
         if (galah_configured() && st.sta_connected) {
