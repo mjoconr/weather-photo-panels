@@ -237,8 +237,10 @@ esp_err_t esp_lcd_touch_new_i2c_gsl3680(esp_lcd_panel_io_handle_t io, const esp_
         vTaskDelay(pdMS_TO_TICKS(50));
     } else {
         ESP_LOGW(TAG, "Unable to initialize the I2C address");
-        /* Reset controller */
-        ret = touch_gsl3680_reset(esp_lcd_touch_gsl3680);
+        /* Reset controller. This is the only reset before the chip is talked
+         * to, so it must be the hardware reset: it releases SHUTDOWN/RST,
+         * which gpio_config() leaves low. Firmware is not loaded yet. */
+        ret = touch_gsl3680_hw_reset(esp_lcd_touch_gsl3680);
         ESP_GOTO_ON_ERROR(ret, err, TAG, "GSL3680 reset failed");
     }
 
