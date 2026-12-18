@@ -96,7 +96,6 @@ __attribute__((constructor(101))) static void p4_cache_round_robin(void)
 #define TOUCH_I2C_SDA 7
 #define TOUCH_I2C_SCL 8
 #define TOUCH_I2C_HZ 400000
-#define BACKLIGHT_PERCENT 100
 
 #ifdef WEATHER_BOARD_JC8012P4A1
 #include "jd9365_init.inc"
@@ -505,12 +504,9 @@ void app_main(void)
     galah_pair_start(); /* galah token and pairing, before its users */
     photo_galah_start();
     ota_start(); /* after Wi-Fi and NVS are up */
-#ifdef WEATHER_BOARD_JC8012P4A1
-    /* The 10.1" starts dark: ui_10in turns the backlight on once the time is
-     * known (or Wi-Fi setup needs the screen), so a night restart stays black. */
-#else
-    backlight_set(BACKLIGHT_PERCENT);
-#endif
+    /* Both P4 panels start dark: ui_7in / ui_10in turn the backlight on through
+     * night_mode once the time is known (or Wi-Fi setup needs the screen), so a
+     * night restart stays black. */
     ESP_LOGI(TAG, PANEL_NAME " + " TOUCH_NAME " + LVGL ready");
 
     xTaskCreate(ui_task, "ui_tick", 8192, NULL, 3, NULL);

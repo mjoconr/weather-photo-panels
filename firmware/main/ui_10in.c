@@ -26,8 +26,10 @@
  *          reading marker (22 px, green or amber dot).
  *    Hidden when there is no outside temperature (photo-only mode), so the
  *    photo uses all 1280 rows. Build with FRAME_WEATHER_STRIP=0 to drop it.
- *  - Night (.night): 21:00-06:00 the screen goes black and the backlight off.
- *    A tap wakes a dim 150 px clock for 30 s.
+ *  - Night (.night): night_mode.c (shared with the 7"). 21:00-06:00 the screen
+ *    goes black and the backlight off. A tap wakes a dim 150 px clock for 30 s;
+ *    a second tap (or a close presence, later) shows the full frame at a lower
+ *    backlight for 45 s. Dark on boot until the clock is known.
  *  - Touch: a tap shows the next photo. Long-press opens Wi-Fi setup; galah
  *    pairing shows its QR code (both ui_wifi.c, portrait aware).
  *
@@ -46,7 +48,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "lvgl.h"
-#include "nvs.h"
+#include "night_mode.h"
 #include "ota.h"
 #include "photo_galah.h"
 #include "wifi_setup.h"
@@ -69,14 +71,6 @@ static const char *TAG = "ui10";
 #define FADE_MS 1500
 #define SLIDE_MS 30000        /* fallback photos (microSD, samples); galah uses its slide time */
 #define STALE_S (20 * 60)
-#define WAKE_MS 30000
-#define NIGHT_START_MIN (21 * 60)
-#define NIGHT_END_MIN (6 * 60)
-#define BL_DAY 100
-#define BL_WAKE 30
-#define BOOT_WAIT_MS 30000 /* dark boot: longest wait for NTP before showing the clock anyway */
-#define BOOT_NIGHT_NS "ui10"
-#define BOOT_NIGHT_KEY "night"
 
 #define FNT(x) (&inter_##x)
 
@@ -296,20 +290,11 @@ static int s_strip_key = -1;
 
 static lv_obj_t *s_calm;            /* full-screen clock while there is no photo */
 static lv_obj_t *s_night, *s_night_clock;
-static bool s_blackout;
-static int64_t s_wake_until;
+static bool s_blackout;   /* overlay up: dark or dim clock (no photo slides) */
+static night_mode_out_t s_nm;
 static int s_backlight = -1;
 
 static bool s_wifi_owned, s_finger_down;
-
-/* Dark boot: stay black with the backlight off until NTP sets the clock, so a
- * restart during the night blackout never lights up. Ends when the time is
- * known, when Wi-Fi setup needs the screen, or after BOOT_WAIT_MS (then the
- * last known night state decides: dark at night, dim otherwise). */
-static bool s_boot_dark = true;
-static bool s_boot_last_night;
-static bool s_night_loaded;
-static int8_t s_night_saved_val = -1;
 
 static void backlight(int pct)
 {
@@ -713,6 +698,9 @@ static void on_screen_clicked(lv_event_t *e)
     if (s_wifi_owned || s_blackout) {
         return;
     }
+    if (s_nm.state == NIGHT_MODE_NIGHT_READ) {
+        night_mode_on_tap(); /* keep the night-read view up */
+    }
     ESP_LOGI(TAG, "tap: next photo");
     s_want_next = true;
 }
@@ -723,8 +711,7 @@ static void on_night_clicked(lv_event_t *e)
     if (s_wifi_owned) {
         return;
     }
-    s_wake_until = now_ms() + WAKE_MS;
-    ESP_LOGI(TAG, "tap %s: clock for %d s", s_boot_dark ? "during dark boot" : "at night", WAKE_MS / 1000);
+    night_mode_on_tap();
 }
 
 /* ---- build -------------------------------------------------------------- */
@@ -864,110 +851,33 @@ void ui_pointer(int x, int y, bool down)
 
 /* ---- tick --------------------------------------------------------------- */
 
-static void boot_night_load(void)
+static void night_apply(const night_mode_out_t *o, const struct tm *tm, bool time_ok)
 {
-    nvs_handle_t h;
-    uint8_t v = 0;
-    if (nvs_open(BOOT_NIGHT_NS, NVS_READONLY, &h) == ESP_OK) {
-        if (nvs_get_u8(h, BOOT_NIGHT_KEY, &v) == ESP_OK) {
-            s_boot_last_night = v != 0;
+    bool overlay_changed = o->overlay != s_blackout;
+    if (overlay_changed) {
+        s_blackout = o->overlay;
+        lv_obj_set_hidden(s_night, !o->overlay);
+    }
+    if (o->dim_clock) {
+        char c[8], ap[4];
+        if (time_ok && !o->boot_dark) {
+            clock12(tm->tm_hour, tm->tm_min, c, sizeof(c), ap, sizeof(ap));
+        } else {
+            snprintf(c, sizeof(c), "--:--");
         }
-        nvs_close(h);
+        lv_label_set_text(s_night_clock, c);
     }
-    s_night_saved_val = (int8_t)s_boot_last_night;
-}
-
-/* Remember whether the panel is in the night blackout, for the next boot. */
-static void boot_night_save(bool black)
-{
-    if (s_night_saved_val == (int8_t)black) {
-        return;
-    }
-    nvs_handle_t h;
-    if (nvs_open(BOOT_NIGHT_NS, NVS_READWRITE, &h) == ESP_OK) {
-        if (nvs_set_u8(h, BOOT_NIGHT_KEY, black ? 1 : 0) == ESP_OK && nvs_commit(h) == ESP_OK) {
-            s_night_saved_val = (int8_t)black;
-        }
-        nvs_close(h);
-    }
-}
-
-/* Before NTP: black screen, backlight off. A tap shows the dim "--:--" clock. */
-static void boot_dark_show(void)
-{
-    if (!s_blackout) {
-        s_blackout = true;
-        lv_obj_set_hidden(s_night, false);
-    }
-    bool awake = now_ms() < s_wake_until;
-    if (awake) {
-        lv_label_set_text(s_night_clock, "--:--");
-    }
-    lv_obj_set_hidden(s_night_clock, !awake);
-    backlight(awake ? BL_WAKE : 0);
+    lv_obj_set_hidden(s_night_clock, !o->dim_clock);
+    backlight(o->backlight);
 }
 
 static void night_tick(const struct tm *tm, bool time_ok)
 {
-    if (!s_night_loaded) {
-        s_night_loaded = true; /* NVS is up once the UI ticks (after Wi-Fi start) */
-        boot_night_load();
-        ESP_LOGI(TAG, "dark boot: backlight stays off until the time is known (night at last power-off: %s)",
-                 s_boot_last_night ? "yes" : "no");
-    }
     wifi_setup_status_t st;
     wifi_setup_status(&st);
     bool setup = st.portal || !st.has_credentials || ui_wifi_dialog_open();
-    if (!time_ok && !setup) {
-        /* No clock yet. Dark for the first BOOT_WAIT_MS; after that keep dark
-         * only if the panel was in the night blackout when it last knew the time. */
-        bool waiting = now_ms() < BOOT_WAIT_MS;
-        if (waiting || s_boot_last_night) {
-            if (!waiting && s_boot_dark) {
-                ESP_LOGI(TAG, "dark boot: no time after %d s, staying dark (night at last power-off)",
-                         BOOT_WAIT_MS / 1000);
-            }
-            s_boot_dark = true;
-            boot_dark_show();
-            return;
-        }
-    }
-    if (s_boot_dark) {
-        s_boot_dark = false;
-        ESP_LOGI(TAG, "dark boot over: %s", time_ok ? "time known" : setup ? "Wi-Fi setup needs the screen" : "no time, showing the clock");
-        if (!time_ok) {
-            /* Day (or setup): leave the black overlay used by the dark boot. */
-            s_blackout = false;
-            lv_obj_set_hidden(s_night, true);
-            s_wake_until = 0;
-        }
-    }
-    int t = time_ok ? tm->tm_hour * 60 + tm->tm_min : -1;
-    bool black = t >= 0 && (NIGHT_START_MIN > NIGHT_END_MIN ? (t >= NIGHT_START_MIN || t < NIGHT_END_MIN)
-                                                            : (t >= NIGHT_START_MIN && t < NIGHT_END_MIN));
-    if (time_ok) {
-        boot_night_save(black);
-    }
-    if (black != s_blackout) {
-        s_blackout = black;
-        lv_obj_set_hidden(s_night, !black);
-        ESP_LOGI(TAG, "night blackout %s", black ? "on" : "off");
-        if (!black) {
-            s_wake_until = 0;
-        }
-    }
-    if (!black) {
-        backlight(BL_DAY);
-        return;
-    }
-    bool awake = now_ms() < s_wake_until;
-    if (awake) {
-        char c[8], ap[4];
-        clock12(tm->tm_hour, tm->tm_min, c, sizeof(c), ap, sizeof(ap));
-        lv_label_set_text(s_night_clock, c);
-    }
-    lv_obj_set_hidden(s_night_clock, !awake);
-    backlight(awake ? BL_WAKE : 0);
+    night_mode_tick(tm, time_ok, setup, &s_nm);
+    night_apply(&s_nm, tm, time_ok);
 }
 
 static void ui_tick_body(void)
@@ -977,7 +887,7 @@ static void ui_tick_body(void)
     night_tick(&tm, time_ok);
 
     /* Photos: not while dark (as the preview: no slides in the blackout). */
-    if (!s_blackout) {
+    if (!s_nm.hold_slides) {
         int kind = s_kind < 0 ? s_next_kind : s_kind;
         bool next = s_want_next || (s_photo_fallback && s_kind >= 0 && now_ms() - s_photo_at >= SLIDE_MS);
         if (next && !s_fading && s_fade_pending < 0) {

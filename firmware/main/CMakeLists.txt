@@ -44,7 +44,7 @@ if(WEATHER_BOARD STREQUAL "jc1060p470" OR WEATHER_BOARD STREQUAL "jc8012p4a1")
         set(P4_STATION "station.c")
     endif()
     idf_component_register(SRCS "p4_main.c" ${P4_UI} "ui_photos.c" "photo_embedded.c" ${P4_STATION}
-                                "photo_sd.c" "photo_galah.c" "photo_match.c" "ota.c" "galah_pair.c" "moon.c" "wifi_setup.c" "wifi_portal.c" "ui_wifi.c" ${UI_FONTS}
+                                "night_mode.c" "photo_sd.c" "photo_galah.c" "photo_match.c" "ota.c" "galah_pair.c" "moon.c" "wifi_setup.c" "wifi_portal.c" "ui_wifi.c" ${UI_FONTS}
                            INCLUDE_DIRS "."
                            PRIV_INCLUDE_DIRS "../boards/${WEATHER_BOARD}"
                            EMBED_FILES ${UI_PNGS} ${UI_JPGS}

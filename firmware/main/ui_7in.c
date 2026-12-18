@@ -32,6 +32,8 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "lvgl.h"
+#include "night_mode.h"
+#include "wifi_setup.h"
 #include "station.h"
 #include "ui.h"
 #include "ui_photos.h"
@@ -169,6 +171,15 @@ static int64_t s_touch_at;
 static bool s_paused;
 static int s_press_x;
 static int s_drawn_key = -1;
+
+/* Night blackout (night_mode.c, shared with the 10.1"): 21:00-06:00 black
+ * screen, backlight off; a tap shows a dim clock, a second tap the full UI at
+ * a lower backlight. Dark on boot until the clock is known. */
+static lv_obj_t *s_night, *s_night_clock;
+static night_mode_out_t s_nm;
+static bool s_night_overlay;  /* overlay shown at the last tick */
+static bool s_night_held;     /* rotation held at the last tick */
+static int s_backlight = -1;
 
 static int64_t now_ms(void)
 {
@@ -1379,8 +1390,26 @@ static void wifi_touch_poll(void)
     ui_wifi_tick();
 }
 
+/* A touch while the night-read view is up keeps it up. */
+static void night_read_touch(void)
+{
+    if (s_nm.state == NIGHT_MODE_NIGHT_READ && !s_nm.overlay) {
+        night_mode_on_tap();
+    }
+}
+
+static void on_night_clicked(lv_event_t *e)
+{
+    (void)e;
+    if (s_wifi_owned) {
+        return;
+    }
+    night_mode_on_tap();
+}
+
 static void on_tab(lv_event_t *e)
 {
+    night_read_touch();
     user_touched();
     show_page((int)(intptr_t)lv_event_get_user_data(e));
 }
@@ -1401,6 +1430,7 @@ static void on_screen_clicked(lv_event_t *e)
     if (abs(p.x - s_press_x) > 30 || s_wifi_owned) {
         return;
     }
+    night_read_touch();
     user_touched();
     if (p.x < W / 3) {
         show_page(s_cur - 1);
@@ -1416,6 +1446,7 @@ static void on_screen_gesture(lv_event_t *e)
     if (s_wifi_owned) {
         return;
     }
+    night_read_touch();
     if (dir == LV_DIR_LEFT) {
         user_touched();
         show_page(s_cur + 1);
@@ -1520,6 +1551,26 @@ void ui_init(void)
         lv_obj_set_height(s_cap_txt[i], 18);
         lv_label_set_long_mode(s_cap_txt[i], LV_LABEL_LONG_MODE_DOTS);
     }
+
+    /* Night blackout: black, on top of every page, tap to wake. The Wi-Fi
+     * setup dialog lives on the top layer, above this overlay. */
+    s_night = lv_obj_create(scr);
+    lv_obj_remove_style_all(s_night);
+    lv_obj_set_pos(s_night, 0, 0);
+    lv_obj_set_size(s_night, W, H);
+    lv_obj_set_style_bg_color(s_night, lv_color_black(), 0);
+    lv_obj_set_style_bg_opa(s_night, LV_OPA_COVER, 0);
+    lv_obj_set_scrollable(s_night, false);
+    lv_obj_set_clickable(s_night, true);
+    lv_obj_add_event_cb(s_night, on_night_clicked, LV_EVENT_CLICKED, NULL);
+    s_night_clock = lv_label_create(s_night);
+    lv_obj_set_style_text_font(s_night_clock, FNT(bn150), 0);
+    lv_obj_set_style_text_color(s_night_clock, lv_color_white(), 0);
+    lv_obj_set_style_text_opa(s_night_clock, 56, 0); /* rgba(255,255,255,0.22), as the 10.1" */
+    lv_label_set_text(s_night_clock, "");
+    lv_obj_center(s_night_clock);
+    lv_obj_set_hidden(s_night_clock, true);
+    lv_obj_set_hidden(s_night, true);
 
     s_touch_at = now_ms();
     s_front = 0;
@@ -2070,10 +2121,57 @@ void ui_pointer(int x, int y, bool down)
     (void)down;
 }
 
+static void backlight(int pct)
+{
+    if (pct != s_backlight) {
+        s_backlight = pct;
+        p4_backlight_set(pct);
+    }
+}
+
+static void night_tick(const struct tm *tm, bool time_ok)
+{
+    wifi_setup_status_t st;
+    wifi_setup_status(&st);
+    bool setup = st.portal || !st.has_credentials || ui_wifi_dialog_open();
+    night_mode_tick(tm, time_ok, setup, &s_nm);
+
+    if (s_nm.overlay != s_night_overlay) {
+        s_night_overlay = s_nm.overlay;
+        lv_obj_set_hidden(s_night, !s_nm.overlay);
+    }
+    if (s_nm.dim_clock) {
+        char c[16];
+        if (time_ok && !s_nm.boot_dark) {
+            int h = tm->tm_hour;
+            snprintf(c, sizeof(c), "%d:%02d", h % 12 == 0 ? 12 : h % 12, tm->tm_min);
+        } else {
+            snprintf(c, sizeof(c), "--:--");
+        }
+        lv_label_set_text(s_night_clock, c);
+    }
+    lv_obj_set_hidden(s_night_clock, !s_nm.dim_clock);
+    backlight(s_nm.backlight);
+
+    /* Page rotation pauses while the screen is dark or shows the dim clock. */
+    if (s_nm.hold_slides != s_night_held) {
+        s_night_held = s_nm.hold_slides;
+        if (!s_nm.hold_slides) {
+            s_shown_at = now_ms(); /* the rotation starts again from here */
+        }
+    }
+}
+
 static void ui_tick_body(void)
 {
+    struct tm ntm;
+    bool time_ok = local_time(&ntm);
+    night_tick(&ntm, time_ok);
+
     int64_t now = now_ms();
-    if (s_paused) {
+    if (s_nm.hold_slides) {
+        s_shown_at = now;
+    } else if (s_paused) {
         if (now - s_touch_at >= RESUME_MS) {
             s_paused = false;
             show_page(PAGE_NOW);
