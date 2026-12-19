@@ -3,7 +3,8 @@
  *  - 7" JC1060P470C (jc1060p470): JD9165 over MIPI-DSI, GT911 touch, 1024x600.
  *    The JD9165 register table is in boards/jc1060p470/jd9165_init.inc.
  *  - 10.1" JC8012P4A1C (jc8012p4a1, WEATHER_BOARD_JC8012P4A1): JD9365 over
- *    MIPI-DSI, GSL3680 touch, 800x1280 native portrait (no rotation). The
+ *    MIPI-DSI, GSL3680 touch, 800x1280 portrait, turned 180 degrees (display
+ *    and touch) so the USB-C / power cable exits at the bottom. The
  *    JD9365 register table is in boards/jc8012p4a1/jd9365_init.inc.
  *
  * Both: PWM backlight on GPIO23, LVGL through esp_lvgl_port, Wi-Fi through the
@@ -66,7 +67,7 @@ __attribute__((constructor(101))) static void p4_cache_round_robin(void)
 #define BOARD_NAME "JC8012P4A1C (10.1in)"
 #define PANEL_NAME "JD9365"
 #define TOUCH_NAME "GSL3680"
-#define LCD_H_RES 800  /* native portrait, no rotation */
+#define LCD_H_RES 800  /* portrait, rotated 180 degrees */
 #define LCD_V_RES 1280
 #define LCD_RST_GPIO 27
 #define LCD_DSI_LANE_MBPS 840
@@ -249,8 +250,13 @@ static lv_display_t *display_start(void)
         .vres = LCD_V_RES,
         .monochrome = false,
 #ifdef WEATHER_BOARD_JC8012P4A1
-        /* Native portrait, exactly what galah renders: no rotation at all. */
-        .rotation = {.swap_xy = false, .mirror_x = false, .mirror_y = false},
+        /* Portrait 800x1280, as galah renders it, turned 180 degrees so the
+         * USB-C / power cable leaves at the bottom of the mounted frame.
+         * sw_rotate stays false, so esp_lvgl_port applies this as the panel's
+         * hardware MADCTL mirrors (JD9365 GS + SS bits) and LVGL keeps
+         * rotation 0: LVGL does not move touch points, the touch flags below
+         * do the matching 180 degree turn. */
+        .rotation = {.swap_xy = false, .mirror_x = true, .mirror_y = true},
         .color_format = LV_COLOR_FORMAT_RGB565,
         .flags = {.buff_dma = false, .buff_spiram = false, .sw_rotate = false},
 #else
@@ -305,12 +311,14 @@ static void touch_start(lv_display_t *disp)
         /* Raw GSL3680 output is portrait: X 0..800, Y 0..1280 (its config maps
          * the axes and swaps them back when reporting). The supplier's BSP sets
          * mirror_y = 1, but its LVGL display is also set up mirrored in X and Y
-         * (180 degrees). This firmware shows the panel unmirrored. Tested on
-         * the 10.1" panel: Y is right way up with mirror_y = 0 (with
-         * mirror_y = 1 a tap at the bottom was reported near the top), but X is
-         * mirrored left-to-right, so tapping Forget on the left triggered Keep
-         * on the right and vice versa. mirror_x = 1 corrects that. */
-        .flags = {.swap_xy = 0, .mirror_x = 1, .mirror_y = 0},
+         * (180 degrees). With the display unmirrored, the 10.1" panel was tested:
+         * Y is right way up with mirror_y = 0 (with mirror_y = 1 a tap at the
+         * bottom was reported near the top), but X is mirrored left-to-right, so
+         * tapping Forget on the left triggered Keep on the right and vice versa;
+         * mirror_x = 1 corrected that. The display is now turned 180 degrees
+         * (both MADCTL mirrors), so both touch axes are flipped again to match:
+         * mirror_x = 0, mirror_y = 1. */
+        .flags = {.swap_xy = 0, .mirror_x = 0, .mirror_y = 1},
     };
     esp_lcd_touch_handle_t tp = NULL;
     int64_t t0 = esp_timer_get_time();

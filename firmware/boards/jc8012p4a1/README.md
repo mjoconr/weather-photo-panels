@@ -28,8 +28,10 @@ the design and the browser preview; the server it talks to
 The spec, pin map and demo findings are in
 [../../../docs/JC8012P4A1C_I_W_Y-NOTES.md](../../../docs/JC8012P4A1C_I_W_Y-NOTES.md),
 read from the vendor pack; nothing has been built or flashed on this board yet.
-The design settles the orientation question that note left open: **portrait,
-native, no rotation**, matching galah's 800×1280 output.
+The design settles the orientation question that note left open: **portrait**,
+matching galah's 800×1280 output. The picture and touch are turned **180
+degrees** from the panel's native scan so the USB-C / power cable exits at the
+bottom of the mounted frame.
 
 What exists:
 
