@@ -36,8 +36,9 @@ What exists:
 - Shared ESP32-P4 code in `main/` (p4_main.c, Wi-Fi via the C6, galah photos,
   pairing, OTA, microSD), with `ui_10in.c` for this panel.
 - `jd9365_init.inc`: the "New Panel" JD9365 init table (see its header).
-- Drivers in `firmware/components/`: `esp_lcd_jd9365` (Apache-2.0) and
-  `esp_lcd_touch_gsl3680` (supplier code; part is GPL-2.0-or-later, see its README).
+- Drivers: `esp_lcd_jd9365` (Apache-2.0) in `firmware/components/`, and the
+  MIT-licensed `guition/esp_lcd_touch_gsl3680` touch driver from the ESP
+  Component Registry (pinned in `main/idf_component.yml`).
 - `sdkconfig.defaults`: as the 7-inch (QIO 16 MB flash, 32 MB PSRAM, C6 on SDIO slot 1).
 - `partitions.csv`: two 6 MB OTA app slots with rollback, nvs at 0x11000.
   The factory firmware's nvs was at 0xb000, so the first USB flash starts

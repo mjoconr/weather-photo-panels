@@ -12,7 +12,7 @@ endif()
 
 if(WEATHER_BOARD STREQUAL "jc1060p470" OR WEATHER_BOARD STREQUAL "jc8012p4a1")
     # ESP32-P4 boards. 7" jc1060p470: JD9165 over MIPI-DSI, GT911, ui_7in.c.
-    # 10.1" jc8012p4a1: JD9365 over MIPI-DSI, GSL3680 (components/), ui_10in.c,
+    # 10.1" jc8012p4a1: JD9365 over MIPI-DSI, GSL3680 (managed guition/esp_lcd_touch_gsl3680, MIT), ui_10in.c,
     # 800x1280 portrait photo frame. Both use LVGL through esp_lvgl_port.
     # Wi-Fi goes through the onboard ESP32-C6 (esp_wifi_remote + esp_hosted).
     # station.c, wifi_setup.c, wifi_portal.c and ui_wifi.c are shared with the

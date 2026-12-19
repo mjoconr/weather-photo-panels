@@ -22,3 +22,9 @@ dependencies:
   # cJSON left ESP-IDF in 6.0, so every board needs the managed component.
   espressif/cjson:
     version: "^1.7"
+  # 10.1" jc8012p4a1: MIT-licensed GSL3680 touch driver from the registry
+  # (replaces the vendored GPL components/esp_lcd_touch_gsl3680).
+  guition/esp_lcd_touch_gsl3680:
+    version: "==0.1.0"
+    rules:
+      - if: "target == esp32p4"

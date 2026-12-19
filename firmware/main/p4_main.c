@@ -25,10 +25,8 @@
 #ifdef WEATHER_BOARD_JC8012P4A1
 #include "esp_lcd_jd9365.h"
 #include "esp_lcd_touch.h"
-/* From components/esp_lcd_touch_gsl3680. Its header also defines the chip's
- * firmware table as a static array, so it is included only by the driver. */
-esp_err_t esp_lcd_touch_new_i2c_gsl3680(esp_lcd_panel_io_handle_t io, const esp_lcd_touch_config_t *config,
-                                        esp_lcd_touch_handle_t *out_touch);
+/* From the managed guition/esp_lcd_touch_gsl3680 component (MIT). */
+#include "esp_lcd_touch_gsl3680.h"
 #define GSL3680_I2C_ADDR 0x40
 #else
 #include "esp_lcd_jd9165.h"
