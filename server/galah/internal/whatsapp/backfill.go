@@ -48,9 +48,10 @@ var devicePropsOnce sync.Once
 // the props are part of the registration payload.
 func requestFullHistory() {
 	devicePropsOnce.Do(func() {
+		wastore.SetOSInfo("Linux", [3]uint32{6, 1, 0})
 		dp := wastore.DeviceProps
 		dp.RequireFullSync = proto.Bool(true)
-		dp.PlatformType = waCompanionReg.DeviceProps_DESKTOP.Enum() // phones only offer full history to desktop-class companions
+		dp.PlatformType = waCompanionReg.DeviceProps_CHROME.Enum() // appear as Chrome on Linux in Linked Devices
 		if dp.HistorySyncConfig == nil {
 			dp.HistorySyncConfig = &waCompanionReg.DeviceProps_HistorySyncConfig{}
 		}
