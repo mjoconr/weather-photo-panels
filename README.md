@@ -17,7 +17,7 @@ station display, WeeWX display, ESP32 photo frame.
 | [weather-sources/](weather-sources/README.md) | The JSON the panels read (`display.json`, `forecast.json`), plus WeeWX and Open-Meteo sources | working |
 | [server/galah/](server/galah/README.md) | A small Go server that collects family photos from WhatsApp groups or manual upload and serves them to a frame | builds and passes its tests. Not yet used by any panel firmware |
 | [preview/](preview/README.md) | Browser previews of all three panels (4.3″ console, 7″ console, 10.1″ photo frame) against live data, on your computer | working |
-| [hardware/](hardware/README.md) | 3D case files for the 4.3″ panel, supplier mechanical drawings, sensor datasheets | 4.3″ case only |
+| [hardware/](hardware/README.md) | Supplier mechanical drawings and sensor datasheets | reference files |
 | [docs/](docs/README.md) | Project notes: design decisions, display bring-up, board findings | notes, not a manual |
 
 ## Supported boards
@@ -82,7 +82,7 @@ firmware/                ESP-IDF project (main/, components/, scripts/, tools/)
 weather-sources/         JSON contract, WeeWX skin, Open-Meteo example
 server/galah/            Go photo-frame server (WhatsApp ingest, 800x1280 JPEG API)
 preview/                 browser previews: serve.py + console/ (4.3in), panel7/ (7in), panel10/ (10.1in)
-hardware/                cases/, mechanical/ (supplier files), sensors/
+hardware/                mechanical/ (supplier files), sensors/
 docs/                    design notes and supplier material
 ```
 
