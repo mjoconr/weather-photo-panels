@@ -278,6 +278,11 @@ static bool s_photo_fallback = true;
 static const void *s_photo_src;
 static int64_t s_photo_at;         /* when the photo on screen was loaded */
 static bool s_want_next;           /* tap: next photo */
+static const char *s_change_why;   /* why the next photo load was asked for */
+static int64_t s_press_at = -1;     /* when the screen was last pressed */
+static int64_t s_tap_at = -100000;  /* last accepted tap */
+#define TAP_MIN_PRESS_MS 40        /* shorter presses are touch glitches */
+#define TAP_GUARD_MS 2000          /* ignore taps this soon after a photo change or tap */
 static int64_t s_load_fail_at = -100000; /* first photo failed: retry every 5 s */
 
 static lv_obj_t *s_cap, *s_cap_title, *s_cap_who;
@@ -520,6 +525,10 @@ static void show_photo(int kind)
         return;
     }
     s_kind = kind;
+    ESP_LOGI(TAG, "photo change (%s): %s -> %s",
+             first ? "start" : (s_change_why ? s_change_why : (fallback || s_photo_fallback ? "fallback" : "timer")),
+             first ? "none" : (s_photo_fallback ? "fallback" : "galah"), fallback ? "fallback" : "galah");
+    s_change_why = NULL;
     s_photo_fallback = fallback;
     s_photo_src = s_slot[n].src;
     s_photo_at = now_ms();
@@ -692,16 +701,35 @@ static void wifi_touch_poll(void)
     ui_wifi_tick();
 }
 
+static void on_screen_pressed(lv_event_t *e)
+{
+    (void)e;
+    s_press_at = now_ms();
+}
+
 static void on_screen_clicked(lv_event_t *e)
 {
     (void)e;
     if (s_wifi_owned || s_blackout) {
         return;
     }
+    int64_t now = now_ms();
+    if (s_press_at >= 0 && now - s_press_at < TAP_MIN_PRESS_MS) {
+        ESP_LOGI(TAG, "tap ignored: press only %d ms (glitch)", (int)(now - s_press_at));
+        return;
+    }
+    int64_t since_photo = now - s_photo_at, since_tap = now - s_tap_at;
+    if ((s_kind >= 0 && since_photo < TAP_GUARD_MS) || since_tap < TAP_GUARD_MS) {
+        ESP_LOGI(TAG, "tap ignored: %d ms after the last photo change, %d ms after the last tap",
+                 (int)since_photo, (int)since_tap);
+        return;
+    }
+    s_tap_at = now;
     if (s_nm.state == NIGHT_MODE_NIGHT_READ) {
         night_mode_on_tap(); /* keep the night-read view up */
     }
     ESP_LOGI(TAG, "tap: next photo");
+    s_change_why = "tap";
     s_want_next = true;
 }
 
@@ -727,6 +755,7 @@ void ui_init(void)
     lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
     lv_obj_set_scrollable(scr, false);
+    lv_obj_add_event_cb(scr, on_screen_pressed, LV_EVENT_PRESSED, NULL);
     lv_obj_add_event_cb(scr, on_screen_clicked, LV_EVENT_CLICKED, NULL);
 
     /* Photos (children 0 and 1) and the crossfade picture (2). */
@@ -891,8 +920,10 @@ static void ui_tick_body(void)
         int kind = s_kind < 0 ? s_next_kind : s_kind;
         bool next = s_want_next || (s_photo_fallback && s_kind >= 0 && now_ms() - s_photo_at >= SLIDE_MS);
         if (next && !s_fading && s_fade_pending < 0) {
+            bool tapped = s_want_next;
             s_want_next = false;
             if (s_photo_fallback) {
+                s_change_why = tapped ? "tap" : "timer";
                 s_next_kind = (kind + 1) % PHOTO_COUNT; /* the fallbacks take turns by kind */
                 kind = s_next_kind;
             } else {

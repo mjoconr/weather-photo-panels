@@ -67,11 +67,13 @@
 
 static const char *TAG = "photo_galah";
 
-#define MAX_LIST 200
+/* photos.json is asked for with limit=MAX_LIST; galah allows up to 1000
+ * (server maxLimit). The list, the skip list and the bucket live in PSRAM. */
+#define MAX_LIST 1000
 #define ID_MAX 65
 #define CACHE_N 4
 #define JPEG_MAX (2 * 1024 * 1024)
-#define LIST_MAX (256 * 1024)
+#define LIST_MAX (2 * 1024 * 1024) /* photos.json body; ~300-600 bytes per photo */
 #define REFRESH_MS (10 * 60 * 1000)
 #define RETRY_MS (60 * 1000)
 #define POLL_MS 2000               /* how often the task looks for a new request */
@@ -113,6 +115,7 @@ static bool s_want_known;
 static int s_want_cond = PM_COND_UNKNOWN;
 static int s_want_dp = PM_MIDDAY;
 static bool s_rotate;            /* time to move to the next photo of the bucket */
+static const char *s_rotate_why = "timer"; /* why s_rotate was set: timer, tap or list-drop */
 static char s_cur_id[ID_MAX];    /* photo handed to the UI last ("" = none) */
 static int64_t s_cur_at;         /* when the shown photo last changed */
 static bool s_pending_valid;     /* the task chose a photo the UI has not taken yet */
@@ -413,6 +416,72 @@ static bool sd_write_atomic(const char *dir, const char *name, const uint8_t *da
     return ok;
 }
 
+/* A bare photo ID as galah makes them: exactly 16 hex characters. Older
+ * firmware saved photos under this name, without ".jpg". */
+static bool hex16_name(const char *name)
+{
+    if (strlen(name) != 16) {
+        return false;
+    }
+    for (int i = 0; i < 16; ++i) {
+        char c = name[i];
+        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F'))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/* Migrate photos saved without ".jpg" by older firmware: rename <id> to
+ * <id>.jpg, or delete <id> when <id>.jpg already exists. Caller holds
+ * s_sd_lock and is inside sd_enter(). */
+static void sd_cache_migrate(const char *dir)
+{
+    DIR *d = opendir(dir);
+    if (d == NULL) {
+        return;
+    }
+    char (*bare)[20] = NULL;
+    int n = 0, cap = 0;
+    struct dirent *e;
+    while ((e = readdir(d)) != NULL) {
+        if (!hex16_name(e->d_name)) {
+            continue;
+        }
+        if (n == cap) {
+            int ncap = cap ? cap * 2 : 32;
+            char (*nb)[20] = ps_alloc((size_t)ncap * 20);
+            if (nb == NULL) {
+                break;
+            }
+            if (bare != NULL) {
+                memcpy(nb, bare, (size_t)n * 20);
+                free(bare);
+            }
+            bare = nb;
+            cap = ncap;
+        }
+        snprintf(bare[n++], 20, "%s", e->d_name);
+    }
+    closedir(d);
+    int moved = 0, dropped = 0;
+    for (int i = 0; i < n; ++i) {
+        char src[SD_PATH_MAX + 32], dst[SD_PATH_MAX + 32];
+        struct stat st;
+        snprintf(src, sizeof(src), "%s/%s", dir, bare[i]);
+        snprintf(dst, sizeof(dst), "%s/%s.jpg", dir, bare[i]);
+        if (stat(dst, &st) == 0) {
+            dropped += unlink(src) == 0;
+        } else {
+            moved += rename(src, dst) == 0;
+        }
+    }
+    free(bare);
+    if (n > 0) {
+        ESP_LOGI(TAG, "sd cache: migrated %d photos saved without .jpg, removed %d duplicates", moved, dropped);
+    }
+}
+
 /* Count the cached photos (startup). */
 static void sd_cache_scan(void)
 {
@@ -421,6 +490,7 @@ static void sd_cache_scan(void)
     xSemaphoreTake(s_sd_lock, portMAX_DELAY);
     int count = 0;
     if (sd_cache_dir(dir, sizeof(dir))) {
+        sd_cache_migrate(dir);
         DIR *d = opendir(dir);
         struct dirent *e;
         while (d != NULL && (e = readdir(d)) != NULL) {
@@ -479,18 +549,35 @@ static void sd_cache_save(const char *id, const uint8_t *jpeg, size_t len)
     sd_enter();
     xSemaphoreTake(s_sd_lock, portMAX_DELAY);
     if (sd_cache_dir(dir, sizeof(dir)) && sd_cache_path(id, ".jpg", path, sizeof(path))) {
-        bool existed = stat(path, &st) == 0;
-        if (sd_write_atomic(dir, id, jpeg, len)) {
-            if (!existed) {
-                s_sd_count++;
-            }
-            ESP_LOGI(TAG, "sd cache saved: %s (%u bytes)", id, (unsigned)len);
+        char name[ID_MAX + 8];
+        snprintf(name, sizeof(name), "%s.jpg", id);
+        if (stat(path, &st) == 0) {
+            /* Already on the card: never rewrite it (saves flash wear). */
+        } else if (sd_write_atomic(dir, name, jpeg, len)) {
+            s_sd_count++;
+            ESP_LOGI(TAG, "sd cache saved: %s (%u bytes)", name, (unsigned)len);
         } else {
             ESP_LOGW(TAG, "sd cache: cannot save %s (card full, removed or read-only?)", id);
         }
     }
     xSemaphoreGive(s_sd_lock);
     sd_leave();
+}
+
+/* True when <id>.jpg is on the card. */
+static bool sd_cache_has(const char *id)
+{
+    char path[SD_PATH_MAX + ID_MAX + 8];
+    struct stat st;
+    bool has = false;
+    sd_enter();
+    xSemaphoreTake(s_sd_lock, portMAX_DELAY);
+    if (sd_cache_path(id, ".jpg", path, sizeof(path))) {
+        has = stat(path, &st) == 0;
+    }
+    xSemaphoreGive(s_sd_lock);
+    sd_leave();
+    return has;
 }
 
 static void sd_index_save(const uint8_t *body, size_t len)
@@ -515,13 +602,16 @@ static bool id_in_list(const entry_t *list, int n, const char *id)
     return false;
 }
 
-/* Delete cached photos whose ID is not in list (and stale *.tmp files). */
+/* Delete cached photos whose ID is not in list (and stale *.tmp files).
+ * Photos still saved without ".jpg" are migrated when listed, deleted when
+ * not. */
 static void sd_cache_prune(const entry_t *list, int n)
 {
     char dir[SD_PATH_MAX];
     sd_enter();
     xSemaphoreTake(s_sd_lock, portMAX_DELAY);
     if (sd_cache_dir(dir, sizeof(dir))) {
+        sd_cache_migrate(dir); /* the card may have been inserted after startup */
         DIR *d = opendir(dir);
         int pruned = 0, kept = 0;
         struct dirent *e;
@@ -530,20 +620,34 @@ static void sd_cache_prune(const entry_t *list, int n)
             size_t l = strlen(name);
             bool tmp = l > 4 && strcasecmp(name + l - 4, ".tmp") == 0;
             bool jpg = l > 4 && strcasecmp(name + l - 4, ".jpg") == 0;
-            if (name[0] == '.' || (!tmp && !jpg)) {
+            bool bare = !tmp && !jpg && hex16_name(name);
+            if (name[0] == '.' || (!tmp && !jpg && !bare)) {
                 continue;
             }
             bool drop = tmp;
-            if (jpg) {
-                char id[ID_MAX + 8] = "";
-                if (l - 4 < sizeof(id)) {
-                    memcpy(id, name, l - 4);
-                    id[l - 4] = 0;
-                }
-                drop = !id_in_list(list, n, id);
-            }
             char path[SD_PATH_MAX + 300];
             snprintf(path, sizeof(path), "%s/%s", dir, name);
+            if (jpg || bare) {
+                char id[ID_MAX + 8] = "";
+                size_t il = bare ? l : l - 4;
+                if (il < sizeof(id)) {
+                    memcpy(id, name, il);
+                    id[il] = 0;
+                }
+                bool listed = id_in_list(list, n, id);
+                drop = !listed;
+                if (bare && listed) {
+                    char dst[SD_PATH_MAX + 300];
+                    struct stat st;
+                    snprintf(dst, sizeof(dst), "%s/%s.jpg", dir, id);
+                    if (stat(dst, &st) == 0 || rename(path, dst) != 0) {
+                        drop = true; /* duplicate, or cannot rename */
+                    } else {
+                        kept++; /* now <id>.jpg */
+                        continue;
+                    }
+                }
+            }
             if (drop) {
                 if (unlink(path) == 0 && jpg) {
                     pruned++;
@@ -584,6 +688,7 @@ static bool drop_unlisted_slots(void)
     }
     if (cur_gone || (s_list_n == 0 && s_cur_id[0])) {
         s_rotate = true; /* move on at once */
+        s_rotate_why = "list-drop";
     }
     return cur_gone;
 }
@@ -848,6 +953,25 @@ static void log_choice(const char *id, int level)
     }
 }
 
+/* RAM prefetch, bounded: only the photo that follows position pos in the
+ * bucket (skipping unavailable ones). If it is already in RAM, nothing is
+ * fetched. Looking further for any photo missing from RAM would, with more
+ * than CACHE_N photos, evict and refetch in an endless circle. Caller holds
+ * s_lock. */
+static void prefetch_next(const int *bucket, int k, int pos, char *download_id)
+{
+    for (int j = 1; j < k; ++j) {
+        const char *nid = s_list[bucket[(pos + j) % k]].id;
+        if (unavailable(nid)) {
+            continue;
+        }
+        if (cache_slot_of(nid) < 0) {
+            snprintf(download_id, ID_MAX, "%s", nid);
+        }
+        return;
+    }
+}
+
 /* Decide which photo the UI should show next, and which bucket photo to
  * download next (prefetch). *notify: tell the UI to reload. */
 static void plan(char *download_id, bool *notify)
@@ -870,11 +994,15 @@ static void plan(char *download_id, bool *notify)
     const char *target = s_pending_valid ? s_pending_id : s_cur_id;
     int tpos = bucket_pos(bucket, k, target);
     bool change = false;
+    const char *why = s_rotate ? s_rotate_why : "list-drop";
     int start = 0; /* bucket position to search from */
     if (tpos < 0) {
         /* Nothing shown yet, or the shown photo is not in this bucket any
          * more (weather or daypart changed, list refreshed): pick at random. */
         change = true;
+        if (!(s_rotate && strcmp(s_rotate_why, "list-drop") == 0)) {
+            why = s_cur_id[0] ? "list-drop" : "start";
+        }
         start = (int)(esp_random() % (uint32_t)k);
     } else if (s_rotate && !s_pending_valid && k > 1) {
         change = true;
@@ -914,15 +1042,10 @@ static void plan(char *download_id, bool *notify)
             s_pending_valid = true;
             s_rotate = false;
             *notify = true;
+            ESP_LOGI(TAG, "photo change (%s): %s -> %s", why, s_cur_id[0] ? s_cur_id : "none", id);
             log_choice(id, level);
-            /* Prefetch the next photo of the bucket for the next rotation. */
-            for (int j = 1; j < k; ++j) {
-                const char *nid = s_list[bucket[(pick + j) % k]].id;
-                if (cache_slot_of(nid) < 0 && !unavailable(nid)) {
-                    snprintf(download_id, ID_MAX, "%s", nid);
-                    break;
-                }
-            }
+            /* Prefetch only the next photo of the bucket for the next rotation. */
+            prefetch_next(bucket, k, pick, download_id);
         } else if (prefetch >= 0) {
             snprintf(download_id, ID_MAX, "%s", s_list[bucket[prefetch]].id);
         } else {
@@ -933,13 +1056,7 @@ static void plan(char *download_id, bool *notify)
         if (tpos >= 0 && cache_slot_of(s_list[bucket[tpos]].id) < 0 && !unavailable(s_list[bucket[tpos]].id)) {
             snprintf(download_id, ID_MAX, "%s", s_list[bucket[tpos]].id);
         } else {
-            for (int j = 1; j < k; ++j) {
-                const char *nid = s_list[bucket[(tpos + j) % k]].id;
-                if (cache_slot_of(nid) < 0 && !unavailable(nid)) {
-                    snprintf(download_id, ID_MAX, "%s", nid);
-                    break;
-                }
-            }
+            prefetch_next(bucket, k, tpos, download_id);
         }
     }
     free(bucket);
@@ -1019,6 +1136,61 @@ static bool download(const char *id)
     return true;
 }
 
+/* Background SD caching: fetch one listed photo that is not yet on the card
+ * and store it there, without touching the RAM cache (so the photos on screen
+ * and prefetched are never evicted for it). Task only. */
+static void sd_fill_one(void)
+{
+    if (!photo_sd_mounted() || s_sd_paused || !wifi_setup_connected()) {
+        return;
+    }
+    char id[ID_MAX] = "";
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    int n = s_list_n;
+    xSemaphoreGive(s_lock);
+    for (int i = 0; i < n; ++i) {
+        char cand[ID_MAX];
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+        if (i >= s_list_n) {
+            xSemaphoreGive(s_lock);
+            break;
+        }
+        snprintf(cand, sizeof(cand), "%s", s_list[i].id);
+        bool skip = unavailable(cand) || cache_slot_of(cand) >= 0;
+        xSemaphoreGive(s_lock);
+        if (skip || sd_cache_has(cand)) {
+            continue;
+        }
+        snprintf(id, sizeof(id), "%s", cand);
+        break;
+    }
+    if (id[0] == 0) {
+        return;
+    }
+    char url[280];
+    uint8_t *jpeg = NULL;
+    snprintf(url, sizeof(url), "%s/api/v1/photos/%s.jpg?size=%dx%d", s_base, id, PHOTO_W, PHOTO_H);
+    int len = http_get(url, &jpeg, JPEG_MAX);
+    if (len <= 0) {
+        return;
+    }
+    if (len < 4 || jpeg[0] != 0xff || jpeg[1] != 0xd8) {
+        free(jpeg);
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+        mark_failed(id);
+        xSemaphoreGive(s_lock);
+        return;
+    }
+    /* Still listed? A refresh meanwhile may have dropped it. */
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    bool listed = find_entry(id) >= 0;
+    xSemaphoreGive(s_lock);
+    if (listed) {
+        sd_cache_save(id, jpeg, (size_t)len);
+    }
+    free(jpeg);
+}
+
 /* The panel's photo condition (ui_photos.h) as a matcher condition. */
 static int cond_from_req(const photo_req_t *req)
 {
@@ -1073,9 +1245,8 @@ static bool galah_get(const photo_req_t *req, photo_data_t *out)
     if (s_pending_valid) {
         slot = cache_slot_of(s_pending_id);
     }
-    if (s_list_n == 0 || (slot < 0 && s_cur_id[0] && find_entry(s_cur_id) < 0)) {
-        /* galah lists no photos, or the shown one was hidden or removed and
-         * its replacement is not ready: the microSD or embedded samples. */
+    if (s_list_n == 0) {
+        /* galah lists no photos: the microSD or embedded samples. */
         xSemaphoreGive(s_lock);
         if (s_task) {
             xTaskNotifyGive(s_task);
@@ -1084,7 +1255,9 @@ static bool galah_get(const photo_req_t *req, photo_data_t *out)
     }
     if (slot < 0 && s_cur_id[0]) {
         /* Keep the current photo: either it still suits the request, or the
-         * next one is still downloading (no flash of a fallback meanwhile). */
+         * next one is still downloading (no flash of a fallback meanwhile).
+         * Also when a refresh hid or removed it: it stays on screen until
+         * its replacement is ready. */
         slot = cache_slot_of(s_cur_id);
     }
     if (slot >= 0) {
@@ -1149,6 +1322,7 @@ static void galah_task(void *arg)
         if (s_cur_id[0] && !s_pending_valid && !s_rotate &&
             esp_timer_get_time() - s_cur_at >= (int64_t)s_rotate_ms * 1000) {
             s_rotate = true; /* rotate within the bucket (every minute; the frame's slide time on the 10.1") */
+            s_rotate_why = "timer";
         }
         xSemaphoreGive(s_lock);
         xSemaphoreTake(s_lock, portMAX_DELAY);
@@ -1172,6 +1346,11 @@ static void galah_task(void *arg)
                 }
             }
         }
+        if (net_ok && dl[0] == 0) {
+            /* Nothing needed for the screen: cache at most one more photo on
+             * the card per poll cycle. Stops once every listed photo is there. */
+            sd_fill_one();
+        }
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(net_ok ? POLL_MS : RETRY_MS));
     }
 }
@@ -1184,6 +1363,7 @@ void photo_galah_next(void)
     xSemaphoreTake(s_lock, portMAX_DELAY);
     if (s_cur_id[0] && !s_pending_valid) {
         s_rotate = true;
+        s_rotate_why = "tap";
     }
     xSemaphoreGive(s_lock);
     if (s_task) {
