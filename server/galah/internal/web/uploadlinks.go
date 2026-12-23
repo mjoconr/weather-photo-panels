@@ -5,9 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"image"
-	"image/color"
-	"image/png"
 	"math"
 	"mime"
 	"mime/multipart"
@@ -491,12 +488,6 @@ func linkProblem(err error) string {
 
 // ---- assets ----
 
-var (
-	phoneOnce sync.Once
-	icon180   []byte
-	icon512   []byte
-)
-
 func (s *Server) phoneAsset(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	name := r.PathValue("file")
@@ -507,13 +498,8 @@ func (s *Server) phoneAsset(w http.ResponseWriter, r *http.Request) {
 		ctype, body = "text/css; charset=utf-8", []byte(phoneCSS)
 	case "phone.js":
 		ctype, body = "text/javascript; charset=utf-8", []byte(phoneJS)
-	case "icon-180.png", "icon-512.png":
-		phoneOnce.Do(func() { icon180, icon512 = drawIcon(180), drawIcon(512) })
-		ctype = "image/png"
-		body = icon180
-		if name == "icon-512.png" {
-			body = icon512
-		}
+	case "icon.svg", "icon-32.png", "icon-180.png", "icon-512.png", "favicon.ico":
+		ctype, body = iconFile(name)
 	default:
 		s.notFound(w, r)
 		return
@@ -525,48 +511,4 @@ func (s *Server) phoneAsset(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-cache")
 	}
 	_, _ = w.Write(body)
-}
-
-// drawIcon draws the home-screen icon: a warm photo card with a plus sign.
-func drawIcon(size int) []byte {
-	img := image.NewRGBA(image.Rect(0, 0, size, size))
-	f := float64(size)
-	bg := color.RGBA{0x2f, 0x6b, 0x45, 0xff}
-	card := color.RGBA{0xfb, 0xf6, 0xee, 0xff}
-	sun := color.RGBA{0xe8, 0xa3, 0x3d, 0xff}
-	hill := color.RGBA{0x7f, 0xb0, 0x8a, 0xff}
-	plus := color.RGBA{0xc0, 0x4a, 0x3a, 0xff}
-	for y := 0; y < size; y++ {
-		for x := 0; x < size; x++ {
-			img.Set(x, y, bg)
-		}
-	}
-	in := func(v, lo, hi float64) bool { return v >= lo*f && v < hi*f }
-	for y := 0; y < size; y++ {
-		for x := 0; x < size; x++ {
-			fx, fy := float64(x), float64(y)
-			if in(fx, 0.14, 0.86) && in(fy, 0.16, 0.78) {
-				c := card
-				dx, dy := fx/f-0.66, fy/f-0.32
-				if dx*dx+dy*dy < 0.07*0.07 {
-					c = sun
-				}
-				if fy/f > 0.62-0.25*math.Abs(math.Sin((fx/f)*4)) && fy/f > 0.45 {
-					c = hill
-				}
-				img.Set(x, y, c)
-			}
-			// plus badge bottom right
-			cx, cy, rr := 0.76*f, 0.74*f, 0.19*f
-			if (fx-cx)*(fx-cx)+(fy-cy)*(fy-cy) < rr*rr {
-				img.Set(x, y, card)
-				if (math.Abs(fx-cx) < 0.035*f && math.Abs(fy-cy) < 0.12*f) || (math.Abs(fy-cy) < 0.035*f && math.Abs(fx-cx) < 0.12*f) {
-					img.Set(x, y, plus)
-				}
-			}
-		}
-	}
-	var buf bytes.Buffer
-	_ = png.Encode(&buf, img)
-	return buf.Bytes()
 }

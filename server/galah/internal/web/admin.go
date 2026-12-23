@@ -164,7 +164,8 @@ func parseTemplates() (map[string]*template.Template, error) {
 // still pick up a new build.
 func assetVersion() string {
 	h := sha256.New()
-	for _, n := range []string{"static/admin.css", "static/admin.js", "static/upload.js"} {
+	for _, n := range []string{"static/admin.css", "static/admin.js", "static/upload.js",
+		"static/icon.svg", "static/icon-32.png", "static/icon-180.png", "static/icon-512.png", "static/favicon.ico"} {
 		b, _ := staticFS.ReadFile(n)
 		h.Write(b)
 	}
@@ -179,6 +180,17 @@ func (s *Server) static(w http.ResponseWriter, r *http.Request) {
 		ctype = "text/css; charset=utf-8"
 	case "admin.js", "upload.js":
 		ctype = "text/javascript; charset=utf-8"
+	case "icon.svg", "icon-32.png", "icon-180.png", "icon-512.png", "favicon.ico":
+		var b []byte
+		ctype, b = iconFile(name)
+		w.Header().Set("Content-Type", ctype)
+		if r.URL.Query().Get("v") == s.ver {
+			w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
+		_, _ = w.Write(b)
+		return
 	default:
 		s.notFound(w, r)
 		return

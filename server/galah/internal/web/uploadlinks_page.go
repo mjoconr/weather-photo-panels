@@ -26,7 +26,8 @@ var phoneTpl = template.Must(template.New("phone").Parse(`<!doctype html>
 <meta name="apple-mobile-web-app-title" content="Add photos">
 <meta name="theme-color" content="#2f6b45">
 <link rel="apple-touch-icon" href="/u/assets/icon-180.png">
-<link rel="icon" href="/u/assets/icon-180.png">
+<link rel="icon" href="/u/assets/icon.svg" type="image/svg+xml">
+<link rel="icon" href="/u/assets/favicon.ico" sizes="32x32">
 <link rel="manifest" href="{{.Manifest}}">
 <title>Add photos to {{.FeedName}}</title>
 ` + phoneStyle + `
@@ -77,6 +78,7 @@ var phoneTpl = template.Must(template.New("phone").Parse(`<!doctype html>
 var phoneNotFoundTpl = template.Must(template.New("nf").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer">
+<link rel="icon" href="/u/assets/icon.svg" type="image/svg+xml">
 <title>Link not found</title>` + phoneStyle + `</head>
 <body><main class="wrap"><header class="head"><h1>This link does not work</h1></header>
 <p class="hint">Please ask for a new upload link.</p></main></body></html>
@@ -85,6 +87,7 @@ var phoneNotFoundTpl = template.Must(template.New("nf").Parse(`<!doctype html>
 var phoneBusyTpl = template.Must(template.New("busy").Parse(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer">
+<link rel="icon" href="/u/assets/icon.svg" type="image/svg+xml">
 <title>Please wait</title>` + phoneStyle + `</head>
 <body><main class="wrap"><header class="head"><h1>Please wait a moment</h1></header>
 <p class="hint">{{.}}</p></main></body></html>
