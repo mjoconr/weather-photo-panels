@@ -48,6 +48,7 @@
 #include "galah_pair.h"
 #include "photo_galah.h"
 #include "photo_sd.h"
+#include "p4_sensors.h"
 #include "wifi_setup.h"
 #include "ui.h"
 
@@ -495,6 +496,14 @@ void app_main(void)
 
     lv_display_t *disp = display_start();
     touch_start(disp);
+
+#ifndef WEATHER_BOARD_JC8012P4A1
+    /* 7" CN3 sensor plug shares this bus: I2C scan plus BME280 / VEML6030 bench readings. */
+    i2c_master_bus_handle_t sensor_bus = NULL;
+    if (i2c_master_get_bus_handle(TOUCH_I2C_PORT, &sensor_bus) == ESP_OK) {
+        p4_sensors_start(sensor_bus);
+    }
+#endif
 
     if (lvgl_port_lock(0)) {
         lv_display_add_event_cb(disp, flush_start_cb, LV_EVENT_FLUSH_START, NULL);

@@ -33,6 +33,7 @@
 #include "esp_timer.h"
 #include "lvgl.h"
 #include "night_mode.h"
+#include "p4_sensors.h"
 #include "wifi_setup.h"
 #include "station.h"
 #include "ui.h"
@@ -139,6 +140,7 @@ static const void *s_photo_src;
 
 /* Now */
 static lv_obj_t *n_icon, *n_cond, *n_feels, *n_inside;
+static lv_obj_t *n_panel; /* local BME280 on CN3, shown only while it has a fresh reading */
 static vu_t n_temp;
 static lv_obj_t *n_k[4];
 static lv_obj_t *n_val[4], *n_unit[4], *n_trend;
@@ -1079,6 +1081,10 @@ static void build_now(lv_obj_t *page)
     n_feels = T(hero, FNT(r22), 22, 230);
     lv_obj_set_style_pad_top(n_feels, lv_obj_get_style_pad_top(n_feels, 0) + 4, 0);
     n_inside = T(hero, FNT(r20), 20, 217);
+    /* Same style as the WeeWX "Inside" line, directly under it. Hidden (and so
+     * left out of the column layout) unless the local BME280 reads fresh. */
+    n_panel = T(hero, FNT(r20), 20, 217);
+    lv_obj_set_hidden(n_panel, true);
 
     /* side: four rows in a 360 px column pinned to the right edge */
     lv_obj_t *gap = lv_obj_create(root);
@@ -1764,6 +1770,25 @@ static void update_outlook(const weather_t *wx)
     lv_obj_set_hidden(o_row, false);
 }
 
+/* Local BME280 indoor reading next to the WeeWX "Inside" line, for comparison.
+ * Without a fresh BME280 reading the line is hidden and the layout is exactly
+ * the old one. */
+static void update_panel_line(void)
+{
+    char b[64];
+    float t = 0, h = 0;
+    bool show = n_panel && p4_sensors_get_bme280(&t, &h, NULL);
+    if (show) {
+        snprintf(b, sizeof(b), "Panel %.1f\xC2\xB0 \xC2\xB7 %.0f%%", t, h);
+        if (strcmp(lv_label_get_text(n_panel), b) != 0) {
+            set_text(n_panel, b);
+        }
+    }
+    if (n_panel && lv_obj_is_hidden(n_panel) == show) {
+        lv_obj_set_hidden(n_panel, !show);
+    }
+}
+
 static void update_now(const weather_t *wx, scene_t scene, bool night)
 {
     char b[96], c[48], d[48];
@@ -1810,6 +1835,7 @@ static void update_now(const weather_t *wx, scene_t scene, bool night)
         b[0] = 0;
     }
     set_text(n_inside, b);
+    update_panel_line();
 
     /* side rows */
     put_f(b, sizeof(b), wx->out_hum, "%.0f");
@@ -2129,6 +2155,104 @@ static void backlight(int pct)
     }
 }
 
+/* VEML6030 auto-dimming (7" only). Used only while night_mode shows the day
+ * screen (NIGHT_MODE_DAY) and the light sensor has a fresh reading; the night
+ * blackout, dim clock, night read and dark boot keep night_mode's own levels,
+ * and without a fresh reading the backlight is exactly night_mode's.
+ *
+ * Curve, linear in log10(lux) between these points (never above bl_day):
+ *   <= 2 lux: 30 % (the night dim-clock level)   10 lux: 45 %   30 lux: 60 %
+ *   100 lux: 80 %    >= 250 lux: 100 %
+ * Smoothing: lux is low-pass filtered (about 6 s), the target must move at
+ * least 4 % from the current target before it changes (hysteresis), and the
+ * backlight walks toward the target by at most 1 % per 100 ms tick. */
+#define AUTO_FLOOR_PCT 30
+static const struct {
+    float log_lux;
+    float pct;
+} AUTO_CURVE[] = {
+    {0.30103f, 30.0f},  /* log10(2) */
+    {1.00000f, 45.0f},  /* log10(10) */
+    {1.47712f, 60.0f},  /* log10(30) */
+    {2.00000f, 80.0f},  /* log10(100) */
+    {2.39794f, 100.0f}, /* log10(250) */
+};
+
+static float s_lux_f = -1;       /* filtered lux, < 0: not primed */
+static float s_auto_target = -1; /* brightness target with hysteresis, < 0: none */
+static float s_auto_now = -1;    /* brightness being applied, < 0: none */
+static bool s_auto_on;
+static int s_auto_logged = -1;
+static int64_t s_auto_log_at;
+
+static int auto_curve(float lux)
+{
+    if (lux <= 2.0f) {
+        return AUTO_FLOOR_PCT;
+    }
+    float x = log10f(lux);
+    int n = (int)(sizeof(AUTO_CURVE) / sizeof(AUTO_CURVE[0]));
+    if (x >= AUTO_CURVE[n - 1].log_lux) {
+        return 100;
+    }
+    for (int i = 1; i < n; ++i) {
+        if (x <= AUTO_CURVE[i].log_lux) {
+            float f = (x - AUTO_CURVE[i - 1].log_lux) / (AUTO_CURVE[i].log_lux - AUTO_CURVE[i - 1].log_lux);
+            return (int)lroundf(AUTO_CURVE[i - 1].pct + f * (AUTO_CURVE[i].pct - AUTO_CURVE[i - 1].pct));
+        }
+    }
+    return 100;
+}
+
+static int auto_dim(int base)
+{
+    float lux;
+    if (s_nm.state != NIGHT_MODE_DAY || !p4_sensors_get_veml6030(&lux)) {
+        if (s_auto_on) {
+            ESP_LOGI("ui7", "auto-dim off (%s): backlight follows night mode",
+                     s_nm.state != NIGHT_MODE_DAY ? night_mode_state_name(s_nm.state) : "no fresh light reading");
+        }
+        s_auto_on = false;
+        s_lux_f = -1;
+        s_auto_target = -1;
+        s_auto_now = -1;
+        return base;
+    }
+    if (s_lux_f < 0) {
+        s_lux_f = lux;
+    } else {
+        s_lux_f += 0.02f * (lux - s_lux_f); /* 100 ms ticks: time constant about 5 s */
+    }
+    float want = (float)auto_curve(s_lux_f);
+    if (want > (float)base) {
+        want = (float)base; /* never brighter than the configured day level */
+    }
+    if (s_auto_target < 0 || fabsf(want - s_auto_target) >= 4.0f) {
+        s_auto_target = want;
+    }
+    if (s_auto_now < 0) {
+        s_auto_now = (float)base; /* start from the level on screen and glide */
+    }
+    if (s_auto_now < s_auto_target) {
+        s_auto_now = fminf(s_auto_now + 1.0f, s_auto_target);
+    } else if (s_auto_now > s_auto_target) {
+        s_auto_now = fmaxf(s_auto_now - 1.0f, s_auto_target);
+    }
+    int pct = (int)lroundf(s_auto_now);
+    int64_t now = now_ms();
+    if (!s_auto_on) {
+        s_auto_on = true;
+        ESP_LOGI("ui7", "auto-dim on: %.1f lux, backlight %d %%", lux, pct);
+        s_auto_logged = pct;
+        s_auto_log_at = now;
+    } else if (abs(pct - s_auto_logged) >= 5 && now - s_auto_log_at >= 10000) {
+        ESP_LOGI("ui7", "auto-dim: %.1f lux, backlight %d %%", lux, pct);
+        s_auto_logged = pct;
+        s_auto_log_at = now;
+    }
+    return pct;
+}
+
 static void night_tick(const struct tm *tm, bool time_ok)
 {
     wifi_setup_status_t st;
@@ -2151,7 +2275,7 @@ static void night_tick(const struct tm *tm, bool time_ok)
         lv_label_set_text(s_night_clock, c);
     }
     lv_obj_set_hidden(s_night_clock, !s_nm.dim_clock);
-    backlight(s_nm.backlight);
+    backlight(auto_dim(s_nm.backlight));
 
     /* Page rotation pauses while the screen is dark or shows the dim clock. */
     if (s_nm.hold_slides != s_night_held) {
@@ -2167,6 +2291,7 @@ static void ui_tick_body(void)
     struct tm ntm;
     bool time_ok = local_time(&ntm);
     night_tick(&ntm, time_ok);
+    update_panel_line();
 
     int64_t now = now_ms();
     if (s_nm.hold_slides) {
