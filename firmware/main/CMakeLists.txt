@@ -43,12 +43,10 @@ if(WEATHER_BOARD STREQUAL "jc1060p470" OR WEATHER_BOARD STREQUAL "jc8012p4a1")
     else()
         set(P4_STATION "station.c")
     endif()
-    # LAN-only TCP log/dev console on port 2323, 7" only. WEATHER_DEV_CONSOLE=0
-    # in the environment leaves it out of a stable/family build.
-    set(P4_CONSOLE "")
-    if(NOT WEATHER_BOARD STREQUAL "jc8012p4a1")
-        set(P4_CONSOLE "tcp_console.c")
-    endif()
+    # LAN-only TCP log/dev console on port 2323. It is runtime-gated on galah
+    # serving the test channel; WEATHER_DEV_CONSOLE=0 leaves it out entirely
+    # for a stable/family build.
+    set(P4_CONSOLE "tcp_console.c")
     idf_component_register(SRCS "p4_main.c" "p4_sensors.c" ${P4_CONSOLE} ${P4_UI} "ui_photos.c" "photo_embedded.c" ${P4_STATION}
                                 "night_mode.c" "photo_sd.c" "photo_galah.c" "photo_match.c" "ota.c" "galah_pair.c" "moon.c" "wifi_setup.c" "wifi_portal.c" "ui_wifi.c" ${UI_FONTS}
                            INCLUDE_DIRS "."

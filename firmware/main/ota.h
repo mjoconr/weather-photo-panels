@@ -23,3 +23,8 @@ const char *ota_version(void);
  * configured channel straight away (installs only a newer version, as the
  * periodic check does). False when the update check is off. */
 bool ota_check_now(void);
+
+/* True only when galah's manifest last served this panel names the test
+ * channel. Starts false and stays false on stable (or before the first
+ * successful manifest), so runtime-only features can fail closed. */
+bool ota_channel_is_test(void);

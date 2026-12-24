@@ -1,4 +1,11 @@
-/* tcp_console.c: LAN-only TCP log and dev console on port 2323 (7" only).
+/* tcp_console.c: LAN-only TCP log and dev console on port 2323 for the P4
+ * panels.
+ *
+ * Channel gate (runtime, fails closed): the listener and any connected client
+ * exist only while galah's last successful manifest this panel fetched names
+ * the test channel (ota_channel_is_test). A panel on stable, or one that has
+ * not yet had a manifest, gets no listener on port 2323. Switching the panel
+ * to stable closes the listener at the next successful manifest.
  *
  * Dev-mode gate: the console is compiled in only when WEATHER_DEV_CONSOLE is
  * 1 (the default). Build a stable/family image without it by setting
@@ -17,8 +24,8 @@
  * connect the client gets a one-line banner, then the recent log tail, then
  * live logs (toggle with "log off" / "log on"). Lines typed by the client are
  * commands; see "help". Nothing here prints Wi-Fi credentials or tokens.
- * Tuning commands (gain, bl, floor, curve) change RAM only: a reboot returns
- * to the compiled defaults. */
+ * The 7"-only tuning commands (gain, bl, floor, curve) change RAM only: a
+ * reboot returns to the compiled defaults. */
 #include "tcp_console.h"
 
 #ifndef WEATHER_DEV_CONSOLE
@@ -47,7 +54,9 @@
 #include "freertos/task.h"
 #include "lwip/sockets.h"
 #include "ota.h"
+#ifndef WEATHER_BOARD_JC8012P4A1
 #include "p4_sensors.h"
+#endif
 #include "wifi_setup.h"
 
 #define TCP_CONSOLE_PORT 2323
@@ -58,6 +67,7 @@
 
 static const char *TAG = "tcpcon";
 
+#ifndef WEATHER_BOARD_JC8012P4A1
 extern int ui_7in_backlight_pct(void);
 extern bool ui_7in_auto_dim_active(void);
 extern int ui_7in_backlight_override(void);
@@ -67,6 +77,7 @@ extern void ui_7in_set_floor(int pct);
 extern void ui_7in_get_curve(float lux[5], int pct[5]);
 extern bool ui_7in_set_curve(const float lux[5], const int pct[5]);
 extern void ui_7in_reset_curve(void);
+#endif
 
 /* ---- log ring ---- */
 
@@ -217,6 +228,7 @@ static bool peer_is_lan(const struct sockaddr_in *peer)
 
 /* ---- commands ---- */
 
+#ifndef WEATHER_BOARD_JC8012P4A1
 static void cmd_sensors(void)
 {
     float t, h, p, lux;
@@ -250,6 +262,7 @@ static void cmd_sensors(void)
         queue_fmt("backlight: %d %%, auto-dim %s%s\r\n", bl, ui_7in_auto_dim_active() ? "on" : "off", extra);
     }
 }
+#endif /* !WEATHER_BOARD_JC8012P4A1 */
 
 static void cmd_status(void)
 {
@@ -281,6 +294,7 @@ static void cmd_status(void)
               (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
 }
 
+#ifndef WEATHER_BOARD_JC8012P4A1
 static void cmd_curve_print(void)
 {
     float lux[5];
@@ -295,6 +309,7 @@ static void cmd_curve_print(void)
     }
     queue_fmt("\r\nfloor: %d %%\r\n", ui_7in_get_floor());
 }
+#endif
 
 static bool parse_int(const char *s, int *out)
 {
@@ -310,6 +325,7 @@ static bool parse_int(const char *s, int *out)
     return true;
 }
 
+#ifndef WEATHER_BOARD_JC8012P4A1
 static bool parse_float(const char *s, float *out)
 {
     if (!s || !*s) {
@@ -323,6 +339,7 @@ static bool parse_float(const char *s, float *out)
     *out = v;
     return true;
 }
+#endif
 
 /* Splits a line into words in place; returns the count (max max). */
 static int split(char *line, char *w[], int max)
@@ -347,9 +364,12 @@ static void handle_line(char *line)
     if (!strcasecmp(c, "help") || !strcmp(c, "?")) {
         queue_text("commands:\r\n"
                    "  help                 this list\r\n"
+#ifndef WEATHER_BOARD_JC8012P4A1
                    "  sensors              BME280, VEML6030 (raw, lux, gain, IT) and backlight\r\n"
+#endif
                    "  status               firmware, Wi-Fi IP and RSSI, uptime, free heap\r\n"
                    "  mem | uptime         same as status\r\n"
+#ifndef WEATHER_BOARD_JC8012P4A1
                    "  gain <g> [it <ms>]   VEML6030 gain 1/8|1/4|1|2, IT 25|50|100|200|400|800 ms\r\n"
                    "  it <ms>              VEML6030 integration time, keep gain\r\n"
                    "  bl <0-100|auto>      manual backlight override, or back to auto-dim\r\n"
@@ -357,15 +377,22 @@ static void handle_line(char *line)
                    "  curve                show the 5 (lux -> %) breakpoints and floor\r\n"
                    "  curve <l0> <p0> ... <l4> <p4>   set them (lux rising, 0 < lux, 0-100 %)\r\n"
                    "  curve reset          restore compiled breakpoints and floor\r\n"
+#endif
                    "  log <on|off>         live log streaming for this session\r\n"
                    "  ota                  check for a firmware update now (aliases: reload, update)\r\n"
                    "  reboot               restart the panel\r\n"
                    "  quit                 close this console (alias: exit)\r\n"
-                   "tuning (gain, it, bl, floor, curve) is RAM only and resets on reboot\r\n");
+#ifndef WEATHER_BOARD_JC8012P4A1
+                   "tuning (gain, it, bl, floor, curve) is RAM only and resets on reboot\r\n"
+#endif
+        );
+#ifndef WEATHER_BOARD_JC8012P4A1
     } else if (!strcasecmp(c, "sensors")) {
         cmd_sensors();
+#endif
     } else if (!strcasecmp(c, "status") || !strcasecmp(c, "mem") || !strcasecmp(c, "uptime")) {
         cmd_status();
+#ifndef WEATHER_BOARD_JC8012P4A1
     } else if (!strcasecmp(c, "gain") || !strcasecmp(c, "it")) {
         const char *g = NULL;
         int it = 0;
@@ -434,6 +461,7 @@ static void handle_line(char *line)
         } else {
             queue_text("usage: curve | curve reset | curve <l0> <p0> <l1> <p1> <l2> <p2> <l3> <p3> <l4> <p4>\r\n");
         }
+#endif
     } else if (!strcasecmp(c, "log")) {
         if (n == 2 && !strcasecmp(w[1], "on")) {
             s_pos = ring_head();
@@ -510,7 +538,11 @@ static void accept_client(int lfd)
     s_close_after_flush = false;
     s_reboot_after_flush = false;
     s_log_on = true;
+#ifdef WEATHER_BOARD_JC8012P4A1
+    queue_text("weather-panel TCP console (type 'help')\r\n");
+#else
     queue_text("weather-panel TCP console (type 'help' or 'sensors')\r\n");
+#endif
     uint32_t head = ring_head();
     s_pos = head > TAIL_ON_CONNECT ? head - TAIL_ON_CONNECT : 0;
 }
@@ -611,14 +643,35 @@ static void console_task(void *arg)
 {
     (void)arg;
     int lfd = -1;
+    bool was_enabled = false;
     for (;;) {
+        bool enabled = ota_channel_is_test();
+        if (!enabled) {
+            if (was_enabled) {
+                ESP_LOGI(TAG, "TCP console closed: firmware channel is not test");
+                was_enabled = false;
+            }
+            if (s_client >= 0) {
+                close_client();
+            }
+            if (lfd >= 0) {
+                close(lfd);
+                lfd = -1;
+            }
+            vTaskDelay(pdMS_TO_TICKS(250));
+            continue;
+        }
+        if (!was_enabled) {
+            was_enabled = true;
+            ESP_LOGI(TAG, "TCP console enabled on the test channel");
+        }
         if (lfd < 0) {
             lfd = open_listener();
             if (lfd < 0) {
                 vTaskDelay(pdMS_TO_TICKS(5000));
                 continue;
             }
-            ESP_LOGI(TAG, "TCP console listening on port %d (LAN peers only)", TCP_CONSOLE_PORT);
+            ESP_LOGI(TAG, "TCP console listening on port %d (LAN peers only, test channel)", TCP_CONSOLE_PORT);
         }
         fd_set rfds;
         FD_ZERO(&rfds);

@@ -92,6 +92,7 @@ static TaskHandle_t s_ota_task;
 static volatile bool s_ota_checking; /* the task is in (or heading for) its check loop */
 static char s_device[13];
 static char s_state[12] = "valid";
+static volatile bool s_channel_test; /* fail closed until galah names the test channel */
 
 const char *ota_version(void)
 {
@@ -211,6 +212,7 @@ typedef struct {
     char version[32];
     char url[256];
     char sha256[65];
+    char channel[16];
     int size;
 } manifest_t;
 
@@ -252,9 +254,11 @@ static int fetch_manifest(manifest_t *m)
             const cJSON *u = cJSON_GetObjectItemCaseSensitive(root, "url");
             const cJSON *h = cJSON_GetObjectItemCaseSensitive(root, "sha256");
             const cJSON *sz = cJSON_GetObjectItemCaseSensitive(root, "size");
+            const cJSON *ch = cJSON_GetObjectItemCaseSensitive(root, "channel");
             if (cJSON_IsString(v) && cJSON_IsString(u) && cJSON_IsString(h) && cJSON_IsNumber(sz) &&
                 strlen(h->valuestring) == 64 && sz->valuedouble > 0) {
                 snprintf(m->version, sizeof(m->version), "%s", v->valuestring);
+                snprintf(m->channel, sizeof(m->channel), "%s", cJSON_IsString(ch) ? ch->valuestring : "");
                 if (u->valuestring[0] == '/') {
                     snprintf(m->url, sizeof(m->url), "%s%s", s_base, u->valuestring);
                 } else {
@@ -263,6 +267,9 @@ static int fetch_manifest(manifest_t *m)
                 snprintf(m->sha256, sizeof(m->sha256), "%s", h->valuestring);
                 m->size = (int)sz->valuedouble;
                 ret = url_ok(m->url) ? 1 : -1;
+                if (ret == 1) {
+                    s_channel_test = strcmp(m->channel, "test") == 0;
+                }
             } else {
                 ESP_LOGW(TAG, "manifest: unexpected JSON");
             }
@@ -548,6 +555,11 @@ bool ota_check_now(void)
     }
     xTaskNotifyGive(s_ota_task);
     return true;
+}
+
+bool ota_channel_is_test(void)
+{
+    return s_channel_test;
 }
 
 void ota_start(void)
