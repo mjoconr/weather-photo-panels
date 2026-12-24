@@ -6,6 +6,7 @@
 
 #include "esp_event.h"
 #include "esp_log.h"
+#include "esp_mac.h"
 #include "esp_netif.h"
 #include "esp_random.h"
 #include "esp_timer.h"
@@ -37,6 +38,9 @@
 #endif
 #ifndef WEATHER_PANEL_WIFI_PASSWORD
 #define WEATHER_PANEL_WIFI_PASSWORD ""
+#endif
+#ifndef WEATHER_BOARD_ID
+#define WEATHER_BOARD_ID "weather-panel"
 #endif
 
 #ifndef CONFIG_WEATHER_WIFI_SETUP_BOOT_TIMEOUT_S
@@ -757,6 +761,31 @@ static void setup_task(void *arg)
     }
 }
 
+/* DHCP option 12 name the router shows in its lease/clients list. Include the
+ * board size and the last three bytes of the base MAC (the same suffix as the
+ * galah panel id), so two panels never claim the same name. */
+static void set_station_hostname(void)
+{
+    const char *prefix = "weather-panel";
+    if (strcmp(WEATHER_BOARD_ID, "jc1060p470") == 0) {
+        prefix = "weather-7in";
+    } else if (strcmp(WEATHER_BOARD_ID, "jc8012p4a1") == 0) {
+        prefix = "weather-10in";
+    } else if (strcmp(WEATHER_BOARD_ID, "jc4827w543") == 0) {
+        prefix = "weather-4in";
+    }
+    uint8_t mac[6] = {0};
+    esp_read_mac(mac, ESP_MAC_BASE);
+    char name[33];
+    snprintf(name, sizeof(name), "%s-%02x%02x%02x", prefix, mac[3], mac[4], mac[5]);
+    esp_err_t err = esp_netif_set_hostname(s_sta_netif, name);
+    if (err == ESP_OK) {
+        ESP_LOGI(TAG, "DHCP hostname %s", name);
+    } else {
+        ESP_LOGW(TAG, "DHCP hostname %s failed: %s", name, esp_err_to_name(err));
+    }
+}
+
 void wifi_setup_start(void)
 {
     if (s_started) {
@@ -781,6 +810,7 @@ void wifi_setup_start(void)
     ESP_ERROR_CHECK(esp_netif_init());
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     s_sta_netif = esp_netif_create_default_wifi_sta();
+    set_station_hostname();
 #if CONFIG_WEATHER_WIFI_SETUP
     s_ap_netif = esp_netif_create_default_wifi_ap();
 #endif
