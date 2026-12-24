@@ -18,3 +18,8 @@ void ota_ui_poll(void);
 
 /* The running firmware version (esp_app_desc_t.version). */
 const char *ota_version(void);
+
+/* Wake the update task now so it checks galah for newer firmware on the
+ * configured channel straight away (installs only a newer version, as the
+ * periodic check does). False when the update check is off. */
+bool ota_check_now(void);

@@ -4,6 +4,8 @@
 #pragma once
 
 #include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 
 #include "driver/i2c_master.h"
 
@@ -21,3 +23,18 @@ bool p4_sensors_get_bme280(float *temp_c, float *rh_pct, float *pressure_hpa);
 /* True when the VEML6030 was found and its latest reading is fresh (no more
  * than 3 failed reads in a row). lux may be NULL. Thread-safe. */
 bool p4_sensors_get_veml6030(float *lux);
+
+/* As p4_sensors_get_veml6030, also giving the raw ALS count. Pointers may be
+ * NULL. Thread-safe. */
+bool p4_sensors_get_veml6030_raw(uint16_t *raw, float *lux);
+
+/* Current VEML6030 gain ("1/8", "1/4", "1" or "2") and integration time in ms.
+ * False (outputs untouched) when the sensor was not found. */
+bool p4_sensors_get_veml6030_config(char *gain, size_t gain_len, int *it_ms);
+
+/* Dev tuning (TCP console): change the VEML6030 gain and/or integration time
+ * in RAM. gain: "1/8", "1/4", "1", "2", or NULL to keep the current gain.
+ * it_ms: 25, 50, 100, 200, 400, 800, or 0 to keep the current time. Writes
+ * ALS_CONF under the sensor lock; the next poll uses the matching lux/count.
+ * False on a bad value, absent sensor or I2C error. */
+bool p4_sensors_set_veml6030(const char *gain, int it_ms);

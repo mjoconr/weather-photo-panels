@@ -2160,9 +2160,10 @@ static void backlight(int pct)
  * blackout, dim clock, night read and dark boot keep night_mode's own levels,
  * and without a fresh reading the backlight is exactly night_mode's.
  *
- * Curve, linear in log10(lux) between these points (never above bl_day):
- *   <= 2 lux: 30 % (the night dim-clock level)   10 lux: 45 %   30 lux: 60 %
- *   100 lux: 80 %    >= 250 lux: 100 %
+ * Curve, linear in log10(lux) between these points (never above bl_day),
+ * tuned for the recessed chin aperture, which sees only a little room light:
+ *   <= 0.2 lux: 30 % (the night dim-clock level)   1 lux: 55 %   3 lux: 75 %
+ *   10 lux: 90 %    >= 30 lux: 100 %
  * Smoothing: lux is low-pass filtered (about 6 s), the target must move at
  * least 4 % from the current target before it changes (hysteresis), and the
  * backlight walks toward the target by at most 1 % per 100 ms tick. */
@@ -2170,13 +2171,32 @@ static void backlight(int pct)
 static const struct {
     float log_lux;
     float pct;
-} AUTO_CURVE[] = {
-    {0.30103f, 30.0f},  /* log10(2) */
-    {1.00000f, 45.0f},  /* log10(10) */
-    {1.47712f, 60.0f},  /* log10(30) */
-    {2.00000f, 80.0f},  /* log10(100) */
-    {2.39794f, 100.0f}, /* log10(250) */
+} AUTO_CURVE_DEFAULT[] = {
+    {-0.69897f, 30.0f}, /* log10(0.2) */
+    {0.00000f, 55.0f},  /* log10(1) */
+    {0.47712f, 75.0f},  /* log10(3) */
+    {1.00000f, 90.0f},  /* log10(10) */
+    {1.47712f, 100.0f}, /* log10(30) */
 };
+
+/* Live copies (RAM only) that the TCP dev console can tune; curve reset
+ * restores AUTO_CURVE_DEFAULT and the 30 % floor. Written from the console
+ * task, read from the UI tick: plain aligned words, so no lock is needed. */
+static struct {
+    float log_lux;
+    float pct;
+} AUTO_CURVE[5];
+static int s_floor = AUTO_FLOOR_PCT;
+static volatile int s_bl_override = -1; /* manual backlight %, -1 = auto */
+static bool s_curve_ready;
+
+static void curve_init(void)
+{
+    if (!s_curve_ready) {
+        memcpy(AUTO_CURVE, AUTO_CURVE_DEFAULT, sizeof(AUTO_CURVE));
+        s_curve_ready = true;
+    }
+}
 
 static float s_lux_f = -1;       /* filtered lux, < 0: not primed */
 static float s_auto_target = -1; /* brightness target with hysteresis, < 0: none */
@@ -2187,21 +2207,97 @@ static int64_t s_auto_log_at;
 
 static int auto_curve(float lux)
 {
-    if (lux <= 2.0f) {
-        return AUTO_FLOOR_PCT;
-    }
-    float x = log10f(lux);
+    curve_init();
     int n = (int)(sizeof(AUTO_CURVE) / sizeof(AUTO_CURVE[0]));
-    if (x >= AUTO_CURVE[n - 1].log_lux) {
-        return 100;
-    }
-    for (int i = 1; i < n; ++i) {
-        if (x <= AUTO_CURVE[i].log_lux) {
-            float f = (x - AUTO_CURVE[i - 1].log_lux) / (AUTO_CURVE[i].log_lux - AUTO_CURVE[i - 1].log_lux);
-            return (int)lroundf(AUTO_CURVE[i - 1].pct + f * (AUTO_CURVE[i].pct - AUTO_CURVE[i - 1].pct));
+    int pct = 100;
+    if (lux <= powf(10.0f, AUTO_CURVE[0].log_lux)) {
+        pct = (int)lroundf(AUTO_CURVE[0].pct);
+    } else {
+        float x = log10f(lux);
+        if (x < AUTO_CURVE[n - 1].log_lux) {
+            for (int i = 1; i < n; ++i) {
+                if (x <= AUTO_CURVE[i].log_lux) {
+                    float f = (x - AUTO_CURVE[i - 1].log_lux) / (AUTO_CURVE[i].log_lux - AUTO_CURVE[i - 1].log_lux);
+                    pct = (int)lroundf(AUTO_CURVE[i - 1].pct + f * (AUTO_CURVE[i].pct - AUTO_CURVE[i - 1].pct));
+                    break;
+                }
+            }
         }
     }
-    return 100;
+    return pct < s_floor ? s_floor : pct;
+}
+
+/* ---- TCP dev console getters/setters (tcp_console.c) ---- */
+
+int ui_7in_backlight_pct(void)
+{
+    return s_backlight;
+}
+
+bool ui_7in_auto_dim_active(void)
+{
+    return s_auto_on && s_bl_override < 0;
+}
+
+int ui_7in_backlight_override(void)
+{
+    return s_bl_override;
+}
+
+void ui_7in_set_backlight_override(int pct)
+{
+    s_bl_override = pct < 0 ? -1 : (pct > 100 ? 100 : pct);
+    ESP_LOGI("ui7", "console: backlight override %d", s_bl_override);
+}
+
+int ui_7in_get_floor(void)
+{
+    return s_floor;
+}
+
+void ui_7in_set_floor(int pct)
+{
+    s_floor = pct;
+    s_auto_target = -1; /* re-evaluate the target on the next tick */
+    ESP_LOGI("ui7", "console: auto-dim floor %d %%", pct);
+}
+
+void ui_7in_get_curve(float lux[5], int pct[5])
+{
+    curve_init();
+    for (int i = 0; i < 5; ++i) {
+        lux[i] = powf(10.0f, AUTO_CURVE[i].log_lux);
+        pct[i] = (int)lroundf(AUTO_CURVE[i].pct);
+    }
+}
+
+bool ui_7in_set_curve(const float lux[5], const int pct[5])
+{
+    for (int i = 0; i < 5; ++i) {
+        if (!(lux[i] > 0.0f) || pct[i] < 0 || pct[i] > 100) {
+            return false;
+        }
+        if (i > 0 && (lux[i] <= lux[i - 1] || pct[i] < pct[i - 1])) {
+            return false;
+        }
+    }
+    curve_init();
+    for (int i = 0; i < 5; ++i) {
+        AUTO_CURVE[i].log_lux = log10f(lux[i]);
+        AUTO_CURVE[i].pct = (float)pct[i];
+    }
+    s_auto_target = -1;
+    ESP_LOGI("ui7", "console: auto-dim curve changed");
+    return true;
+}
+
+void ui_7in_reset_curve(void)
+{
+    memcpy(AUTO_CURVE, AUTO_CURVE_DEFAULT, sizeof(AUTO_CURVE));
+    s_curve_ready = true;
+    s_floor = AUTO_FLOOR_PCT;
+    s_auto_target = -1;
+    ESP_LOGI("ui7", "console: auto-dim curve and floor reset");
 }
 
 static int auto_dim(int base)
@@ -2275,7 +2371,11 @@ static void night_tick(const struct tm *tm, bool time_ok)
         lv_label_set_text(s_night_clock, c);
     }
     lv_obj_set_hidden(s_night_clock, !s_nm.dim_clock);
-    backlight(auto_dim(s_nm.backlight));
+    int bl_pct = auto_dim(s_nm.backlight);
+    if (s_bl_override >= 0) {
+        bl_pct = s_bl_override; /* console "bl <pct>", until "bl auto" or reboot */
+    }
+    backlight(bl_pct);
 
     /* Page rotation pauses while the screen is dark or shows the dim clock. */
     if (s_nm.hold_slides != s_night_held) {

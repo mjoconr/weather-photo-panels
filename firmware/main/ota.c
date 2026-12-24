@@ -89,6 +89,7 @@ static volatile int s_percent = -1;
 static volatile int64_t s_note_until_us;
 static char s_base[160];
 static TaskHandle_t s_ota_task;
+static volatile bool s_ota_checking; /* the task is in (or heading for) its check loop */
 static char s_device[13];
 static char s_state[12] = "valid";
 
@@ -503,6 +504,7 @@ static void ota_task(void *arg)
         vTaskDelete(NULL);
         return;
     }
+    s_ota_checking = true;
     vTaskDelay(pdMS_TO_TICKS(OTA_FIRST_CHECK_MS));
     for (;;) {
         if (!wifi_setup_wait_connected(60000)) {
@@ -537,6 +539,15 @@ static void ota_token_changed(void)
     if (s_ota_task != NULL) {
         xTaskNotifyGive(s_ota_task);
     }
+}
+
+bool ota_check_now(void)
+{
+    if (s_ota_task == NULL || !s_ota_checking) {
+        return false;
+    }
+    xTaskNotifyGive(s_ota_task);
+    return true;
 }
 
 void ota_start(void)

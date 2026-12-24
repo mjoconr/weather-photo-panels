@@ -50,6 +50,9 @@
 #include "photo_sd.h"
 #include "p4_sensors.h"
 #include "wifi_setup.h"
+#ifndef WEATHER_BOARD_JC8012P4A1
+#include "tcp_console.h"
+#endif
 #include "ui.h"
 
 static const char *TAG = "weather_p4";
@@ -519,6 +522,9 @@ void app_main(void)
     galah_pair_start(); /* galah token and pairing, before its users */
     photo_galah_start();
     ota_start(); /* after Wi-Fi and NVS are up */
+#ifndef WEATHER_BOARD_JC8012P4A1
+    tcp_console_start(); /* LAN-only TCP log/dev console on port 2323 (dev builds) */
+#endif
     /* Both P4 panels start dark: ui_7in / ui_10in turn the backlight on through
      * night_mode once the time is known (or Wi-Fi setup needs the screen), so a
      * night restart stays black. */

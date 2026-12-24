@@ -13,8 +13,9 @@
  *
  * BME280: chip id 0xD0 must read 0x60. Forced mode, oversampling x1 on all
  * three, compensation with the Bosch integer formulas from the datasheet.
- * VEML6030: ALS_CONF (0x00) = 0x1000 (gain 1/8, IT 100 ms, power on), ALS
- * data at 0x04. Resolution 0.4608 lx/count for that setting. */
+ * VEML6030: ALS_CONF (0x00) = 0x0800 (gain 2x, IT 100 ms, power on), ALS
+ * data at 0x04. Resolution 0.0288 lx/count for that setting (range about
+ * 0-1887 lx), chosen for the recessed chin aperture, which sees little light. */
 #include "p4_sensors.h"
 
 #include <inttypes.h>
@@ -78,7 +79,7 @@ typedef struct {
     float a, b, c;
 } reading_t;
 static reading_t s_bme_r;  /* a: temp C, b: %RH, c: hPa */
-static reading_t s_veml_r; /* a: lux */
+static reading_t s_veml_r; /* a: lux, b: raw ALS count */
 
 static void publish(reading_t *r, bool ok, float a, float b, float c, const char *name, uint8_t addr)
 {
@@ -138,6 +139,18 @@ bool p4_sensors_get_bme280(float *temp_c, float *rh_pct, float *pressure_hpa)
 bool p4_sensors_get_veml6030(float *lux)
 {
     return fetch(&s_veml_r, lux, NULL, NULL);
+}
+
+bool p4_sensors_get_veml6030_raw(uint16_t *raw, float *lux)
+{
+    float r = 0;
+    if (!fetch(&s_veml_r, lux, &r, NULL)) {
+        return false;
+    }
+    if (raw) {
+        *raw = (uint16_t)r;
+    }
+    return true;
 }
 
 static esp_err_t add_dev(i2c_master_bus_handle_t bus, uint8_t addr, i2c_master_dev_handle_t *dev)
@@ -334,7 +347,103 @@ static bool bme280_read_log(bool verbose)
 /* ---- VEML6030 ---- */
 #define VEML6030_REG_CONF 0x00
 #define VEML6030_REG_ALS 0x04
-#define VEML6030_LUX_PER_COUNT 0.4608 /* gain 1/8, IT 100 ms */
+#define VEML6030_LUX_PER_COUNT 0.0288f /* gain 2x, IT 100 ms */
+
+/* Gain and integration time, RAM only (dev tuning via the TCP console).
+ * ALS_CONF: gain in bits 12:11 (00 = x1, 01 = x2, 10 = x1/8, 11 = x1/4),
+ * integration time in bits 9:6 (0000 100 ms, 0001 200, 0010 400, 0011 800,
+ * 1000 50, 1100 25). Datasheet: 0.0036 lx/count at gain 2x, 800 ms, so
+ * lx/count = 0.0288 * (2 / gain) * (100 / IT ms). Guarded by s_lock. */
+static const struct { const char *name; float gain; uint16_t bits; } VEML_GAINS[] = {
+    {"1/8", 0.125f, 0x1000}, {"1/4", 0.25f, 0x1800}, {"1", 1.0f, 0x0000}, {"2", 2.0f, 0x0800},
+};
+static const struct { int ms; uint16_t bits; } VEML_ITS[] = {
+    {25, 0x0300}, {50, 0x0200}, {100, 0x0000}, {200, 0x0040}, {400, 0x0080}, {800, 0x00C0},
+};
+static int s_veml_gain = 3; /* index into VEML_GAINS: 2x */
+static int s_veml_it = 2;   /* index into VEML_ITS: 100 ms */
+
+static float veml_lux_per_count(void)
+{
+    return VEML6030_LUX_PER_COUNT * (2.0f / VEML_GAINS[s_veml_gain].gain) * (100.0f / (float)VEML_ITS[s_veml_it].ms);
+}
+
+static esp_err_t veml_write_conf(void)
+{
+    uint16_t conf = VEML_GAINS[s_veml_gain].bits | VEML_ITS[s_veml_it].bits;
+    const uint8_t cfg[3] = {VEML6030_REG_CONF, (uint8_t)(conf & 0xff), (uint8_t)(conf >> 8)};
+    return i2c_master_transmit(s_veml, cfg, sizeof(cfg), XFER_MS);
+}
+
+bool p4_sensors_get_veml6030_config(char *gain, size_t gain_len, int *it_ms)
+{
+    if (!s_lock || !s_veml) {
+        return false;
+    }
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    if (gain && gain_len) {
+        snprintf(gain, gain_len, "%s", VEML_GAINS[s_veml_gain].name);
+    }
+    if (it_ms) {
+        *it_ms = VEML_ITS[s_veml_it].ms;
+    }
+    xSemaphoreGive(s_lock);
+    return true;
+}
+
+bool p4_sensors_set_veml6030(const char *gain, int it_ms)
+{
+    if (!s_lock || !s_veml) {
+        return false;
+    }
+    int g = -1, t = -1;
+    if (gain) {
+        for (size_t i = 0; i < sizeof(VEML_GAINS) / sizeof(VEML_GAINS[0]); ++i) {
+            if (strcmp(gain, VEML_GAINS[i].name) == 0) {
+                g = (int)i;
+            }
+        }
+        if (g < 0) {
+            return false;
+        }
+    }
+    if (it_ms != 0) {
+        for (size_t i = 0; i < sizeof(VEML_ITS) / sizeof(VEML_ITS[0]); ++i) {
+            if (it_ms == VEML_ITS[i].ms) {
+                t = (int)i;
+            }
+        }
+        if (t < 0) {
+            return false;
+        }
+    }
+    bool ok;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    int old_g = s_veml_gain, old_t = s_veml_it;
+    if (g >= 0) {
+        s_veml_gain = g;
+    }
+    if (t >= 0) {
+        s_veml_it = t;
+    }
+    ok = veml_write_conf() == ESP_OK;
+    if (!ok) {
+        s_veml_gain = old_g;
+        s_veml_it = old_t;
+    } else {
+        s_veml_r.valid = false; /* the old reading used the old scale */
+        s_veml_r.fails = 0;
+    }
+    float lpc = veml_lux_per_count();
+    int gi = s_veml_gain, ti = s_veml_it;
+    xSemaphoreGive(s_lock);
+    if (ok) {
+        ESP_LOGI(TAG, "veml6030: gain %s, IT %d ms, %.4f lux/count", VEML_GAINS[gi].name, VEML_ITS[ti].ms, lpc);
+    } else {
+        ESP_LOGW(TAG, "veml6030: config write failed");
+    }
+    return ok;
+}
 
 static bool veml6030_init(i2c_master_bus_handle_t bus)
 {
@@ -347,8 +456,8 @@ static bool veml6030_init(i2c_master_bus_handle_t bus)
         if (add_dev(bus, addrs[i], &dev) != ESP_OK) {
             continue;
         }
-        /* ALS_CONF word 0x1000, little-endian on the wire. */
-        const uint8_t cfg[3] = {VEML6030_REG_CONF, 0x00, 0x10};
+        /* ALS_CONF word 0x0800, little-endian on the wire. */
+        const uint8_t cfg[3] = {VEML6030_REG_CONF, 0x00, 0x08};
         esp_err_t err = i2c_master_transmit(dev, cfg, sizeof(cfg), XFER_MS);
         if (err != ESP_OK) {
             ESP_LOGW(TAG, "veml6030: config at 0x%02x failed (%s)", addrs[i], esp_err_to_name(err));
@@ -357,7 +466,7 @@ static bool veml6030_init(i2c_master_bus_handle_t bus)
         }
         s_veml = dev;
         s_veml_addr = addrs[i];
-        ESP_LOGI(TAG, "veml6030: found at 0x%02x, ALS_CONF 0x1000 (gain 1/8, 100 ms)", s_veml_addr);
+        ESP_LOGI(TAG, "veml6030: found at 0x%02x, ALS_CONF 0x0800 (gain 2x, 100 ms)", s_veml_addr);
         vTaskDelay(pdMS_TO_TICKS(150)); /* first integration after power-on */
         return true;
     }
@@ -371,7 +480,9 @@ static bool veml6030_read_log(bool verbose)
         return false;
     }
     uint8_t reg = VEML6030_REG_ALS, d[2] = {0};
+    xSemaphoreTake(s_lock, portMAX_DELAY); /* keep a console gain change out of a read */
     esp_err_t err = i2c_master_transmit_receive(s_veml, &reg, 1, d, sizeof(d), XFER_MS);
+    xSemaphoreGive(s_lock);
     if (err != ESP_OK) {
         if (s_veml_r.fails == 0) {
             ESP_LOGW(TAG, "veml6030: read at 0x%02x failed (%s)", s_veml_addr, esp_err_to_name(err));
@@ -380,9 +491,12 @@ static bool veml6030_read_log(bool verbose)
         return false;
     }
     uint16_t raw = le16(d);
-    publish(&s_veml_r, true, (float)(raw * VEML6030_LUX_PER_COUNT), 0, 0, "veml6030", s_veml_addr);
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    float lux = raw * veml_lux_per_count();
+    xSemaphoreGive(s_lock);
+    publish(&s_veml_r, true, lux, (float)raw, 0, "veml6030", s_veml_addr);
     if (verbose) {
-        ESP_LOGI(TAG, "veml6030 (0x%02x): ALS raw %u, %.1f lux", s_veml_addr, raw, raw * VEML6030_LUX_PER_COUNT);
+        ESP_LOGI(TAG, "veml6030 (0x%02x): ALS raw %u, %.1f lux", s_veml_addr, raw, lux);
     }
     return true;
 }

@@ -43,7 +43,13 @@ if(WEATHER_BOARD STREQUAL "jc1060p470" OR WEATHER_BOARD STREQUAL "jc8012p4a1")
     else()
         set(P4_STATION "station.c")
     endif()
-    idf_component_register(SRCS "p4_main.c" "p4_sensors.c" ${P4_UI} "ui_photos.c" "photo_embedded.c" ${P4_STATION}
+    # LAN-only TCP log/dev console on port 2323, 7" only. WEATHER_DEV_CONSOLE=0
+    # in the environment leaves it out of a stable/family build.
+    set(P4_CONSOLE "")
+    if(NOT WEATHER_BOARD STREQUAL "jc8012p4a1")
+        set(P4_CONSOLE "tcp_console.c")
+    endif()
+    idf_component_register(SRCS "p4_main.c" "p4_sensors.c" ${P4_CONSOLE} ${P4_UI} "ui_photos.c" "photo_embedded.c" ${P4_STATION}
                                 "night_mode.c" "photo_sd.c" "photo_galah.c" "photo_match.c" "ota.c" "galah_pair.c" "moon.c" "wifi_setup.c" "wifi_portal.c" "ui_wifi.c" ${UI_FONTS}
                            INCLUDE_DIRS "."
                            PRIV_INCLUDE_DIRS "../boards/${WEATHER_BOARD}"
@@ -83,4 +89,8 @@ endif()
 target_compile_definitions(${COMPONENT_LIB} PRIVATE WEATHER_BOARD_ID="${WEATHER_BOARD}")
 if("$ENV{WEATHER_OTA_FAIL_HEALTH}" STREQUAL "1")
     target_compile_definitions(${COMPONENT_LIB} PRIVATE WEATHER_OTA_FAIL_HEALTH)
+endif()
+
+if(DEFINED ENV{WEATHER_DEV_CONSOLE})
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE WEATHER_DEV_CONSOLE=$ENV{WEATHER_DEV_CONSOLE})
 endif()
