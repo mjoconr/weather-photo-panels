@@ -153,10 +153,34 @@ static vu_t t_v[6];
 /* Today page, last cell: the Sun tile shows the moon from dusk to dawn
  * (moon.c; see moon_visible()). */
 #define MOON7_PX 72
+#define MOON_NOW_PX 120
+#define MOON_OUTLOOK_PX 74
 static lv_obj_t *t_moon_icon;
 static uint8_t *t_moon_px; /* ARGB8888, PSRAM */
 static lv_image_dsc_t t_moon_dsc;
 static float t_moon_drawn = -1;
+static uint8_t *n_moon_px, *o_moon_px; /* hero and Next 12 h clear-night icons */
+static lv_image_dsc_t n_moon_dsc, o_moon_dsc;
+static float n_moon_drawn = -1, o_moon_drawn = -1;
+
+/* Paint a phase image only when the phase has moved enough to see. */
+static bool moon_dsc_update(uint8_t *px, lv_image_dsc_t *dsc, int size, float phase, float *drawn)
+{
+    if (!px || !dsc || !(phase >= 0.0f) || fabsf(phase - *drawn) <= 0.0005f) {
+        return false;
+    }
+    moon_paint(px, size, phase, false, 0);
+    dsc->header.magic = LV_IMAGE_HEADER_MAGIC;
+    dsc->header.cf = LV_COLOR_FORMAT_ARGB8888;
+    dsc->header.flags = 0;
+    dsc->header.w = size;
+    dsc->header.h = size;
+    dsc->header.stride = size * 4;
+    dsc->data_size = size * size * 4;
+    dsc->data = px;
+    *drawn = phase;
+    return true;
+}
 /* Forecast */
 static lv_obj_t *f_none, *f_col[5], *f_day[5], *f_icon[5], *f_lo[5], *f_txt[5], *f_rain[5];
 static vu_t f_hi[5];
@@ -1067,6 +1091,8 @@ static void top_rule(lv_obj_t *o, int opa)
 
 static void build_now(lv_obj_t *page)
 {
+    n_moon_px = heap_caps_calloc(MOON_NOW_PX * MOON_NOW_PX, 4, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    o_moon_px = heap_caps_calloc(MOON_OUTLOOK_PX * MOON_OUTLOOK_PX, 4, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     lv_obj_t *root = page_root(page, LV_FLEX_FLOW_ROW);
     lv_obj_set_style_pad_column(root, 24, 0);
 
@@ -1746,7 +1772,13 @@ static void update_outlook(const weather_t *wx)
      * and before sunrise, the sunny and partly-cloudy icons show their night
      * versions (moon, moon behind cloud), even if it is still light now. */
     bool night = outlook_mostly_night(wx);
-    lv_image_set_src(o_icon[0], &s_icon[night ? ICON_MOON : ICON_SUN][1]);
+    double mp = night ? moon_phase_at(time(NULL)) : -1.0;
+    if (o_moon_px != NULL && mp >= 0.0) {
+        moon_dsc_update(o_moon_px, &o_moon_dsc, MOON_OUTLOOK_PX, (float)mp, &o_moon_drawn);
+        lv_image_set_src(o_icon[0], &o_moon_dsc);
+    } else {
+        lv_image_set_src(o_icon[0], &s_icon[night ? ICON_MOON : ICON_SUN][1]);
+    }
     lv_image_set_src(o_icon[1], &s_icon[night ? ICON_PARTLYNIGHT : ICON_PARTLY][1]);
     for (int i = 0; i < 5; ++i) {
         bool on = i == lit;
@@ -1770,16 +1802,16 @@ static void update_outlook(const weather_t *wx)
     lv_obj_set_hidden(o_row, false);
 }
 
-/* Local BME280 indoor reading next to the WeeWX "Inside" line, for comparison.
- * Without a fresh BME280 reading the line is hidden and the layout is exactly
- * the old one. */
+/* Local BME280 panel temperature next to the WeeWX "Inside" line, for
+ * comparison. Without a fresh BME280 reading the line is hidden and the layout
+ * is exactly the old one. */
 static void update_panel_line(void)
 {
     char b[64];
-    float t = 0, h = 0;
-    bool show = n_panel && p4_sensors_get_bme280(&t, &h, NULL);
+    float t = 0;
+    bool show = n_panel && p4_sensors_get_bme280(&t, NULL, NULL);
     if (show) {
-        snprintf(b, sizeof(b), "Panel %.1f\xC2\xB0 \xC2\xB7 %.0f%%", t, h);
+        snprintf(b, sizeof(b), "Panel %.1f\xC2\xB0", t);
         if (strcmp(lv_label_get_text(n_panel), b) != 0) {
             set_text(n_panel, b);
         }
@@ -1795,7 +1827,13 @@ static void update_now(const weather_t *wx, scene_t scene, bool night)
     /* hero */
     icon_t ic = scene == SCENE_NIGHT ? ICON_MOON : scene == SCENE_STORM ? ICON_STORM
               : scene == SCENE_RAIN ? ICON_RAIN : icon_for(precis_today(wx), false);
-    lv_image_set_src(n_icon, &s_icon[ic][0]);
+    double mp = ic == ICON_MOON ? moon_phase_at(time(NULL)) : -1.0;
+    if (n_moon_px != NULL && mp >= 0.0) {
+        moon_dsc_update(n_moon_px, &n_moon_dsc, MOON_NOW_PX, (float)mp, &n_moon_drawn);
+        lv_image_set_src(n_icon, &n_moon_dsc);
+    } else {
+        lv_image_set_src(n_icon, &s_icon[ic][0]);
+    }
     if (wx->out_temp.has) {
         float t = wx->out_temp.value;
         int whole = (int)t; /* JS Math.trunc */
@@ -1941,19 +1979,9 @@ static void today_show_moon(bool moon)
         return;
     }
     set_text(t_k[5], "Moon");
-    if (t_moon_px != NULL && fabsf((float)phase - t_moon_drawn) > 0.0005f) {
-        moon_paint(t_moon_px, MOON7_PX, (float)phase, false, 0);
-        t_moon_dsc.header.magic = LV_IMAGE_HEADER_MAGIC;
-        t_moon_dsc.header.cf = LV_COLOR_FORMAT_ARGB8888;
-        t_moon_dsc.header.flags = 0;
-        t_moon_dsc.header.w = MOON7_PX;
-        t_moon_dsc.header.h = MOON7_PX;
-        t_moon_dsc.header.stride = MOON7_PX * 4;
-        t_moon_dsc.data_size = MOON7_PX * MOON7_PX * 4;
-        t_moon_dsc.data = t_moon_px;
+    if (moon_dsc_update(t_moon_px, &t_moon_dsc, MOON7_PX, (float)phase, &t_moon_drawn)) {
         lv_image_set_src(t_moon_icon, &t_moon_dsc);
         lv_obj_invalidate(t_moon_icon);
-        t_moon_drawn = (float)phase;
     }
     char b[48];
     vu_set(&t_v[5], moon_phase_name((float)phase), "");
