@@ -135,9 +135,9 @@ type pendingPairRow struct {
 }
 
 type panelTokenRow struct {
-	ID, Label, Device, Board, FeedID, Feed, Created, LastSeen, Revoked string
-	Active                                                             bool
-	Feeds                                                              []feedChoice
+	ID, Label, Device, Board, BoardLabel, FeedID, Feed, Created, LastSeen, Revoked string
+	Active                                                                         bool
+	Feeds                                                                          []feedChoice
 }
 
 type feedChoice struct {
@@ -207,8 +207,9 @@ func (s *Server) adminPairPage(w http.ResponseWriter, r *http.Request) {
 		if feed == "" {
 			feed = "(deleted feed)"
 		}
-		row := panelTokenRow{ID: t.ID, Label: t.Label, Device: t.DeviceID, Board: t.Board, FeedID: t.FeedID, Feed: feed,
-			Created: when(t.CreatedAt, ""), LastSeen: when(t.LastSeenAt, "never"), Revoked: when(t.RevokedAt, ""), Active: t.Active()}
+		row := panelTokenRow{ID: t.ID, Label: t.Label, Device: t.DeviceID, Board: t.Board, BoardLabel: boardLabel(t.Board),
+			FeedID: t.FeedID, Feed: feed, Created: when(t.CreatedAt, ""), LastSeen: when(t.LastSeenAt, "never"),
+			Revoked: when(t.RevokedAt, ""), Active: t.Active()}
 		if t.Active() {
 			for _, f := range feeds {
 				row.Feeds = append(row.Feeds, feedChoice{Value: f.ID, Label: f.Name, Selected: f.ID == t.FeedID})

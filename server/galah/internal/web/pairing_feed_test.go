@@ -35,6 +35,9 @@ func TestPairSwitchFeed(t *testing.T) {
 	if !strings.Contains(page, `action="/admin/panels/feed"`) || !strings.Contains(page, "Switch feed") {
 		t.Fatalf("no feed switcher:\n%s", page)
 	}
+	if !strings.Contains(page, "7-inch JC1060P470C (ESP32-P4)") {
+		t.Errorf("paired panel lacks the board label:\n%s", page)
+	}
 	if !strings.Contains(e.do("GET", "/admin/firmware", nil, nil).Body.String(), "Kitchen panel &middot; ") {
 		t.Error("firmware Panels list lacks the paired label")
 	}

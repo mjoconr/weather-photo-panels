@@ -18,7 +18,7 @@
 <h3>Paired panels</h3>
 {{range .Panels}}
 <div class="item panel-row"><div class="pinfo"><strong>{{if .Label}}{{.Label}}{{else}}{{.Device}}{{end}} &middot; {{.Feed}}</strong>
-<small>panel {{.Device}} &middot; {{.Board}} &middot; paired {{.Created}} &middot; last used {{.LastSeen}}{{if not .Active}} &middot; revoked {{.Revoked}}{{end}}</small></div>
+<small>panel {{.Device}} &middot; {{.BoardLabel}} &middot; paired {{.Created}} &middot; last used {{.LastSeen}}{{if not .Active}} &middot; revoked {{.Revoked}}{{end}}</small></div>
 {{if .Active}}<form method="post" action="/admin/panels/{{.ID}}/rename" class="rename"><input type="text" name="label" value="{{.Label}}" maxlength="60" placeholder="Panel name" aria-label="New name for {{if .Label}}{{.Label}}{{else}}{{.Device}}{{end}}" required> <button type="submit" class="sec">Rename</button></form>
 <span class="pactions"><span class="pill">active</span>
 <form method="post" action="/admin/panels/feed" class="switch"><label>Feed <select name="feed_id" aria-label="Feed for {{if .Label}}{{.Label}}{{else}}{{.Device}}{{end}}">{{range .Feeds}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>{{end}}</select></label> <button type="submit">Switch feed</button></form>
