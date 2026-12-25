@@ -669,6 +669,24 @@ static void sd_cache_prune(const entry_t *list, int n)
 /* Drop RAM slots whose photo galah no longer lists. The slot handed to the
  * UI last (s_cur_id) is kept until the UI has moved on, so the buffer it may
  * still be decoding is never freed under it. Caller holds s_lock. */
+/* Photos already in the RAM cache keep the caption sidecar copied when they were
+ * loaded. After a fresh photos.json, copy each still-listed photo's current
+ * caption from the new list, so a label, description or sender edited in galah
+ * shows the next time the photo is drawn, without a reboot or cache eviction.
+ * Caller holds s_lock. */
+static void refresh_cached_captions(void)
+{
+    for (int i = 0; i < CACHE_N; ++i) {
+        if (s_cache[i].jpeg == NULL) {
+            continue;
+        }
+        int idx = find_entry(s_cache[i].id);
+        if (idx >= 0 && strcmp(s_cache[i].caption, s_list[idx].json) != 0) {
+            snprintf(s_cache[i].caption, sizeof(s_cache[i].caption), "%s", s_list[idx].json);
+        }
+    }
+}
+
 static bool drop_unlisted_slots(void)
 {
     bool cur_gone = false;
@@ -765,6 +783,7 @@ static bool apply_list(uint8_t *body, bool from_sd)
     s_list = list;
     s_list_n = count;
     bool cur_gone = drop_unlisted_slots();
+    refresh_cached_captions();
     bool cur_gone_empty = s_list_n == 0 && s_cur_id[0];
     xSemaphoreGive(s_lock);
     free(old);
