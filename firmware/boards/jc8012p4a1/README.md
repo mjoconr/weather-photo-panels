@@ -41,6 +41,24 @@ What exists:
 - Drivers: `esp_lcd_jd9365` (Apache-2.0) in `firmware/components/`, and the
   MIT-licensed `guition/esp_lcd_touch_gsl3680` touch driver from the ESP
   Component Registry (pinned in `main/idf_component.yml`).
+
+## Touch driver and firmware table licensing
+
+The GSL3680 driver and its bundled controller firmware table come from the
+registry component `guition/esp_lcd_touch_gsl3680` 0.1.0, published by Guition
+under **MIT**:
+<https://components.espressif.com/components/guition/esp_lcd_touch_gsl3680>.
+The old vendor-demo Silead algorithm (`gsl_point_id.c`, GPL-2.0-or-later) is
+not in this firmware; it was removed in `72dff39`.
+
+The component's own `NOTICE` (kept unchanged in the managed component) records
+that the `GSLX680_FW` table originally arrived without a separate licence
+document. On 2026-12-25 Guition confirmed in writing that the materials may be
+used directly without additional authorization and referred to the MIT-licensed
+component above. The email is saved at
+[docs/licensing/guition-gsl3680-2026-12-25.md](../../../docs/licensing/guition-gsl3680-2026-12-25.md).
+This is the owner's written permission for the table and driver materials; the
+old GPL component is not used.
 - `sdkconfig.defaults`: as the 7-inch (QIO 16 MB flash, 32 MB PSRAM, C6 on SDIO slot 1).
 - `partitions.csv`: two 6 MB OTA app slots with rollback, nvs at 0x11000.
   The factory firmware's nvs was at 0xb000, so the first USB flash starts
