@@ -1,4 +1,5 @@
-/* p4_sensors.c: PiicoDev BME280 and VEML6030 on the 7" CN3 plug.
+/* p4_sensors.c: PiicoDev BME280 and VEML6030 on the P4 7" CN3 plug or the
+ * 4.3" P5 plug.
  *
  * Both sensors are optional. Each is probed on its own at boot; when one is
  * found it is polled from a background task (VEML6030 every 2 s for
@@ -7,9 +8,11 @@
  * marked stale, so the UI and backlight fall back; it becomes fresh again on
  * the next good read. With neither sensor found, no task is started.
  *
- * CN3 shares the GT911 touch bus (I2C port 1, SDA GPIO7, SCL GPIO8), so every
- * transaction here goes through the I2C master driver, which serialises it
- * with the touch reads. Nothing here touches LVGL or the display.
+ * On the 7" CN3 shares the GT911 touch bus (I2C port 1, SDA GPIO7, SCL GPIO8),
+ * so every transaction here goes through the I2C master driver, which
+ * serialises it with the touch reads; the 4.3" P5 has its own I2C bus
+ * (I2C_NUM_1, SCL GPIO17, SDA GPIO18). Nothing here touches LVGL or the
+ * display.
  *
  * BME280: chip id 0xD0 must read 0x60. Forced mode, oversampling x1 on all
  * three, compensation with the Bosch integer formulas from the datasheet.

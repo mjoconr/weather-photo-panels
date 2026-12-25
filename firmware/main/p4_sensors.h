@@ -1,6 +1,7 @@
-/* p4_sensors.h: PiicoDev BME280 / VEML6030 sensors on the 7" CN3 plug, which
- * shares the P4 touch I2C bus. Each sensor is optional: it is probed on its
- * own at boot, and the getters say whether it has a fresh reading. */
+/* p4_sensors.h: PiicoDev BME280 / VEML6030 sensors on the P4 7" CN3 plug
+ * (shared with the touch I2C bus) or the 4.3" P5 plug (its own I2C bus).
+ * Each sensor is optional: it is probed on its own at boot, and the getters
+ * say whether it has a fresh reading. */
 #pragma once
 
 #include <stdbool.h>

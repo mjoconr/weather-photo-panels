@@ -34,6 +34,11 @@
 
 #if WEATHER_DEV_CONSOLE
 
+/* The 4.3" P5 and 7" CN3 plugs can carry the optional BME280 / VEML6030. */
+#if defined(WEATHER_BOARD_JC1060P470) || defined(WEATHER_BOARD_JC4827W543)
+#define WEATHER_CONSOLE_SENSORS 1
+#endif
+
 #include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -54,7 +59,7 @@
 #include "freertos/task.h"
 #include "lwip/sockets.h"
 #include "ota.h"
-#ifndef WEATHER_BOARD_JC8012P4A1
+#ifdef WEATHER_CONSOLE_SENSORS
 #include "p4_sensors.h"
 #endif
 #include "wifi_setup.h"
@@ -67,7 +72,7 @@
 
 static const char *TAG = "tcpcon";
 
-#ifndef WEATHER_BOARD_JC8012P4A1
+#ifdef WEATHER_BOARD_JC1060P470
 extern int ui_7in_backlight_pct(void);
 extern bool ui_7in_auto_dim_active(void);
 extern int ui_7in_backlight_override(void);
@@ -228,7 +233,7 @@ static bool peer_is_lan(const struct sockaddr_in *peer)
 
 /* ---- commands ---- */
 
-#ifndef WEATHER_BOARD_JC8012P4A1
+#ifdef WEATHER_CONSOLE_SENSORS
 static void cmd_sensors(void)
 {
     float t, h, p, lux;
@@ -250,6 +255,7 @@ static void cmd_sensors(void)
             queue_text("veml6030: absent/stale\r\n");
         }
     }
+#ifdef WEATHER_BOARD_JC1060P470
     int bl = ui_7in_backlight_pct();
     int ovr = ui_7in_backlight_override();
     char extra[40] = "";
@@ -261,8 +267,9 @@ static void cmd_sensors(void)
     } else {
         queue_fmt("backlight: %d %%, auto-dim %s%s\r\n", bl, ui_7in_auto_dim_active() ? "on" : "off", extra);
     }
+#endif
 }
-#endif /* !WEATHER_BOARD_JC8012P4A1 */
+#endif /* WEATHER_CONSOLE_SENSORS */
 
 static void cmd_status(void)
 {
@@ -294,7 +301,7 @@ static void cmd_status(void)
               (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
 }
 
-#ifndef WEATHER_BOARD_JC8012P4A1
+#ifdef WEATHER_BOARD_JC1060P470
 static void cmd_curve_print(void)
 {
     float lux[5];
@@ -311,6 +318,7 @@ static void cmd_curve_print(void)
 }
 #endif
 
+#ifdef WEATHER_CONSOLE_SENSORS
 static bool parse_int(const char *s, int *out)
 {
     if (!s || !*s) {
@@ -324,8 +332,9 @@ static bool parse_int(const char *s, int *out)
     *out = (int)v;
     return true;
 }
+#endif
 
-#ifndef WEATHER_BOARD_JC8012P4A1
+#ifdef WEATHER_BOARD_JC1060P470
 static bool parse_float(const char *s, float *out)
 {
     if (!s || !*s) {
@@ -364,14 +373,20 @@ static void handle_line(char *line)
     if (!strcasecmp(c, "help") || !strcmp(c, "?")) {
         queue_text("commands:\r\n"
                    "  help                 this list\r\n"
-#ifndef WEATHER_BOARD_JC8012P4A1
-                   "  sensors              BME280, VEML6030 (raw, lux, gain, IT) and backlight\r\n"
+#ifdef WEATHER_CONSOLE_SENSORS
+                   "  sensors              BME280, VEML6030 (raw, lux, gain, IT)"
+#ifdef WEATHER_BOARD_JC1060P470
+                   " and backlight"
+#endif
+                   "\r\n"
 #endif
                    "  status               firmware, Wi-Fi IP and RSSI, uptime, free heap\r\n"
                    "  mem | uptime         same as status\r\n"
-#ifndef WEATHER_BOARD_JC8012P4A1
+#ifdef WEATHER_CONSOLE_SENSORS
                    "  gain <g> [it <ms>]   VEML6030 gain 1/8|1/4|1|2, IT 25|50|100|200|400|800 ms\r\n"
                    "  it <ms>              VEML6030 integration time, keep gain\r\n"
+#endif
+#ifdef WEATHER_BOARD_JC1060P470
                    "  bl <0-100|auto>      manual backlight override, or back to auto-dim\r\n"
                    "  floor <5-50>         auto-dim floor %\r\n"
                    "  curve                show the 5 (lux -> %) breakpoints and floor\r\n"
@@ -382,18 +397,24 @@ static void handle_line(char *line)
                    "  ota                  check for a firmware update now (aliases: reload, update)\r\n"
                    "  reboot               restart the panel\r\n"
                    "  quit                 close this console (alias: exit)\r\n"
-#ifndef WEATHER_BOARD_JC8012P4A1
-                   "tuning (gain, it, bl, floor, curve) is RAM only and resets on reboot\r\n"
+#ifdef WEATHER_CONSOLE_SENSORS
+                   "tuning (gain, it"
+#ifdef WEATHER_BOARD_JC1060P470
+                   ", bl, floor, curve"
+#endif
+                   ") is RAM only and resets on reboot\r\n"
 #endif
         );
-#ifndef WEATHER_BOARD_JC8012P4A1
     } else if (!strcasecmp(c, "sensors")) {
+#ifdef WEATHER_CONSOLE_SENSORS
         cmd_sensors();
+#else
+        queue_text("sensors: not available on this panel\r\n");
 #endif
     } else if (!strcasecmp(c, "status") || !strcasecmp(c, "mem") || !strcasecmp(c, "uptime")) {
         cmd_status();
-#ifndef WEATHER_BOARD_JC8012P4A1
     } else if (!strcasecmp(c, "gain") || !strcasecmp(c, "it")) {
+#ifdef WEATHER_CONSOLE_SENSORS
         const char *g = NULL;
         int it = 0;
         bool ok = true;
@@ -421,7 +442,11 @@ static void handle_line(char *line)
             p4_sensors_get_veml6030_config(gain, sizeof(gain), &cur);
             queue_fmt("veml6030: gain %s, IT %d ms\r\n", gain, cur);
         }
+#else
+        queue_text("veml6030 tuning: not available on this panel\r\n");
+#endif
     } else if (!strcasecmp(c, "bl")) {
+#ifdef WEATHER_BOARD_JC1060P470
         int v;
         if (n == 2 && !strcasecmp(w[1], "auto")) {
             ui_7in_set_backlight_override(-1);
@@ -432,7 +457,11 @@ static void handle_line(char *line)
         } else {
             queue_text("usage: bl <0-100|auto>\r\n");
         }
+#else
+        queue_text("backlight tuning: not available on this panel\r\n");
+#endif
     } else if (!strcasecmp(c, "floor")) {
+#ifdef WEATHER_BOARD_JC1060P470
         int v;
         if (n == 2 && parse_int(w[1], &v) && v >= 5 && v <= 50) {
             ui_7in_set_floor(v);
@@ -440,7 +469,11 @@ static void handle_line(char *line)
         } else {
             queue_fmt("usage: floor <5-50> (now %d %%)\r\n", ui_7in_get_floor());
         }
+#else
+        queue_text("backlight tuning: not available on this panel\r\n");
+#endif
     } else if (!strcasecmp(c, "curve")) {
+#ifdef WEATHER_BOARD_JC1060P470
         if (n == 1) {
             cmd_curve_print();
         } else if (n == 2 && !strcasecmp(w[1], "reset")) {
@@ -461,6 +494,8 @@ static void handle_line(char *line)
         } else {
             queue_text("usage: curve | curve reset | curve <l0> <p0> <l1> <p1> <l2> <p2> <l3> <p3> <l4> <p4>\r\n");
         }
+#else
+        queue_text("backlight tuning: not available on this panel\r\n");
 #endif
     } else if (!strcasecmp(c, "log")) {
         if (n == 2 && !strcasecmp(w[1], "on")) {
@@ -538,10 +573,10 @@ static void accept_client(int lfd)
     s_close_after_flush = false;
     s_reboot_after_flush = false;
     s_log_on = true;
-#ifdef WEATHER_BOARD_JC8012P4A1
-    queue_text("weather-panel TCP console (type 'help')\r\n");
-#else
+#ifdef WEATHER_CONSOLE_SENSORS
     queue_text("weather-panel TCP console (type 'help' or 'sensors')\r\n");
+#else
+    queue_text("weather-panel TCP console (type 'help')\r\n");
 #endif
     uint32_t head = ring_head();
     s_pos = head > TAIL_ON_CONNECT ? head - TAIL_ON_CONNECT : 0;

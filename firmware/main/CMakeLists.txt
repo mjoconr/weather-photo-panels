@@ -65,6 +65,8 @@ if(WEATHER_BOARD STREQUAL "jc1060p470" OR WEATHER_BOARD STREQUAL "jc8012p4a1")
     target_compile_definitions(${COMPONENT_LIB} PRIVATE PANEL_W=${P4_PANEL_W} PANEL_H=${P4_PANEL_H})
     if(WEATHER_BOARD STREQUAL "jc8012p4a1")
         target_compile_definitions(${COMPONENT_LIB} PRIVATE WEATHER_BOARD_JC8012P4A1=1)
+    else()
+        target_compile_definitions(${COMPONENT_LIB} PRIVATE WEATHER_BOARD_JC1060P470=1)
     endif()
     # Debug aid: WEATHER_SNAPSHOT=1 dumps screenshots over the console.
     if("$ENV{WEATHER_SNAPSHOT}" STREQUAL "1")
@@ -72,12 +74,13 @@ if(WEATHER_BOARD STREQUAL "jc1060p470" OR WEATHER_BOARD STREQUAL "jc8012p4a1")
         target_compile_definitions(${COMPONENT_LIB} PRIVATE UI_SNAPSHOT_DEBUG)
     endif()
 elseif(WEATHER_BOARD STREQUAL "jc4827w543")
-    idf_component_register(SRCS "app_main.c" "station.c" "ui.c" "ui_wifi.c" "wifi_setup.c" "wifi_portal.c" "ota.c" "galah_pair.c" "moon.c"
+    idf_component_register(SRCS "app_main.c" "station.c" "ui.c" "ui_wifi.c" "wifi_setup.c" "wifi_portal.c" "ota.c" "galah_pair.c" "moon.c" "tcp_console.c" "p4_sensors.c"
                            INCLUDE_DIRS "."
-                           REQUIRES esp_lcd_nv3041a esp_lcd spi_flash esp_psram esp_timer driver
+                           REQUIRES esp_lcd_nv3041a esp_lcd spi_flash esp_psram esp_timer driver esp_driver_i2c
                                     lvgl esp_lcd_touch esp_lcd_touch_gt911
                                     nvs_flash esp_wifi esp_netif esp_event esp_http_client cjson
                                     esp_http_server lwip mbedtls app_update esp_app_format)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE WEATHER_BOARD_JC4827W543=1)
 else()
     message(FATAL_ERROR "WEATHER_BOARD '${WEATHER_BOARD}' has no firmware yet (jc4827w543, jc1060p470 or jc8012p4a1)")
 endif()

@@ -3,6 +3,8 @@
 
 #include "galah_pair.h"
 #include "ota.h"
+#include "p4_sensors.h"
+#include "tcp_console.h"
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
 #include "driver/spi_master.h"
@@ -431,6 +433,24 @@ static void touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
     }
 }
 
+static void sensors_start(void)
+{
+    const i2c_master_bus_config_t bus_config = {
+        .i2c_port = SENSOR_I2C_PORT,
+        .sda_io_num = SENSOR_I2C_SDA,
+        .scl_io_num = SENSOR_I2C_SCL,
+        .clk_source = I2C_CLK_SRC_DEFAULT,
+        .glitch_ignore_cnt = 7,
+        .flags.enable_internal_pullup = true,
+    };
+    i2c_master_bus_handle_t bus = NULL;
+    if (i2c_new_master_bus(&bus_config, &bus) == ESP_OK) {
+        p4_sensors_start(bus);
+    } else {
+        ESP_LOGW(TAG, "sensor I2C bus failed; sensors skipped");
+    }
+}
+
 static void lvgl_init(void)
 {
     lv_init();
@@ -475,6 +495,7 @@ void app_main(void)
 
     display_init();
     touch_init();
+    sensors_start(); /* optional BME280 / VEML6030 on P5, I2C1 */
     lvgl_init();
     backlight_set(1);
     ESP_LOGI(TAG, "NV3041A + GT911 + LVGL ready");
@@ -490,6 +511,7 @@ void app_main(void)
     station_start();
     galah_pair_start(); /* galah token and pairing */
     ota_start(); /* after Wi-Fi and NVS are up */
+    tcp_console_start(); /* LAN-only TCP log/dev console; only opens on the test channel */
 }
 
 static void ui_task(void *arg)
