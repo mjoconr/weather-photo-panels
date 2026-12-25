@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/mjoconr/galah/internal/store"
 	"github.com/mjoconr/galah/internal/whatsapp"
@@ -57,12 +59,17 @@ type photoRow struct {
 	Tags                    string // "clear · dawn" for weather-library photos
 	Condition, Daypart      string
 	CondChoices, DayChoices []tagChoice
+	LabelText               string // primary label as it reads for this photo, e.g. "Sam aged 6 weeks"
+	Forwarded               bool   // came in as a forwarded WhatsApp photo
+	FrameCaption            string // caption the frame shows (label + description)
+	ShownSender             string // sender the frame shows (override or original)
 }
 
 // filterState is the Photos/Hidden filter bar (all values are query parameters).
 type filterState struct {
 	Feed, Chat, Sender string
 	Condition, Daypart string
+	Label              string // primary label id, or "none"
 	Active             bool
 }
 
@@ -105,6 +112,9 @@ type adminData struct {
 	FilterChats   []store.ChatInfo
 	FilterSenders []store.SenderInfo
 	Filter        filterState
+	Labels        []labelAdminRow // "Manage labels" panel
+	LabelChoices  []labelChoice   // primary label filter
+	ShowLabels    bool            // the labels panel and filter (Photos and Hidden, not the weather library)
 
 	// firmware (OTA)
 	Firmware *firmwarePage
@@ -307,6 +317,24 @@ func (s *Server) adminPhotos(hidden bool) http.HandlerFunc {
 			}
 		}
 		d.Filter.Active = len(keep) > 0 && !(len(keep) == 1 && weather)
+		if !weather {
+			d.ShowLabels = true
+			if v := strings.TrimSpace(r.URL.Query().Get("label")); v != "" {
+				if v == "none" {
+					pq.Label, d.Filter.Label = -1, v
+					keep.Set("label", v)
+				} else if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 0 {
+					pq.Label, d.Filter.Label = n, v
+					keep.Set("label", v)
+				}
+			}
+			labels, _ := s.Store.ListPhotoLabels(ctx)
+			now := time.Now()
+			for _, l := range labels {
+				d.Labels = append(d.Labels, labelAdminRow{ID: l.ID, Name: l.Name, BirthDate: l.BirthDate, ShowOnFrame: l.ShowOnFrame, Photos: l.Photos, Example: store.LabelAgeText(l.Name, l.BirthDate, now, s.loc)})
+				d.LabelChoices = append(d.LabelChoices, labelChoice{ID: l.ID, Name: l.Name, Selected: d.Filter.Label == strconv.FormatInt(l.ID, 10)})
+			}
+		}
 		d.FilterChats, _ = s.Store.ChatsSeen(ctx)
 		d.FilterSenders, _ = s.Store.SendersSeen(ctx, false)
 		d.ViewPath = photosURL(path, keep) // "back to the newest photos" keeps the filter
@@ -322,6 +350,7 @@ func (s *Server) adminPhotos(hidden bool) http.HandlerFunc {
 		}
 		srcCount, _ := s.Store.SourceCounts(ctx, ids)
 		tags, _ := s.Store.AllPhotoTags(ctx)
+		metas, _ := s.Store.AllPhotoMeta(ctx)
 		for i, p := range list {
 			row := photoRow{
 				ID: p.ID, Sender: p.Sender, Group: p.GroupName, Caption: p.Caption, Source: p.Source, Hidden: p.Hidden,
@@ -331,6 +360,18 @@ func (s *Server) adminPhotos(hidden bool) http.HandlerFunc {
 				row.Weather = true
 				row.Tags = strings.ReplaceAll(strings.Trim(t[0]+" · "+t[1], " ·"), "_", " ")
 				row.Condition, row.Daypart = t[0], t[1]
+			}
+			if mt, ok := metas[p.ID]; ok {
+				row.Forwarded = mt.Forwarded
+				row.FrameCaption = mt.FrameCaption(s.loc)
+				row.ShownSender = mt.EffectiveSender()
+				if mt.Label != nil {
+					row.LabelText = store.LabelAgeText(mt.Label.Name, mt.Label.BirthDate, mt.TakenAt, s.loc)
+				}
+				row.Caption = mt.EffectiveDescription()
+				row.Sender = mt.EffectiveSender()
+			}
+			if t, ok := tags[p.ID]; ok && (t[0] != "" || t[1] != "") {
 				row.CondChoices = tagChoices(weatherConditions, t[0])
 				row.DayChoices = tagChoices(weatherDayparts, t[1])
 			}

@@ -168,6 +168,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST "+pathPair+"/delete", s.admin(s.adminPairDelete))
 	mux.HandleFunc("POST "+pathPanels+"/delete", s.admin(s.adminPairDelete))
 	mux.HandleFunc("GET /admin/photos/{id}/info", s.admin(s.adminPhotoInfo))
+	mux.HandleFunc("GET /admin/photos/{id}/meta", s.admin(s.adminPhotoMeta))
+	mux.HandleFunc("POST /admin/photos/{id}/meta", s.admin(s.adminPhotoMeta))
+	mux.HandleFunc("POST /admin/labels", s.admin(s.adminLabelCreate))
+	mux.HandleFunc("POST /admin/labels/{id}", s.admin(s.adminLabelUpdate))
+	mux.HandleFunc("POST /admin/labels/{id}/delete", s.admin(s.adminLabelDelete))
 	mux.HandleFunc("POST "+pathFeeds, s.admin(s.adminFeedCreate))
 	mux.HandleFunc("POST "+pathFeeds+"/{id}/rename", s.admin(s.adminFeedRename))
 	mux.HandleFunc("POST "+pathFeeds+"/{id}/rules", s.admin(s.adminFeedRules))
@@ -292,11 +297,20 @@ func (s *Server) apiPhotos(w http.ResponseWriter, r *http.Request, f store.Feed)
 		s.Logf("api photos: tags: %v", err)
 		tags = nil
 	}
+	metas, err := s.Store.AllPhotoMeta(r.Context())
+	if err != nil {
+		s.Logf("api photos: labels: %v", err)
+		metas = nil
+	}
 	for _, p := range list {
 		t := tags[p.ID]
+		caption, sender := p.Caption, p.Sender
+		if m, ok := metas[p.ID]; ok {
+			caption, sender = m.FrameCaption(s.loc), m.EffectiveSender()
+		}
 		resp.Photos = append(resp.Photos, APIPhoto{
 			Condition: t[0], Daypart: t[1],
-			ID: p.ID, URL: "/api/v1/photos/" + p.ID + ".jpg", Sender: asciiPunct(p.Sender), Caption: asciiPunct(p.Caption),
+			ID: p.ID, URL: "/api/v1/photos/" + p.ID + ".jpg", Sender: asciiPunct(sender), Caption: asciiPunct(caption),
 			Group: asciiPunct(p.GroupName), TakenAt: p.TakenAt.UTC().Format(time.RFC3339), SHA256: p.SHA256, Bytes: p.Bytes,
 		})
 	}

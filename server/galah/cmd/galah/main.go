@@ -58,6 +58,11 @@ func run() error {
 		return err
 	}
 	ing, err := photos.NewIngestor(st, cfg.DataDir)
+	if err == nil {
+		if loc, lerr := time.LoadLocation(cfg.Timezone); lerr == nil {
+			ing.Loc = loc
+		}
+	}
 	if err != nil {
 		return err
 	}

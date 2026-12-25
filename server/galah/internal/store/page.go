@@ -45,6 +45,7 @@ type PhotoQuery struct {
 	Weather   WeatherView // weather-library photos: excluded (default), only them, or all
 	Condition string      // weather library: only this condition
 	Daypart   string      // weather library: only this daypart
+	Label     int64       // primary label: 0 = any, -1 = photos with no label, else that label id
 }
 
 // WeatherView selects how the admin listing treats weather-library photos.
@@ -98,6 +99,13 @@ func (s *Store) ListPhotosPage(ctx context.Context, q PhotoQuery, limit int, aft
 	if q.Daypart != "" {
 		sql += " AND EXISTS (SELECT 1 FROM photo_tags t WHERE t.photo_id = p.id AND t.daypart = ?)"
 		args = append(args, q.Daypart)
+	}
+	switch {
+	case q.Label < 0:
+		sql += ` AND NOT EXISTS (SELECT 1 FROM photo_meta m WHERE m.photo_id = p.id AND m.label_id IS NOT NULL)`
+	case q.Label > 0:
+		sql += ` AND EXISTS (SELECT 1 FROM photo_meta m WHERE m.photo_id = p.id AND m.label_id = ?)`
+		args = append(args, q.Label)
 	}
 	if after != nil {
 		sql += ` AND (taken_at < ? OR (taken_at = ? AND created_at < ?) OR (taken_at = ? AND created_at = ? AND id < ?))`

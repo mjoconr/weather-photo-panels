@@ -366,6 +366,7 @@ func (s *Service) handleMessage(ctx context.Context, dl downloader, e *events.Me
 		AccountJID: s.accountJID(ctx),
 		FileSHA256: fileSHAHex(img),
 		TakenAt:    e.Info.Timestamp,
+		Forwarded:  isForwarded(img),
 	}
 	if s.knownFile(ctx, meta) {
 		_ = s.st.MarkSkippedDuplicate(ctx, chat, e.Info.ID)

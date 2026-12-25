@@ -312,3 +312,29 @@ details.also .item{margin-top:10px}
 .item .setup strong{display:inline}
 .link-fields{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
 .item .link-fields input[type=text]{margin-top:0;flex:1 1 200px;width:auto}
+
+/* ---- primary labels and the photo metadata editor ---- */
+.tag.lbl{background:#e9e4f6;color:#4b3a86}
+.tag.fwd{background:#f1f1ee;color:var(--mute);font-weight:500}
+details.labels{margin:0 0 18px;border:1px solid var(--line);border-radius:14px;background:#fafbfa;padding:10px 14px}
+details.labels summary{cursor:pointer;font-weight:600;color:var(--green)}
+details.labels .note{margin:8px 0 10px;font-size:.86rem}
+.label-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:8px 0;border-top:1px solid var(--line)}
+.label-row label{display:flex;align-items:center;gap:6px;font-size:.85rem;color:var(--mute)}
+.label-row input[type=text],.label-row input[type=date]{font:inherit;font-size:.88rem;padding:5px 9px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink)}
+.label-row .chk input{accent-color:var(--green)}
+.label-row .mini{width:auto;padding:6px 14px}
+.label-eg{font-size:.82rem;color:var(--mute);flex:1 1 auto}
+.label-new{background:transparent}
+.v-info{grid-template-columns:minmax(0,.9fr) minmax(0,1.5fr) minmax(0,1.2fr);height:auto;min-height:7.6rem;max-height:15rem}
+.v-meta{display:grid;grid-template-columns:1fr 1fr;gap:5px 10px}
+.v-meta label{display:flex;flex-direction:column;gap:2px;font-size:.76rem;color:var(--mute);min-width:0}
+.v-meta input,.v-meta select{font:inherit;font-size:.84rem;padding:4px 7px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);min-width:0;width:100%}
+.v-meta-act{grid-column:1/-1;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.v-meta-act .mini{width:auto;padding:5px 14px;font-size:.82rem}
+.v-preview{grid-column:1/-1;margin:2px 0 0;font-size:.84rem}
+.v-fwd{grid-column:1/-1;margin:0;font-size:.76rem}
+@media (max-width:760px){
+  .v-info{grid-template-columns:1fr 1fr;max-height:22rem}
+  .v-edit{grid-column:1/-1}
+}

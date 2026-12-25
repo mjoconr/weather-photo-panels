@@ -30,6 +30,8 @@ type Meta struct {
 	ChatType   string // group | direct | upload; derived from GroupJID/Source when empty
 	AccountJID string // linked WhatsApp account that received the message
 	FileSHA256 string // WhatsApp's media hash (hex), when known
+
+	Forwarded bool // WhatsApp marked the message as forwarded
 }
 
 // Status says what Ingest did with a photo.
@@ -68,6 +70,7 @@ func (m Meta) source(photoID string) store.Source {
 type Ingestor struct {
 	Store *store.Store
 	Dir   string
+	Loc   *time.Location // galah's timezone, for EXIF dates without an offset (nil = time.Local)
 }
 
 // NewIngestor creates the sub-directories and returns an Ingestor.
@@ -158,6 +161,9 @@ func (in *Ingestor) IngestOutcome(ctx context.Context, data []byte, m Meta) (Out
 	if near && dist <= DupDistance {
 		return in.known(ctx, nearID, "perceptual", dist, m)
 	}
+	if t, ok := exifTakenAt(data, in.Loc); ok {
+		m.TakenAt = t
+	}
 	id := store.NewID()
 	rsum := sha256.Sum256(r.JPEG)
 	if m.Source == "" {
@@ -206,6 +212,10 @@ func (in *Ingestor) IngestOutcome(ctx context.Context, data []byte, m Meta) (Out
 			return Outcome{Status: StatusKnown, Reason: "original"}, nil
 		}
 		return Outcome{}, err
+	}
+	if m.Forwarded {
+		// Only newly stored photos: a duplicate never changes an existing photo's metadata.
+		_ = in.Store.MarkPhotoForwarded(ctx, id)
 	}
 	return out, nil
 }

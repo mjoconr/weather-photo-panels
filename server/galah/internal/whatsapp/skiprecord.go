@@ -222,7 +222,7 @@ func (s *Service) retryOne(ctx context.Context, dl downloader, k store.Skipped) 
 		meta := photos.Meta{
 			MsgID: k.MsgID, Source: "whatsapp", Sender: s.resolveSender(ctx, info), SenderJID: k.SenderJID,
 			Caption: img.GetCaption(), GroupJID: k.ChatJID, GroupName: s.resolveGroup(ctx, chat), ChatType: store.ChatGroup,
-			AccountJID: firstNonEmpty(k.Account, s.accountJID(ctx)), FileSHA256: fileSHAHex(img), TakenAt: k.TakenAt,
+			AccountJID: firstNonEmpty(k.Account, s.accountJID(ctx)), FileSHA256: fileSHAHex(img), TakenAt: k.TakenAt, Forwarded: isForwarded(img),
 		}
 		if s.st.HasMessage(ctx, k.ChatJID, k.MsgID) {
 			_ = s.st.MarkSkippedRecovered(ctx, k.ChatJID, k.MsgID)

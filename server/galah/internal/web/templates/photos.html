@@ -1,7 +1,7 @@
-{{define "cards"}}{{range .Photos}}<article class="card{{if .Hidden}} is-hidden{{end}}" id="p-{{.ID}}" data-id="{{.ID}}" data-hidden="{{.Hidden}}" data-when="{{.When}}" data-sender="{{.Sender}}" data-group="{{.Group}}" data-caption="{{.Caption}}" data-source="{{.Source}}">
+{{define "cards"}}{{range .Photos}}<article class="card{{if .Hidden}} is-hidden{{end}}" id="p-{{.ID}}" data-id="{{.ID}}" data-hidden="{{.Hidden}}" data-when="{{.When}}" data-sender="{{.Sender}}" data-group="{{.Group}}" data-caption="{{.FrameCaption}}" data-source="{{.Source}}">
 <a class="thumb" href="/admin/photos/{{.ID}}.jpg" aria-label="View photo{{if .Sender}} from {{.Sender}}{{end}}, {{.When}}"><img src="/admin/thumbs/{{.ID}}.jpg" alt="" width="240" height="384" loading="lazy" decoding="async"></a>
 <div class="meta"><span class="when">{{.When}}</span><strong class="who">{{if .Sender}}{{.Sender}}{{else}}(no sender){{end}}</strong><span class="grp">{{if .Group}}{{.Group}}{{else}}&nbsp;{{end}}</span>
-<span class="tags">{{if .Weather}}<span class="tag wx">{{.Tags}}</span>{{end}}{{if .Possible}}<span class="tag warn">Possible duplicate</span>{{end}}{{if gt .Sources 1}}<span class="tag">{{.Sources}} sources</span>{{end}}</span></div>
+<span class="tags">{{if .Weather}}<span class="tag wx">{{.Tags}}</span>{{end}}{{if .Possible}}<span class="tag warn">Possible duplicate</span>{{end}}{{if gt .Sources 1}}<span class="tag">{{.Sources}} sources</span>{{end}}{{if .LabelText}}<span class="tag lbl">{{.LabelText}}</span>{{end}}{{if .Forwarded}}<span class="tag fwd" title="Forwarded on WhatsApp: the sender shown may be the person who forwarded it">Forwarded</span>{{end}}</span></div>
 <form class="act js-act" method="post" action="/admin/photos/{{.ID}}/{{if .Hidden}}restore{{else}}hide{{end}}">
 <input type="hidden" name="view" value="{{$.View}}"><input type="hidden" name="next" value="{{.Next}}">
 <button type="submit" class="mini {{if .Hidden}}sec{{else}}bad{{end}}">{{if .Hidden}}Restore{{else}}Hide{{end}}</button>
@@ -21,6 +21,8 @@
 {{$base := "/admin/photos"}}{{if eq .View "hidden"}}{{$base = "/admin/hidden"}}{{else if eq .View "weather"}}{{$base = "/admin/weather"}}{{end}}
 <form class="filters" method="get" action="{{$base}}" aria-label="Filter photos">
 <label class="feed-filter">Feed <select name="feed" data-autosubmit><option value="">{{if eq .View "weather"}}All feeds{{else}}All feeds (family photos){{end}}</option>{{range .FilterFeeds}}<option value="{{.ID}}" {{if eq .ID $.Filter.Feed}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+{{if .ShowLabels}}<label>Label <select name="label" data-autosubmit><option value="">Any label</option><option value="none" {{if eq .Filter.Label "none"}}selected{{end}}>No label</option>{{range .LabelChoices}}<option value="{{.ID}}" {{if .Selected}}selected{{end}}>{{.Name}}</option>{{end}}</select></label>
+{{end}}
 {{if eq .View "weather"}}
 <label>Condition <select name="condition" data-autosubmit><option value="">Any condition</option>{{range .Conditions}}<option value="{{.Name}}" {{if eq .Name $.Filter.Condition}}selected{{end}}>{{.Name}} ({{.Photos}})</option>{{end}}</select></label>
 <label>Time of day <select name="daypart" data-autosubmit><option value="">Any time</option>{{range .Dayparts}}<option value="{{.Name}}" {{if eq .Name $.Filter.Daypart}}selected{{end}}>{{.Name}} ({{.Photos}})</option>{{end}}</select></label>
@@ -32,6 +34,25 @@
 {{if .Filter.Active}}<a class="clear" href="{{$base}}">Clear filter</a>{{end}}
 </form>
 {{if and .FeedFiltered (ne .View "weather")}}<p class="note">Showing every photo on this feed, including weather-library photos.</p>{{end}}
+{{if .ShowLabels}}<details class="labels" id="labels">
+<summary>Manage labels{{if .Labels}} ({{len .Labels}}){{end}}</summary>
+<p class="note">A primary label, such as a child's name, can carry a birth date. The frame then shows the label with the age at the time of the photo, for example "Sam aged 6 weeks". Labels with "Show on frame" off are only for organising photos here.</p>
+{{range .Labels}}<form class="label-row" method="post" action="/admin/labels/{{.ID}}">
+<label>Name <input type="text" name="name" value="{{.Name}}" maxlength="40" required></label>
+<label>Birth date <input type="date" name="birth_date" value="{{.BirthDate}}"></label>
+<label class="chk"><input type="checkbox" name="show_on_frame" value="1" {{if .ShowOnFrame}}checked{{end}}> Show on frame</label>
+<span class="label-eg">{{.Example}} &middot; {{.Photos}} photo{{if ne .Photos 1}}s{{end}}</span>
+<button type="submit" class="mini sec">Save</button>
+<button type="submit" class="mini bad" formaction="/admin/labels/{{.ID}}/delete" formnovalidate data-confirm="Delete the label {{.Name}}? Photos with it keep their description but lose the label.">Delete</button>
+</form>
+{{else}}<p class="note">No labels yet.</p>{{end}}
+<form class="label-row label-new" method="post" action="/admin/labels">
+<label>New label <input type="text" name="name" maxlength="40" placeholder="e.g. Sam" required></label>
+<label>Birth date (optional) <input type="date" name="birth_date"></label>
+<label class="chk"><input type="checkbox" name="show_on_frame" value="1" checked> Show on frame</label>
+<button type="submit" class="mini">Add label</button>
+</form>
+</details>{{end}}
 <div id="grid" class="grid{{if eq .View "weather"}} weather{{end}}" tabindex="-1" aria-labelledby="page-title" data-feed="{{.Filter.Feed}}">
 {{template "cards" .}}</div>
 <p id="empty" class="empty" {{if .Photos}}hidden{{end}}>{{if .Filter.Active}}No photos match this filter.{{else if eq .View "hidden"}}Nothing is hidden.{{else if eq .View "weather"}}No weather-library photos{{if .Filter.Active}} match this filter{{end}}.{{else}}No photos yet. Pair WhatsApp and tick a group, or use Upload.{{end}}</p>
@@ -51,6 +72,16 @@
 </div>
 <div class="v-info">
 <section class="v-col" aria-labelledby="v-feeds-h"><h4 id="v-feeds-h">Shown on</h4><div id="v-feeds" class="v-feeds"></div></section>
+<section class="v-col v-edit" aria-labelledby="v-edit-h" hidden><h4 id="v-edit-h">Label and caption</h4>
+<form id="v-meta" class="v-meta" autocomplete="off">
+<label>Primary label <select name="label_id" id="m-label"><option value="">(none)</option></select></label>
+<label>Short description <input type="text" name="description" id="m-desc" maxlength="300" placeholder="(none)"></label>
+<label>Sender <input type="text" name="sender" id="m-sender" maxlength="80" placeholder="(original sender)"></label>
+<label>Photo date <input type="date" name="taken_date" id="m-date"></label>
+<div class="v-meta-act"><button type="submit" class="mini">Save</button><button type="button" class="mini sec" id="m-reset" hidden>Use original comment</button><span id="m-status" class="note" role="status"></span></div>
+<p class="v-preview"><span class="note">On the frame:</span> <b id="m-prev-cap"></b> <span id="m-prev-from" class="note"></span></p>
+<p class="note v-fwd" id="m-fwd" hidden>Forwarded on WhatsApp, so the sender may be the person who forwarded it. Set the Sender to the person who actually sent it.</p>
+</form></section>
 <section class="v-col" aria-labelledby="v-src-h"><h4 id="v-src-h">Sources</h4><p id="v-dup" class="v-dup" hidden></p><ul id="v-sources" class="v-sources"></ul></section>
 </div>
 <footer class="v-foot">

@@ -371,4 +371,141 @@
     if (current && current.isConnected && !current.classList.contains('leaving')) { focusCard(current); }
     window.scrollTo(0, openScroll);
   });
+
+  // ---- primary label, description, sender and photo date in the viewer ----
+  (function () {
+    var form = document.getElementById('v-meta');
+    if (!form || !viewer) { return; }
+    var box = form.closest('.v-edit');
+    var fLabel = document.getElementById('m-label');
+    var fDesc = document.getElementById('m-desc');
+    var fSender = document.getElementById('m-sender');
+    var fDate = document.getElementById('m-date');
+    var prevCap = document.getElementById('m-prev-cap');
+    var prevFrom = document.getElementById('m-prev-from');
+    var status = document.getElementById('m-status');
+    var reset = document.getElementById('m-reset');
+    var fwd = document.getElementById('m-fwd');
+    var meta = null, metaID = '', seq = 0;
+
+    function plural(n, u) { return n === 1 ? u : u + 's'; }
+    function ymd(s) { var p = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ''); return p ? Date.UTC(+p[1], +p[2] - 1, +p[3]) : NaN; }
+    function addMonths(d, n) {
+      var y = d.getUTCFullYear(), m = d.getUTCMonth() + n;
+      y += Math.floor(m / 12); m = ((m % 12) + 12) % 12;
+      var last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+      return Date.UTC(y, m, Math.min(d.getUTCDate(), last));
+    }
+    // Same steps as the server's LabelAgeText.
+    function labelText(l, date) {
+      if (!l.birth_date) { return l.name; }
+      var b = new Date(ymd(l.birth_date)), p = new Date(ymd(date));
+      if (isNaN(b) || isNaN(p) || p < b) { return l.name; }
+      var days = Math.round((p - b) / 86400000);
+      if (days === 0) { return l.name + ' newborn'; }
+      if (days < 14) { return l.name + ' aged ' + days + ' ' + plural(days, 'day'); }
+      if (days < 91) { var w = Math.floor(days / 7); return l.name + ' aged ' + w + ' ' + plural(w, 'week'); }
+      var months = (p.getUTCFullYear() - b.getUTCFullYear()) * 12 + p.getUTCMonth() - b.getUTCMonth();
+      if (months > 0 && p < addMonths(b, months)) { months--; }
+      if (months < 24) { months = Math.max(months, 3); return l.name + ' aged ' + months + ' ' + plural(months, 'month'); }
+      var y = Math.floor(months / 12);
+      return l.name + ' aged ' + y + ' ' + plural(y, 'year');
+    }
+    function preview() {
+      if (!meta) { return; }
+      var desc = fDesc.value.trim(), cap = desc;
+      var l = (meta.labels || []).filter(function (x) { return String(x.id) === fLabel.value; })[0];
+      if (l && l.show_on_frame) {
+        var pre = labelText(l, fDate.value || meta.taken_date);
+        cap = desc ? pre + ' \u2014 ' + desc : pre;
+      }
+      prevCap.textContent = cap || '(no caption)';
+      var who = fSender.value.trim() || meta.original_sender;
+      prevFrom.textContent = who ? 'from ' + who : '';
+    }
+    function fill(m) {
+      meta = m;
+      var keep = fLabel.value;
+      fLabel.textContent = '';
+      var none = document.createElement('option'); none.value = ''; none.textContent = '(none)'; fLabel.appendChild(none);
+      (m.labels || []).forEach(function (l) {
+        var o = document.createElement('option'); o.value = String(l.id);
+        o.textContent = l.name + (l.show_on_frame ? '' : ' (not on frame)');
+        fLabel.appendChild(o);
+      });
+      fLabel.value = m.label_id ? String(m.label_id) : '';
+      if (fLabel.selectedIndex < 0) { fLabel.value = keep && fLabel.querySelector('option[value="' + keep + '"]') ? keep : ''; }
+      fDesc.value = m.description || '';
+      fSender.value = m.sender_overridden ? m.sender : '';
+      fSender.placeholder = m.original_sender ? 'original: ' + m.original_sender : '(no sender)';
+      fDate.value = m.taken_date || '';
+      reset.hidden = !(m.description_edited && m.description !== m.original_caption);
+      fwd.hidden = !m.forwarded;
+      box.hidden = false;
+      preview();
+    }
+    function load(card) {
+      var id = card.dataset.id, n = ++seq;
+      metaID = id; meta = null; status.textContent = '';
+      fetch('/admin/photos/' + id + '/meta', { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+        .then(function (r) { return r.json(); })
+        .then(function (m) { if (n === seq && m.ok) { fill(m); } })
+        .catch(function () { /* the picture still works without the editor */ });
+    }
+    function cardOf(id) { return document.getElementById('p-' + id); }
+    function applyCard(m) {
+      var card = cardOf(m.id);
+      if (!card) { return; }
+      card.dataset.caption = m.frame_caption || '';
+      card.dataset.sender = m.sender || '';
+      card.dataset.when = m.when || card.dataset.when;
+      var who = card.querySelector('.who'); if (who) { who.textContent = m.sender || '(no sender)'; }
+      var when = card.querySelector('.when'); if (when && m.when) { when.textContent = m.when; }
+      var tags = card.querySelector('.tags');
+      if (tags) {
+        qa('.tag.lbl', tags).forEach(function (t) { t.remove(); });
+        if (m.label_text) { var t = document.createElement('span'); t.className = 'tag lbl'; t.textContent = m.label_text; tags.appendChild(t); }
+      }
+      if (current === card) {
+        vTitle.textContent = m.sender || '(no sender)';
+        vSub.textContent = [card.dataset.when, card.dataset.group].filter(Boolean).join(' \u00b7 ');
+        vCap.textContent = m.frame_caption || '';
+      }
+    }
+    function save(extra) {
+      if (!metaID) { return; }
+      var params = new URLSearchParams();
+      params.set('label_id', fLabel.value);
+      params.set('description', fDesc.value);
+      params.set('sender', fSender.value);
+      params.set('taken_date', fDate.value);
+      if (extra) { params.set(extra, '1'); }
+      status.textContent = 'Saving\u2026';
+      postJSON('/admin/photos/' + metaID + '/meta', params).then(function (m) {
+        if (m.id !== metaID) { return; }
+        fill(m); applyCard(m);
+        status.textContent = 'Saved';
+        setTimeout(function () { if (status.textContent === 'Saved') { status.textContent = ''; } }, 2500);
+      }).catch(function (err) { status.textContent = 'Could not save (' + err.message + ')'; });
+    }
+    ['input', 'change'].forEach(function (ev) { form.addEventListener(ev, preview); });
+    form.addEventListener('submit', function (e) { e.preventDefault(); save(); });
+    reset.addEventListener('click', function () { save('reset_description'); });
+    // Load the editor whenever the viewer shows another photo.
+    var img = document.getElementById('v-img');
+    var lastSrc = '';
+    new MutationObserver(function () {
+      var card = current;
+      if (viewer.open && card && (card.dataset.id !== metaID || img.getAttribute('src') !== lastSrc)) {
+        lastSrc = img.getAttribute('src');
+        load(card);
+      }
+    }).observe(img, { attributes: true, attributeFilter: ['src'] });
+    viewer.addEventListener('keydown', function (e) {
+      var t = e.target;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA') && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+        e.stopPropagation();
+      }
+    }, true);
+  })();
 })();

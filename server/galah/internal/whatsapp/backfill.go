@@ -397,7 +397,7 @@ func (s *Service) processGroup(ctx context.Context, groupJID string) BackfillRes
 		meta := photos.Meta{
 			MsgID: row.MsgID, Source: "whatsapp", Sender: s.resolveSender(ctx, info), SenderJID: senderJID(info.Sender),
 			Caption: img.GetCaption(), GroupJID: groupJID, GroupName: s.resolveGroup(ctx, chat), ChatType: store.ChatGroup,
-			AccountJID: firstNonEmpty(row.Account, s.accountJID(ctx)), FileSHA256: fileSHAHex(img), TakenAt: row.TakenAt,
+			AccountJID: firstNonEmpty(row.Account, s.accountJID(ctx)), FileSHA256: fileSHAHex(img), TakenAt: row.TakenAt, Forwarded: isForwarded(img),
 		}
 		if s.knownFile(ctx, meta) { // same picture already held: just remember this source
 			_ = s.st.MarkSkippedDuplicate(ctx, groupJID, row.MsgID)

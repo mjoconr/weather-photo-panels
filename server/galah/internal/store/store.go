@@ -162,6 +162,9 @@ func (s *Store) migrate(ctx context.Context) error {
 	if err := s.migratePhotoTags(ctx); err != nil {
 		return fmt.Errorf("migrate photo tags: %w", err)
 	}
+	if err := s.migratePhotoLabels(ctx); err != nil {
+		return fmt.Errorf("migrate photo labels: %w", err)
+	}
 	if err := s.migrateFeeds(ctx); err != nil {
 		return err
 	}
