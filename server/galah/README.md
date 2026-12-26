@@ -391,3 +391,7 @@ object, and the pairing poll still returns `frame_id`/`frame_name`.
 
 Because the tables are renamed, a galah binary from before this change should not
 be pointed at a migrated database (it would create empty `frames` tables).
+
+## Dependencies
+
+Dependabot opens weekly update PRs for the Go modules in `server/galah` against `main` (see `.github/dependabot.yml`); `go.mau.fi/*` updates are grouped into one PR. Review and merge those PRs into `main`, because galah must only be deployed from commits on `origin/main`.
