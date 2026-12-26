@@ -3,7 +3,7 @@ module github.com/mjoconr/galah
 go 1.26.0
 
 require (
-	github.com/gen2brain/h265 v0.3.3
+	github.com/gen2brain/h265 v0.3.4
 	github.com/rwcarlsen/goexif v0.0.0-20190401172101-9e8deecbddbd
 	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
 	go.mau.fi/whatsmeow v0.0.0-20261222190848-64f7de68a738
