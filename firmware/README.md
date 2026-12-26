@@ -157,6 +157,11 @@ From the repository root:
 ./firmware/scripts/build.sh jc4827w543
 ```
 
+`build.sh` runs `firmware/scripts/main-guard.sh` first: it fetches `origin` and
+refuses any commit not on `origin/main` (`refusing: <sha> is not on origin/main;
+merge it first`). `flash.sh` applies the same check to the bundle manifest's
+commit and refuses dirty bundles.
+
 | Variable | Default |
 |---|---|
 | `WEATHER_IDF_6` | `~/esp/esp-idf-6.1.1` |
