@@ -97,6 +97,15 @@ import json, sys
 print(json.load(open(sys.argv[1])).get("version", ""))
 PY
 )"
+TEST_BUILD_FLAG="$("$PYTHON" - "$BUNDLE/manifest.json" <<'PY'
+import json, sys
+m = json.load(open(sys.argv[1]))
+if "test_build" in m:
+    print("1" if m.get("test_build") else "0")
+else:
+    print("")
+PY
+)"
 if [[ -z "$COMMIT" || "$COMMIT" == "unknown" ]]; then
   echo "error: refusing: bundle has no commit in manifest.json" >&2
   exit 1
@@ -106,6 +115,12 @@ if [[ "$DIRTY" == "1" && "$TEST_BUILD" != "1" ]]; then
   exit 1
 fi
 if [[ "$TEST_BUILD" == "1" ]]; then
+  # Test mode may only flash a bundle that was actually built as a test build:
+  # its version must end in -test, and test_build (when present) must be true.
+  if [[ "$VERSION" != *-test || "$TEST_BUILD_FLAG" == "0" ]]; then
+    echo "error: refusing: --test-build given but bundle is not a test build (rebuild with build.sh --test-build)" >&2
+    exit 1
+  fi
   echo "TEST BUILD mode: allowing unmerged/dirty bundle SHA=$COMMIT branch=${BRANCH:-unknown} version=${VERSION:-unknown} (USB only)" >&2
 else
   "$ROOT/firmware/scripts/main-guard.sh" "$ROOT" "$COMMIT"

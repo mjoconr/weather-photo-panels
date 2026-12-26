@@ -28,6 +28,7 @@ if [[ "$TEST_BUILD" != "0" && "$TEST_BUILD" != "1" ]]; then
   echo "error: WEATHER_TEST_BUILD must be 0 or 1" >&2
   exit 2
 fi
+export WEATHER_TEST_BUILD="$TEST_BUILD"
 
 TEST_SHA=""
 TEST_BRANCH=""

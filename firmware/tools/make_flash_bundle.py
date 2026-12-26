@@ -76,6 +76,7 @@ def main() -> int:
     branch = git_field(args.repo_root, "rev-parse", "--abbrev-ref", "HEAD") or "unknown"
     dirty = bool(git_field(args.repo_root, "status", "--porcelain", "--", "firmware"))
     version = os.environ.get("WEATHER_VERSION", "")
+    test_build = os.environ.get("WEATHER_TEST_BUILD") == "1"
 
     idf_path = project_description.get("idf_path")
     idf_version = project_description.get("idf_ver")
@@ -136,6 +137,7 @@ def main() -> int:
         "commit": commit,
         "branch": branch,
         "version": version,
+        "test_build": test_build,
         "dirty": dirty,
         "built_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "files": files,

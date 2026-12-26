@@ -42,6 +42,49 @@ fi
 grep -q "refusing" "$TMP/f-n" || { echo "FAIL  flash.sh refusal message missing" >&2; exit 1; }
 echo "PASS  flash.sh refuses dirty/unmerged bundle without test mode"
 
+# A dirty bundle built WITHOUT test mode must not be accepted by --test-build.
+mkdir -p "$TMP/bundle-nontest"
+cat > "$TMP/bundle-nontest/manifest.json" <<'EOF'
+{
+  "schema": 1,
+  "board": "jc1060p470",
+  "target": "esp32p4",
+  "app": "weather_panel.bin",
+  "commit": "48246394c338",
+  "branch": "main",
+  "version": "202612261121-4824639d",
+  "dirty": true,
+  "files": []
+}
+EOF
+: > "$TMP/bundle-nontest/flash_args"
+
+if "$ROOT/firmware/scripts/flash.sh" --board jc1060p470 --bundle "$TMP/bundle-nontest" --test-build --dry-run >"$TMP/f-nt" 2>&1; then
+  echo "FAIL  flash.sh --test-build accepted a dirty non-test bundle" >&2
+  exit 1
+fi
+grep -q "refusing: --test-build given but bundle is not a test build" "$TMP/f-nt" || {
+  echo "FAIL  non-test bundle refusal message missing" >&2
+  cat "$TMP/f-nt" >&2
+  exit 1
+}
+echo "PASS  flash.sh --test-build refuses dirty non-test bundle"
+
+# test_build:false with a -test version must also be refused.
+mkdir -p "$TMP/bundle-false"
+sed 's/"version": "202612261200-deadbee-test"/"version": "202612261200-deadbee-test", "test_build": false/' \
+  "$TMP/bundle/manifest.json" > "$TMP/bundle-false/manifest.json"
+: > "$TMP/bundle-false/flash_args"
+if "$ROOT/firmware/scripts/flash.sh" --board jc1060p470 --bundle "$TMP/bundle-false" --test-build --dry-run >"$TMP/f-false" 2>&1; then
+  echo "FAIL  flash.sh --test-build accepted test_build:false" >&2
+  exit 1
+fi
+grep -q "refusing: --test-build given but bundle is not a test build" "$TMP/f-false" || {
+  echo "FAIL  test_build:false refusal message missing" >&2
+  exit 1
+}
+echo "PASS  flash.sh --test-build refuses test_build:false"
+
 if (cd "$ROOT/server/galah" && WEATHER_TEST_BUILD=1 make -s main-guard >"$TMP/m" 2>&1); then
   echo "FAIL  make accepted WEATHER_TEST_BUILD=1 for galah server build" >&2
   exit 1
