@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	_ "modernc.org/sqlite" // registers the "sqlite" driver
@@ -41,6 +42,10 @@ func DSN(path string) string {
 type Store struct {
 	db  *sql.DB
 	now func() time.Time // nil = time.Now (tests set it with SetClock)
+
+	closeMu     sync.Mutex
+	beforeClose []func() // run by Close before the database is closed
+	closed      bool
 }
 
 // Photo is one row of the photos table.
@@ -101,8 +106,32 @@ func Open(path string) (*Store, error) {
 	return s, nil
 }
 
-// Close closes the database.
-func (s *Store) Close() error { return s.db.Close() }
+// BeforeClose registers fn to run, once, at the start of Close, before the database is
+// closed. Background workers use it to finish before their database goes away, including
+// in tests, which close the store directly. It reports false (and does not register fn)
+// if the store is already closed.
+func (s *Store) BeforeClose(fn func()) bool {
+	s.closeMu.Lock()
+	defer s.closeMu.Unlock()
+	if s.closed {
+		return false
+	}
+	s.beforeClose = append(s.beforeClose, fn)
+	return true
+}
+
+// Close closes the database, after running any BeforeClose hooks.
+func (s *Store) Close() error {
+	s.closeMu.Lock()
+	hooks := s.beforeClose
+	s.beforeClose = nil
+	s.closed = true
+	s.closeMu.Unlock()
+	for _, fn := range hooks {
+		fn()
+	}
+	return s.db.Close()
+}
 
 const schema = `
 CREATE TABLE IF NOT EXISTS settings (

@@ -164,7 +164,7 @@ func (s *Service) KickVideos() {
 	if s.rootCtx == nil || s.videoDir == "" {
 		return
 	}
-	go s.RunVideos(s.rootCtx)
+	s.startBackground(func() { s.RunVideos(s.rootCtx) })
 }
 
 // VideoResult summarises one RunVideos.

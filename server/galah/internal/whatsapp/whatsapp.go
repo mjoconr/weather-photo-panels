@@ -123,8 +123,13 @@ type Service struct {
 	resolveGroup  func(ctx context.Context, jid types.JID) string
 	account       func() string // linked account JID when the context carries none; nil = the primary client
 
-	closed bool            // set by Close: no reconnects after this
-	rc     *reconnectHooks // nil = real timers, randomness and whatsmeow Connect (tests override)
+	closed bool // set by Close: no reconnects after this
+
+	bgMu     sync.Mutex
+	bg       sync.WaitGroup  // background backfill/video runs started by the service
+	bgStop   bool            // set by Close: no new background runs
+	bgHooked bool            // store.BeforeClose hook registered
+	rc       *reconnectHooks // nil = real timers, randomness and whatsmeow Connect (tests override)
 
 	videoDir  string // where archived videos live; "" disables the video archive
 	vidRun    sync.Mutex
@@ -179,7 +184,7 @@ func New(rootCtx context.Context, opt Options, st *store.Store, ing Ingester) (*
 	s.videoDir = opt.VideoDir
 	loopCtx, stop := context.WithCancel(rootCtx)
 	s.stopLoop = stop
-	go s.backfillLoop(loopCtx)
+	s.startBackground(func() { s.backfillLoop(loopCtx) })
 	return s, nil
 }
 
@@ -200,6 +205,7 @@ func (s *Service) Close() error {
 		s.pairClient.Disconnect()
 	}
 	s.mu.Unlock()
+	s.stopBackground() // let in-flight backfill/video runs finish before the databases close
 	return s.container.Close()
 }
 
@@ -237,7 +243,7 @@ func (s *Service) handleEvent(c *whatsmeow.Client, evt any) {
 			}
 		}
 		s.logf("whatsapp: %s connected", logAcct(acc))
-		go s.RunBackfill(ctx) // groups already ticked: pick up pending history
+		s.startBackground(func() { s.RunBackfill(ctx) }) // groups already ticked: pick up pending history
 	case *events.Disconnected:
 		s.logf("whatsapp: %s disconnected", logAcct(acc))
 		if acc == "" { // an unfinished pairing: the QR channel reports it

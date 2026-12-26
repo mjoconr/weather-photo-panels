@@ -242,7 +242,7 @@ func (s *Service) rootContext() context.Context {
 // KickBackfill processes pending rows of ticked groups in the background (called when
 // groups are saved in /admin).
 func (s *Service) KickBackfill() {
-	go s.RunBackfill(s.rootContext())
+	s.startBackground(func() { s.RunBackfill(s.rootContext()) })
 	s.KickVideos()
 }
 
