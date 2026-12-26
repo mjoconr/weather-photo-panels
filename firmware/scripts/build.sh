@@ -3,10 +3,45 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 FW="$ROOT/firmware"
-BOARD="${1:-jc4827w543}"
+BOARD=""
+TEST_BUILD="${WEATHER_TEST_BUILD:-0}"
 
-# Main-only guard: fetch origin and refuse any commit not on origin/main.
-"$FW/scripts/main-guard.sh" "$ROOT" HEAD
+for arg in "$@"; do
+  case "$arg" in
+    --test-build) TEST_BUILD=1 ;;
+    -h|--help)
+      echo "usage: $0 [--test-build] [board]" >&2
+      exit 0
+      ;;
+    -*) echo "error: unknown option '$arg'" >&2; exit 2 ;;
+    *)
+      if [[ -n "$BOARD" ]]; then
+        echo "error: more than one board given ('$BOARD', '$arg')" >&2
+        exit 2
+      fi
+      BOARD="$arg"
+      ;;
+  esac
+done
+BOARD="${BOARD:-jc4827w543}"
+if [[ "$TEST_BUILD" != "0" && "$TEST_BUILD" != "1" ]]; then
+  echo "error: WEATHER_TEST_BUILD must be 0 or 1" >&2
+  exit 2
+fi
+
+TEST_SHA=""
+TEST_BRANCH=""
+if [[ "$TEST_BUILD" == "1" ]]; then
+  TEST_SHA="$(git -C "$ROOT" rev-parse HEAD 2>/dev/null || echo unknown)"
+  TEST_BRANCH="$(git -C "$ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo unknown)"
+  echo "TEST BUILD mode: SHA=$TEST_SHA branch=$TEST_BRANCH (unmerged/dirty allowed; USB or galah test OTA only)" >&2
+  if [[ -n "$(git -C "$ROOT" status --porcelain -- firmware 2>/dev/null)" ]]; then
+    echo "TEST BUILD mode: firmware/ has uncommitted changes" >&2
+  fi
+else
+  # Main-only guard: fetch origin and refuse any commit not on origin/main.
+  "$FW/scripts/main-guard.sh" "$ROOT" HEAD
+fi
 
 # All three boards build with ESP-IDF 6.1.1 (the 4.3" ESP32-S3 moved from 5.5.4).
 IDF="${WEATHER_IDF_6:-$HOME/esp/esp-idf-6.1.1}"
@@ -70,6 +105,10 @@ if [[ -z "${WEATHER_VERSION:-}" ]]; then
   fi
   WEATHER_VERSION="$(date -u +%Y%m%d%H%M)-${commit}${dirty}"
 fi
+if [[ "$TEST_BUILD" == "1" && "$WEATHER_VERSION" != *-test ]]; then
+  WEATHER_VERSION="${WEATHER_VERSION}-test"
+fi
+export WEATHER_VERSION
 echo "version=$WEATHER_VERSION"
 # set-target wipes the build directory. WEATHER_FAST=1 skips it when the
 # directory is already configured for this target (incremental rebuilds); it

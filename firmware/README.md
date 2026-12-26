@@ -162,6 +162,13 @@ refuses any commit not on `origin/main` (`refusing: <sha> is not on origin/main;
 merge it first`). `flash.sh` applies the same check to the bundle manifest's
 commit and refuses dirty bundles.
 
+**Test mode:** `build.sh --test-build` (or `WEATHER_TEST_BUILD=1`) and
+`flash.sh --test-build` allow an unmerged/dirty build only for USB testing and
+galah test-channel OTA. The version gets a `-test` suffix and the actual SHA and
+branch are logged; test mode is never allowed for stable, galah server builds
+or `galah-deploy`. `flash.sh --dry-run` validates the bundle and guard without
+touching a port.
+
 | Variable | Default |
 |---|---|
 | `WEATHER_IDF_6` | `~/esp/esp-idf-6.1.1` |

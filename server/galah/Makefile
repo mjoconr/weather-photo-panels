@@ -7,6 +7,9 @@ LDFLAGS := -s -w -X main.version=$(VERSION)
 .PHONY: main-guard build build-linux test vet run clean
 
 main-guard:
+	@if [ "$${WEATHER_TEST_BUILD:-0}" = "1" ]; then \
+		echo "refusing: test builds are not allowed for galah server builds" >&2; exit 1; \
+	fi
 	@$(GUARD) "$(ROOT)" HEAD
 
 build: main-guard ## native binary in ./bin/galah

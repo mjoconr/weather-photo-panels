@@ -5,6 +5,21 @@ set -euo pipefail
 BIN="${1:?usage: install.sh /path/to/galah-linux-amd64}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
+cat >&2 <<'EOF'
+WARNING: direct server/galah/deploy/install.sh is retired for fleet use.
+Use the guarded agent-comms/scripts/galah-deploy wrapper on VM 202 instead.
+Direct install bypasses the main-only commit check. For bootstrap/emergency
+only, set GALAH_ALLOW_DIRECT_INSTALL=1.
+EOF
+if [[ "${WEATHER_TEST_BUILD:-0}" == "1" ]]; then
+  echo "refusing: test builds are never allowed for galah server installs" >&2
+  exit 1
+fi
+if [[ "${GALAH_ALLOW_DIRECT_INSTALL:-0}" != "1" ]]; then
+  echo "refusing: direct install retired; use galah-deploy (or GALAH_ALLOW_DIRECT_INSTALL=1 for bootstrap)" >&2
+  exit 1
+fi
+
 id galah >/dev/null 2>&1 || useradd --system --home-dir /var/lib/galah --shell /usr/sbin/nologin galah
 install -d -o galah -g galah -m 0750 /var/lib/galah
 install -d -m 0755 /etc/galah

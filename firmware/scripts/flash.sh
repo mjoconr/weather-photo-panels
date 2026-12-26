@@ -6,10 +6,12 @@ BOARD="jc4827w543"
 PORT=""
 BUNDLE=""
 ERASE=0
+DRY_RUN=0
+TEST_BUILD="${WEATHER_TEST_BUILD:-0}"
 ARTIFACT_DIR="${WEATHER_ARTIFACT_DIR:-$HOME/build/artifacts/weather}"
 
 usage() {
-  echo "usage: $0 --board <board> --port /dev/cu.xxx [--bundle PATH] [--erase]" >&2
+  echo "usage: $0 --board <board> [--port /dev/cu.xxx] [--bundle PATH] [--erase] [--test-build] [--dry-run]" >&2
 }
 
 while [[ $# -gt 0 ]]; do
@@ -18,30 +20,23 @@ while [[ $# -gt 0 ]]; do
     --port)  PORT="${2:-}"; shift 2 ;;
     --bundle) BUNDLE="${2:-}"; shift 2 ;;
     --erase) ERASE=1; shift ;;
+    --test-build) TEST_BUILD=1; shift ;;
+    --dry-run) DRY_RUN=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "error: unknown argument '$1'" >&2; usage; exit 2 ;;
   esac
 done
+
+if [[ "$TEST_BUILD" != "0" && "$TEST_BUILD" != "1" ]]; then
+  echo "error: WEATHER_TEST_BUILD must be 0 or 1" >&2
+  exit 2
+fi
 
 case "$BOARD" in
   jc4827w543) CHIP="esp32s3" ;;
   jc1060p470|jc8012p4a1) CHIP="esp32p4" ;;
   *) echo "error: unknown board '$BOARD'" >&2; exit 2 ;;
 esac
-
-if [[ -z "$PORT" ]]; then
-  echo "error: --port is required" >&2
-  usage
-  exit 2
-fi
-if [[ ! "$PORT" =~ ^/dev/cu\.[A-Za-z0-9._-]+$ ]]; then
-  echo "error: unsafe port '$PORT' (expected /dev/cu.*)" >&2
-  exit 2
-fi
-if [[ ! -e "$PORT" ]]; then
-  echo "error: serial device '$PORT' does not exist" >&2
-  exit 2
-fi
 
 if [[ -z "$BUNDLE" ]]; then
   BUNDLE="$(ls -dt "$ARTIFACT_DIR/$BOARD"/*/ 2>/dev/null | head -1 || true)"
@@ -81,25 +76,59 @@ for item in manifest.get("files", []):
 print(f"verified {len(manifest.get('files', []))} files in {bundle}")
 PY
 
-if [[ "$("$PYTHON" - "$BUNDLE/manifest.json" <<'PY'
+DIRTY="$("$PYTHON" - "$BUNDLE/manifest.json" <<'PY'
 import json, sys
 m = json.load(open(sys.argv[1]))
 print("1" if m.get("dirty") else "0")
 PY
-)" == "1" ]]; then
-  echo "error: refusing: bundle was built from a dirty tree" >&2
-  exit 1
-fi
+)"
 COMMIT="$("$PYTHON" - "$BUNDLE/manifest.json" <<'PY'
 import json, sys
 print(json.load(open(sys.argv[1])).get("commit", ""))
+PY
+)"
+BRANCH="$("$PYTHON" - "$BUNDLE/manifest.json" <<'PY'
+import json, sys
+print(json.load(open(sys.argv[1])).get("branch", ""))
+PY
+)"
+VERSION="$("$PYTHON" - "$BUNDLE/manifest.json" <<'PY'
+import json, sys
+print(json.load(open(sys.argv[1])).get("version", ""))
 PY
 )"
 if [[ -z "$COMMIT" || "$COMMIT" == "unknown" ]]; then
   echo "error: refusing: bundle has no commit in manifest.json" >&2
   exit 1
 fi
-"$ROOT/firmware/scripts/main-guard.sh" "$ROOT" "$COMMIT"
+if [[ "$DIRTY" == "1" && "$TEST_BUILD" != "1" ]]; then
+  echo "error: refusing: bundle was built from a dirty tree (use --test-build for USB testing)" >&2
+  exit 1
+fi
+if [[ "$TEST_BUILD" == "1" ]]; then
+  echo "TEST BUILD mode: allowing unmerged/dirty bundle SHA=$COMMIT branch=${BRANCH:-unknown} version=${VERSION:-unknown} (USB only)" >&2
+else
+  "$ROOT/firmware/scripts/main-guard.sh" "$ROOT" "$COMMIT"
+fi
+
+if [[ "$DRY_RUN" == "1" ]]; then
+  echo "dry-run: bundle and guard OK for $BOARD; would flash ${BUNDLE}"
+  exit 0
+fi
+
+if [[ -z "$PORT" ]]; then
+  echo "error: --port is required" >&2
+  usage
+  exit 2
+fi
+if [[ ! "$PORT" =~ ^/dev/cu\.[A-Za-z0-9._-]+$ ]]; then
+  echo "error: unsafe port '$PORT' (expected /dev/cu.*)" >&2
+  exit 2
+fi
+if [[ ! -e "$PORT" ]]; then
+  echo "error: serial device '$PORT' does not exist" >&2
+  exit 2
+fi
 
 if [[ "$CHIP" == "esp32p4" ]] && command -v esptool >/dev/null 2>&1; then
   # esptool 5 (ESP-IDF 6). Its resets are spelled with hyphens.

@@ -1,4 +1,5 @@
 {{define "body"}}
+<p class="muted"><strong>Retired for fleet panels:</strong> use <code>agent-comms/scripts/weather-publish</code> on VM 202 (galah test channel only). Direct uploads here bypass the main-only guard and are for recovery only.</p>
 <form method="post" action="/admin/firmware" enctype="multipart/form-data" class="item">
 <span class="grow"><strong>Upload firmware</strong><small>The app image from a build (weather_panel.bin), not the bootloader or a merged image. Its version and chip are read from the file.</small>
 <label>Board <select name="board" required>{{range .Firmware.Boards}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select></label>

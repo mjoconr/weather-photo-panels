@@ -295,9 +295,10 @@ Settings kept in SQLite (edit in `/admin`): feeds and their tokens, night start/
 ## Build for Debian 13 amd64
 
 `make build` / `make build-linux` fetch origin and refuse a commit that is not on
-`origin/main` (`refusing: <sha> is not on origin/main; merge it first`). On
-FleetVM, the staged release build is `agent-comms/scripts/galah-build`, which
-uses the same main-only guard and records the commit/version in its manifest.
+`origin/main` (`refusing: <sha> is not on origin/main; merge it first`), and
+refuse `WEATHER_TEST_BUILD=1`. On FleetVM, the staged release build is
+`agent-comms/scripts/galah-build`, which uses the same main-only guard and
+records the commit/version in its manifest.
 
 ```sh
 make build-linux          # -> bin/galah-linux-amd64 (static, CGO_ENABLED=0, ~20 MB)
@@ -315,7 +316,7 @@ scp bin/galah-linux-amd64 deploy/{install.sh,galah.service,galah.env.example} ad
 ssh admin@galah.example.com 'cd /tmp && sudo ./install.sh ./galah-linux-amd64'
 ```
 
-`install.sh` creates the `galah` user, `/var/lib/galah` (0750), `/etc/galah/galah.env`, installs the binary to `/usr/local/bin/galah` and the hardened unit, then starts it and checks `/healthz`. Calling it directly bypasses the main-only check; it is for bootstrap/emergency use only.
+`install.sh` creates the `galah` user, `/var/lib/galah` (0750), `/etc/galah/galah.env`, installs the binary to `/usr/local/bin/galah` and the hardened unit, then starts it and checks `/healthz`. **Direct use of `install.sh` is retired for fleet work** and refuses unless `GALAH_ALLOW_DIRECT_INSTALL=1` is set for a bootstrap/emergency install; it bypasses the main-only check.
 Then:
 
 1. Merge `deploy/Caddyfile.snippet` into the existing Caddyfile (`caddy validate`, `systemctl reload caddy`). The app listens on `127.0.0.1:8080`.
@@ -325,7 +326,8 @@ Then:
 5. (Optional) upload a test photo in *Manual upload* and fetch it with `curl -H "Authorization: Bearer …" https://galah.example.com/api/v1/photos.json`.
 
 Backups: back up `/var/lib/galah` (originals, the two SQLite databases, and the WhatsApp session). The databases are WAL-mode, so use a filesystem or VM snapshot rather than copying live files.
-Upgrades: re-run `install.sh` with the new binary; data is untouched.
+Upgrades: use the guarded `galah-deploy` wrapper on VM 202; data is untouched.
+Direct `install.sh` use is retired (bootstrap/emergency only).
 
 ## Tests
 
@@ -336,7 +338,10 @@ Not covered by automated tests: a real paired WhatsApp session (needs a phone wi
 ## Firmware for the weather panels (OTA)
 
 galah also hands out firmware to the weather panels (`firmware/` in this
-repository). In **/admin/firmware**, upload a panel's app image
+repository). **The `/admin/firmware` upload page is retired for fleet panels**
+and shows a warning; use `agent-comms/scripts/weather-publish` on VM 202 for
+test-channel OTA (galah side uploads bypass the main-only guard). The page
+remains for recovery/bootstrap only. To upload manually, use a panel's app image
 (`firmware/build/<board>/weather_panel.bin`) for its board on the `test` or
 `stable` channel. galah reads the version and chip id from the image and
 refuses an image for the wrong chip. *Promote to stable* copies a test image
