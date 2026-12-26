@@ -294,20 +294,28 @@ Settings kept in SQLite (edit in `/admin`): feeds and their tokens, night start/
 
 ## Build for Debian 13 amd64
 
+`make build` / `make build-linux` fetch origin and refuse a commit that is not on
+`origin/main` (`refusing: <sha> is not on origin/main; merge it first`). On
+FleetVM, the staged release build is `agent-comms/scripts/galah-build`, which
+uses the same main-only guard and records the commit/version in its manifest.
+
 ```sh
 make build-linux          # -> bin/galah-linux-amd64 (static, CGO_ENABLED=0, ~20 MB)
-# equivalent:
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "-s -w" -o galah-linux-amd64 ./cmd/galah
 ```
 
 ## Deploy to galah.example.com
+
+On FleetVM use the guarded `agent-comms/scripts/galah-deploy <build-dir>`
+wrapper (dry-run first), which verifies the manifest commit is on `origin/main`,
+checks the binary SHA-256, backs up nothing automatically, installs and restarts
+galah, then checks `/livez` and `/healthz`. The low-level files remain:
 
 ```sh
 scp bin/galah-linux-amd64 deploy/{install.sh,galah.service,galah.env.example} admin@galah.example.com:/tmp/
 ssh admin@galah.example.com 'cd /tmp && sudo ./install.sh ./galah-linux-amd64'
 ```
 
-`install.sh` creates the `galah` user, `/var/lib/galah` (0750), `/etc/galah/galah.env`, installs the binary to `/usr/local/bin/galah` and the hardened unit, then starts it and checks `/healthz`.
+`install.sh` creates the `galah` user, `/var/lib/galah` (0750), `/etc/galah/galah.env`, installs the binary to `/usr/local/bin/galah` and the hardened unit, then starts it and checks `/healthz`. Calling it directly bypasses the main-only check; it is for bootstrap/emergency use only.
 Then:
 
 1. Merge `deploy/Caddyfile.snippet` into the existing Caddyfile (`caddy validate`, `systemctl reload caddy`). The app listens on `127.0.0.1:8080`.

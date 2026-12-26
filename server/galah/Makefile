@@ -1,13 +1,18 @@
 # galah - family photo frame backend
+ROOT := $(abspath $(dir $(lastword $(MAKEFILE_LIST)))/../..)
+GUARD := $(ROOT)/firmware/scripts/main-guard.sh
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: build build-linux test vet run clean
+.PHONY: main-guard build build-linux test vet run clean
 
-build: ## native binary in ./bin/galah
+main-guard:
+	@$(GUARD) "$(ROOT)" HEAD
+
+build: main-guard ## native binary in ./bin/galah
 	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/galah ./cmd/galah
 
-build-linux: ## static Debian 13 amd64 binary in ./bin/galah-linux-amd64
+build-linux: main-guard ## static Debian 13 amd64 binary in ./bin/galah-linux-amd64
 	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/galah-linux-amd64 ./cmd/galah
 
 test:

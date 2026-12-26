@@ -81,6 +81,26 @@ for item in manifest.get("files", []):
 print(f"verified {len(manifest.get('files', []))} files in {bundle}")
 PY
 
+if [[ "$("$PYTHON" - "$BUNDLE/manifest.json" <<'PY'
+import json, sys
+m = json.load(open(sys.argv[1]))
+print("1" if m.get("dirty") else "0")
+PY
+)" == "1" ]]; then
+  echo "error: refusing: bundle was built from a dirty tree" >&2
+  exit 1
+fi
+COMMIT="$("$PYTHON" - "$BUNDLE/manifest.json" <<'PY'
+import json, sys
+print(json.load(open(sys.argv[1])).get("commit", ""))
+PY
+)"
+if [[ -z "$COMMIT" || "$COMMIT" == "unknown" ]]; then
+  echo "error: refusing: bundle has no commit in manifest.json" >&2
+  exit 1
+fi
+"$ROOT/firmware/scripts/main-guard.sh" "$ROOT" "$COMMIT"
+
 if [[ "$CHIP" == "esp32p4" ]] && command -v esptool >/dev/null 2>&1; then
   # esptool 5 (ESP-IDF 6). Its resets are spelled with hyphens.
   ESPTOOL=(esptool)

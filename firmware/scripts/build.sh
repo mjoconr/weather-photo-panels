@@ -5,6 +5,9 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 FW="$ROOT/firmware"
 BOARD="${1:-jc4827w543}"
 
+# Main-only guard: fetch origin and refuse any commit not on origin/main.
+"$FW/scripts/main-guard.sh" "$ROOT" HEAD
+
 # All three boards build with ESP-IDF 6.1.1 (the 4.3" ESP32-S3 moved from 5.5.4).
 IDF="${WEATHER_IDF_6:-$HOME/esp/esp-idf-6.1.1}"
 
