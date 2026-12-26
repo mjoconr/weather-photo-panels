@@ -1,10 +1,11 @@
 # JC4827W543: 4.3″ weather console (ESP32-S3)
 
-The only board with an application today. The code is in [../../main/](../../main/);
+The code is in [../../main/](../../main/), shared with the 7″ and 10.1″ boards;
 this folder holds only the board-specific build settings:
 
 - `sdkconfig.defaults`: 4 MB flash, USB-Serial/JTAG console, octal PSRAM, LVGL fonts.
-- `partitions.csv`: one factory app (about 3 MB) and SPIFFS. No OTA.
+- `partitions.csv`: two 1.94 MiB OTA app slots (`ota_0`, `ota_1`) with rollback,
+  plus `otadata`. No SPIFFS.
 
 | | |
 |---|---|
