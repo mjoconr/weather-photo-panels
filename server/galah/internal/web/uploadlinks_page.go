@@ -69,6 +69,27 @@ var phoneTpl = template.Must(template.New("phone").Parse(`<!doctype html>
 <p class="done-note" id="done-note"></p>
 <button type="button" class="big-btn choose" id="more-btn">Add more photos</button>
 </section>
+
+<section class="setup" id="shortcut-setup" aria-labelledby="shortcut-h">
+<h2 id="shortcut-h">Send straight from Photos</h2>
+<p class="setup-text">Add the <strong>Send Photos</strong> shortcut. Then, in Photos, pick photos, tap <strong>Share</strong> and choose <strong>Send Photos</strong>.</p>
+<ol class="steps">
+<li>Tap <strong>Copy link</strong>.</li>
+<li>Tap <strong>Add Shortcut</strong>, then <strong>Add Shortcut</strong> again in the Shortcuts app.</li>
+<li>When it asks for your phone upload link, paste the copied link and tap <strong>Done</strong>.</li>
+</ol>
+<div class="btn-row">
+<button type="button" class="mid-btn copy" id="copy-link">Copy link</button>
+<a class="mid-btn shortcut" id="add-shortcut" href="/u/assets/send-photos.shortcut">Add Shortcut</a>
+</div>
+<p class="copy-status" id="copy-status" role="status" aria-live="polite"></p>
+<p class="link-text" id="page-link">{{.LinkURL}}</p>
+</section>
+
+<section class="setup" id="homescreen-setup" aria-labelledby="homescreen-h">
+<h2 id="homescreen-h">Add to Home Screen</h2>
+<p class="setup-text">In <strong>Safari</strong> on the iPhone, tap <strong>&bull;&bull;&bull;</strong>, then <strong>Share</strong>, then <strong>View More</strong> (scroll down if you do not see it), then <strong>Add to Home Screen</strong>, then <strong>Add</strong>.</p>
+</section>
 </main>
 <script src="/u/assets/phone.js" defer></script>
 </body>

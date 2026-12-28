@@ -338,3 +338,8 @@ details.labels .note{margin:8px 0 10px;font-size:.86rem}
   .v-info{grid-template-columns:1fr 1fr;max-height:22rem}
   .v-edit{grid-column:1/-1}
 }
+.panel-picks{display:flex;flex-direction:column;gap:2px;margin:8px 0 4px}
+.pick-label{display:block;margin-top:10px;font-weight:600}
+.shown-on{margin:8px 0 0}
+.panels-now{margin-top:4px}
+.link-new .panel-picks{margin-top:4px}

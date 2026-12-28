@@ -179,6 +179,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST "+pathFeeds+"/{id}/token", s.admin(s.adminFeedToken))
 	mux.HandleFunc("POST "+pathFeeds+"/{id}/delete", s.admin(s.adminFeedDelete))
 	mux.HandleFunc("POST "+pathFeeds+"/{id}/links", s.admin(s.adminLinkCreate))
+	mux.HandleFunc("POST "+pathFeeds+"/{id}/links/{link}/panels", s.admin(s.adminLinkPanels))
 	mux.HandleFunc("POST "+pathFeeds+"/{id}/links/{link}/rotate", s.admin(s.adminLinkRotate))
 	mux.HandleFunc("POST "+pathFeeds+"/{id}/links/{link}/revoke", s.admin(s.adminLinkRevoke))
 	mux.HandleFunc("POST "+pathFeeds+"/{id}/links/{link}/delete", s.admin(s.adminLinkDelete))

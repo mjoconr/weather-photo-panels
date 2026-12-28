@@ -37,16 +37,27 @@
 <section class="links" id="upload-links" aria-labelledby="upload-links-h">
 <h3 id="upload-links-h">Phone upload links</h3>
 <p class="note">A phone upload link lets someone add photos to <strong>this feed only</strong> from their phone, without opening admin. It cannot see, list or delete photos, and cannot reach other feeds.</p>
+<p class="note panels-now">{{if .FeedPanels}}Panels showing this feed: <strong>{{.FeedPanels}}</strong>.{{else}}<strong>No panel shows this feed itself.</strong>{{end}} Each panel shows one feed, chosen on the <a href="/admin/panels">Panels</a> page. Photos added through a link go into this feed, and can also be shown on panels that show another feed: tick those panels under the link.</p>
 {{range .Links}}
 <div class="item col link{{if .Revoked}} revoked{{end}}">
 <div class="grow"><strong>{{if .Label}}{{.Label}}{{else}}Phone upload link{{end}}{{if .Revoked}} <span class="tag-revoked">revoked {{.RevokedAt}}</span>{{end}}</strong>
 <small>Created {{.Created}}{{if .LastUsed}} &middot; last used {{.LastUsed}}{{else}} &middot; not used yet{{end}}{{if .DefaultSender}} &middot; sender &ldquo;{{.DefaultSender}}&rdquo;{{end}}</small>
 {{if not .Revoked}}<span class="tok linkurl" id="link-{{.ID}}">{{.URL}}</span>{{end}}</div>
+{{if not .Revoked}}<p class="shown-on">{{if .ShownOn}}Photos from this link show on: <strong>{{.ShownOn}}</strong>{{else}}<strong>No panel shows photos from this link yet.</strong>{{end}}{{if .SenderShown}} &middot; name shown under its photos: &ldquo;{{.SenderShown}}&rdquo;{{end}}</p>
+{{if .Panels}}<form method="post" action="/admin/feeds/{{$.Feed.ID}}/links/{{.ID}}/panels" class="panel-picks">
+<input type="hidden" name="panels_present" value="1">
+<span class="pick-label">Also show this link&rsquo;s photos on these panels:</span>
+{{range .Panels}}<label class="chk"><input type="checkbox" name="panel" value="{{.ID}}" {{if .Checked}}checked{{end}} {{if .OwnFeed}}disabled{{end}}><span class="grow"><b>{{.Name}}</b><small>{{.Board}} &middot; shows &ldquo;{{.Feed}}&rdquo;{{if .OwnFeed}} &middot; this feed, always shown{{end}}</small></span></label>
+{{end}}
+<div class="row"><button type="submit" class="sec">Save panels</button><button type="submit" name="all" value="1">Show on all panels</button></div>
+</form>{{end}}
+{{end}}
 <div class="row">
 {{if .Revoked}}
 <form method="post" action="/admin/feeds/{{$.Feed.ID}}/links/{{.ID}}/delete"><button class="sec" type="submit">Delete</button></form>
 {{else}}
 <button class="sec" type="button" data-copy="#link-{{.ID}}">Copy link</button>
+<a class="btn sec" href="/u/assets/send-photos.shortcut">Add Shortcut</a>
 <form method="post" action="/admin/feeds/{{$.Feed.ID}}/links/{{.ID}}/rotate" data-confirm="Make a new address for this link? The current address stops working at once."><button class="sec" type="submit">Rotate</button></form>
 <form method="post" action="/admin/feeds/{{$.Feed.ID}}/links/{{.ID}}/revoke" data-confirm="Revoke this link? Anyone using it can no longer add photos."><button class="bad" type="submit">Revoke</button></form>
 {{end}}
@@ -57,15 +68,15 @@
 <h4>Add to Home Screen (works like an app)</h4>
 <ol>
 <li>Send this link to the iPhone and open it in <strong>Safari</strong>.</li>
-<li>Tap the <strong>Share</strong> button, then <strong>Add to Home Screen</strong>.</li>
+<li>Tap <strong>&bull;&bull;&bull;</strong>, then <strong>Share</strong>, then <strong>View More</strong>, then <strong>Add to Home Screen</strong>.</li>
 <li>Tap <strong>Add</strong>. The new icon opens straight to &ldquo;Add photos to {{$.Feed.Name}}&rdquo;.</li>
 </ol>
 <h4>Apple Shortcut (from the Photos share sheet)</h4>
 <ol>
-<li>In <strong>Shortcuts</strong>, make a new shortcut named &ldquo;Send to {{$.Feed.Name}}&rdquo;. Tap the info button and turn on <strong>Show in Share Sheet</strong>; set it to receive <strong>Images</strong>.</li>
-<li>Add <strong>Repeat with Each</strong> item in <strong>Shortcut Input</strong>.</li>
-<li>Inside the repeat, add <strong>Get Contents of URL</strong>: URL <code>{{.URL}}?format=json</code>, Method <strong>POST</strong>, Request Body <strong>Form</strong>, and a File field named <code>file</code> set to <strong>Repeat Item</strong>. Optionally add Text fields <code>sender</code> and <code>caption</code>.</li>
-<li>After the repeat, add <strong>Show Notification</strong> &ldquo;Added to {{$.Feed.Name}}&rdquo;.</li>
+<li>On the iPhone, tap <strong>Copy link</strong>, then <strong>Add Shortcut</strong>. You can also open this link's page on the iPhone, which has the same two buttons.</li>
+<li>Tap <strong>Add Shortcut</strong> again in the Shortcuts app.</li>
+<li>When it asks for your phone upload link, paste the copied link and tap <strong>Done</strong>.</li>
+<li>In <strong>Photos</strong>, pick photos, tap <strong>Share</strong> and choose <strong>Send Photos</strong>.</li>
 </ol>
 <p class="note">Anyone who has the link can add photos to this feed. If it is shared too widely, use <strong>Rotate</strong> or <strong>Revoke</strong>.</p>
 </details>
@@ -75,7 +86,11 @@
 <form method="post" action="/admin/feeds/{{.ID}}/links" class="item link-new">
 <span class="grow"><strong>New phone upload link</strong><small>Both optional. The default sender is filled in for the person, so they do not have to type their name.</small>
 <span class="link-fields"><input type="text" name="label" maxlength="60" placeholder="Label, e.g. Family phone" aria-label="Label">
-<input type="text" name="default_sender" maxlength="80" placeholder="Default sender name" aria-label="Default sender name"></span></span>
+<input type="text" name="default_sender" maxlength="80" placeholder="Default sender name (optional, else the label)" aria-label="Default sender name"></span>
+{{if .Panels}}<input type="hidden" name="panels_present" value="1">
+<span class="pick-label">Show photos from this link on these panels:</span>
+<span class="panel-picks">{{range .Panels}}<label class="chk"><input type="checkbox" name="panel" value="{{.ID}}" checked><span class="grow"><b>{{.Name}}</b><small>{{.Board}} &middot; shows &ldquo;{{.Feed}}&rdquo;{{if .OwnFeed}} &middot; this feed{{end}}</small></span></label>
+{{end}}</span>{{end}}</span>
 <button type="submit">Create link</button>
 </form>
 </section>

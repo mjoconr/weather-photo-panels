@@ -93,7 +93,7 @@ func TestPhoneUploadLinkAdminPage(t *testing.T) {
 	tok := e.makeLink(f.ID, url.Values{"label": {"Family phone"}, "default_sender": {"Sam"}})
 	page = e.do("GET", "/admin/feeds/"+f.ID, nil, nil).Body.String()
 	for _, want := range []string{"Family phone", "/u/" + tok, "Copy link", "Rotate", "Revoke", "sender &ldquo;Sam&rdquo;",
-		"Add to Home Screen", "Apple Shortcut", "/u/" + tok + "?format=json", "Repeat with Each", "<code>file</code>", "Show Notification"} {
+		"Add to Home Screen", "Apple Shortcut", "Add Shortcut", "send-photos.shortcut", "View More", "paste the copied link"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("feed page missing %q", want)
 		}
@@ -307,4 +307,41 @@ func TestPhoneUploadRateLimit(t *testing.T) {
 	if !limited {
 		t.Error("token guessing was never throttled")
 	}
+}
+
+func TestPhoneUploadShortcutAsset(t *testing.T) {
+	e := newEnv(t)
+	r := e.do("GET", "/u/assets/send-photos.shortcut", nil, nil)
+	if r.Code != 200 {
+		t.Fatalf("shortcut asset: %d", r.Code)
+	}
+	b := r.Body.Bytes()
+	if len(b) < 1000 || string(b[:4]) != "AEA1" {
+		t.Errorf("shortcut is not a signed Apple Encrypted Archive (%d bytes)", len(b))
+	}
+	if ct := r.Header().Get("Content-Type"); ct != "application/x-apple-shortcut" {
+		t.Errorf("content type %q", ct)
+	}
+	if cd := r.Header().Get("Content-Disposition"); !strings.Contains(cd, ".shortcut") {
+		t.Errorf("content disposition %q", cd)
+	}
+}
+
+func TestPhoneUploadPageShortcutAndSender(t *testing.T) {
+	e := newEnv(t)
+	ctx := context.Background()
+	f, _ := e.st.FirstFeed(ctx)
+	tok := e.makeLink(f.ID, url.Values{"label": {"Label Only"}})
+	page := e.do("GET", "/u/"+tok, nil, nil).Body.String()
+	for _, want := range []string{"Add Shortcut", "copy-link", "/u/assets/send-photos.shortcut", "View More", "Add to Home Screen",
+		`value="Label Only"`, "/u/" + tok} {
+		if !strings.Contains(page, want) {
+			t.Errorf("phone page missing %q", want)
+		}
+	}
+	js := e.do("GET", "/u/assets/phone.js", nil, nil).Body.String()
+	if !strings.Contains(js, "add-shortcut") || !strings.Contains(js, "localStorage") {
+		t.Errorf("phone.js missing copy or remember logic")
+	}
+	_ = ctx
 }

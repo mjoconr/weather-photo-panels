@@ -91,6 +91,8 @@ type feedDetail struct {
 	Weather                   int // weather-library photos on this feed
 	CanDelete                 bool
 	Links                     []linkRow
+	Panels                    []panelChoice // active panels, all ticked, for a new phone upload link
+	FeedPanels                string        // panels that show this feed itself
 }
 
 func ruleSummary(f store.Feed) string {
@@ -207,6 +209,15 @@ func (s *Server) adminFeedPage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	fd.Links = s.linkRows(r, f.ID)
+	fd.Panels, _ = panelChoices(s.activePanels(ctx), f.ID, nil)
+	var own []string
+	for i := range fd.Panels {
+		fd.Panels[i].Checked = true // a new link starts shown on every panel
+		if fd.Panels[i].OwnFeed {
+			own = append(own, fd.Panels[i].Name)
+		}
+	}
+	fd.FeedPanels = strings.Join(own, ", ")
 	d.Feed = fd
 	s.render(w, "feed.html", "layout", d)
 }

@@ -206,6 +206,9 @@ func (s *Store) migrate(ctx context.Context) error {
 	if err := s.migrateUploadLinks(ctx); err != nil {
 		return fmt.Errorf("migrate upload links: %w", err)
 	}
+	if err := s.migrateUploadLinkPanels(ctx); err != nil {
+		return fmt.Errorf("migrate upload link panels: %w", err)
+	}
 	if err := s.migrateGroupAccounts(ctx); err != nil {
 		return fmt.Errorf("migrate group accounts: %w", err)
 	}

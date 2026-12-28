@@ -28,7 +28,8 @@ import (
 //	POST /u/{token}                 add photo(s): multipart field photo, file or photos;
 //	                                or one raw image body (image/*)
 //	GET  /u/{token}/manifest.webmanifest   web app manifest for Add to Home Screen
-//	GET  /u/assets/{file}           phone.css, phone.js, icon-180.png, icon-512.png
+//	GET  /u/assets/{file}           phone.css, phone.js, icon-180.png, icon-512.png,
+//	                                send-photos.shortcut (signed Apple Shortcut, asks for the link when added)
 
 const (
 	maxLinkFileBytes    = 32 << 20 // per photo, same order as a large iPhone original
@@ -207,12 +208,27 @@ func (s *Server) lookupLink(w http.ResponseWriter, r *http.Request, jsonOut bool
 	return l, f, true
 }
 
+// linkSender is the name shown under photos from a link when the uploader gives none:
+// the link's default sender, or else its label.
+func linkSender(l store.UploadLink) string {
+	if l.DefaultSender != "" {
+		return l.DefaultSender
+	}
+	return l.Label
+}
+
+// linkBase is the public origin of this server, as the admin feed page shows it in links.
+func (s *Server) linkBase(r *http.Request) string {
+	return strings.TrimSuffix(s.apiURL(r), "/api/v1/photos.json")
+}
+
 // ---- GET page ----
 
 type phonePage struct {
 	FeedName      string
 	Action        string
 	Manifest      string
+	LinkURL       string
 	DefaultSender string
 	Msg           string
 	MsgBad        bool
@@ -233,8 +249,8 @@ func (s *Server) phoneUploadPage(w http.ResponseWriter, r *http.Request) {
 	if len(msg) > 400 {
 		msg = msg[:400]
 	}
-	d := phonePage{FeedName: f.Name, Action: "/u/" + l.Token, Manifest: "/u/m/" + l.Token,
-		DefaultSender: l.DefaultSender, Msg: msg, MsgBad: strings.HasPrefix(msg, "Problem") || strings.HasPrefix(msg, "Nothing"), Ver: s.ver}
+	d := phonePage{FeedName: f.Name, Action: "/u/" + l.Token, Manifest: "/u/m/" + l.Token, LinkURL: s.linkBase(r) + "/u/" + l.Token,
+		DefaultSender: linkSender(l), Msg: msg, MsgBad: strings.HasPrefix(msg, "Problem") || strings.HasPrefix(msg, "Nothing"), Ver: s.ver}
 	var buf bytes.Buffer
 	if err := phoneTpl.Execute(&buf, d); err != nil {
 		s.Logf("phone upload template: %v", err)
@@ -394,10 +410,16 @@ func (s *Server) phoneUploadPost(w http.ResponseWriter, r *http.Request) {
 	}
 	sender, caption = clip(sender, 80), clip(caption, maxLinkTextRunes)
 	if sender == "" {
-		sender = l.DefaultSender
+		sender = linkSender(l)
 	}
 
 	feeds, _ := s.Store.Feeds(r.Context())
+	alsoOn := map[string]bool{}
+	if ids, err := s.Store.LinkPanelFeedIDs(r.Context(), l.ID); err == nil {
+		for _, id := range ids {
+			alsoOn[id] = true
+		}
+	}
 	var added, dups int
 	var errs []string
 	for _, lf := range files {
@@ -419,6 +441,13 @@ func (s *Server) phoneUploadPost(w http.ResponseWriter, r *http.Request) {
 		if id != "" {
 			for _, fd := range feeds {
 				if fd.ID == f.ID {
+					if err := s.Store.SetFeedShown(r.Context(), fd.ID, id, true); err != nil {
+						errs = append(errs, lf.name+": "+err.Error())
+					}
+					continue
+				}
+				if alsoOn[fd.ID] {
+					// A panel chosen for this link shows this feed: show the photo there too.
 					if err := s.Store.SetFeedShown(r.Context(), fd.ID, id, true); err != nil {
 						errs = append(errs, lf.name+": "+err.Error())
 					}
@@ -497,9 +526,13 @@ func (s *Server) phoneAsset(w http.ResponseWriter, r *http.Request) {
 	case "phone.css":
 		ctype, body = "text/css; charset=utf-8", []byte(phoneCSS)
 	case "phone.js":
-		ctype, body = "text/javascript; charset=utf-8", []byte(phoneJS)
+		ctype, body = "text/javascript; charset=utf-8", []byte(phoneJS+phoneCopyJS)
 	case "icon.svg", "icon-32.png", "icon-180.png", "icon-512.png", "favicon.ico":
 		ctype, body = iconFile(name)
+	case shortcutAsset:
+		ctype, body = "application/x-apple-shortcut", shortcutFile
+		w.Header().Set("Content-Disposition", `attachment; filename="Send Photos.shortcut"`)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
 	default:
 		s.notFound(w, r)
 		return

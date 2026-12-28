@@ -46,6 +46,19 @@ h2{font-size:1.3rem;margin:0 0 12px}
 .done-note{color:#5b5446}
 .done .big-btn{margin-top:22px}
 [hidden]{display:none !important}
+.setup{background:#fff;border:2px solid #eadfcd;border-radius:22px;padding:20px 18px;margin:30px 0 0}
+.setup h2{color:#234d32;text-align:center;margin:0 0 10px}
+.setup-text{margin:0 0 10px;color:#3d3830}
+.steps{margin:8px 0 16px;padding-left:1.5em}
+.steps li{margin:6px 0}
+.btn-row{display:flex;gap:12px;flex-wrap:wrap}
+.mid-btn{flex:1 1 150px;display:flex;align-items:center;justify-content:center;min-height:64px;border-radius:18px;font:inherit;font-size:1.2rem;font-weight:700;text-decoration:none;cursor:pointer;padding:10px 14px;-webkit-tap-highlight-color:transparent}
+.mid-btn.copy{background:#fff;color:#234d32;border:2px solid #2f6b45}
+.mid-btn.shortcut{background:#2f6b45;color:#fff;border:2px solid #2f6b45;box-shadow:0 3px 0 #1d4a2e}
+.mid-btn:active{transform:translateY(2px);box-shadow:none}
+.mid-btn:focus-visible{outline:4px solid #e8a33d;outline-offset:3px}
+.copy-status{min-height:1.4em;margin:10px 0 0;text-align:center;font-weight:600;color:#1d5530}
+.link-text{margin:6px 0 0;text-align:center;font-size:.9rem;color:#5b5446;word-break:break-all;-webkit-user-select:all;user-select:all}
 `
 
 const phoneJS = `/* Phone upload page: queue with previews, one photo per request, progress and summary.
@@ -73,14 +86,15 @@ const phoneJS = `/* Phone upload page: queue with previews, one photo per reques
   function q(s) { return '\u201c' + s + '\u201d'; }
   function photos(n) { return n + ' photo' + (n === 1 ? '' : 's'); }
 
-  // Sender: the link's default sender wins; otherwise remember what was typed last time.
+  // Sender: starts as the link's default sender (or its label). A name typed on this
+  // phone is remembered and used next time.
   try {
-    if (!linkSender) {
-      var saved = localStorage.getItem(storeKey);
-      if (saved) { sender.value = saved; }
-    }
+    var saved = localStorage.getItem(storeKey);
+    if (saved) { sender.value = saved; }
     sender.addEventListener('change', function () {
-      if (!linkSender) { localStorage.setItem(storeKey, sender.value.trim()); }
+      var v = sender.value.trim();
+      if (v && v !== linkSender) { localStorage.setItem(storeKey, v); }
+      else { localStorage.removeItem(storeKey); }
     });
   } catch (e) { /* private mode */ }
 
@@ -211,7 +225,8 @@ const phoneJS = `/* Phone upload page: queue with previews, one photo per reques
     chain.then(function () {
       busy = false;
       try {
-        if (!linkSender) { localStorage.setItem(storeKey, sender.value.trim()); }
+        var v = sender.value.trim();
+        if (v && v !== linkSender) { localStorage.setItem(storeKey, v); }
       } catch (e) { /* ignore */ }
       if (failed === 0) {
         form.hidden = true;
@@ -243,5 +258,68 @@ const phoneJS = `/* Phone upload page: queue with previews, one photo per reques
   });
 
   refresh();
+})();
+`
+
+const phoneCopyJS = `
+/* Copy link: puts this page's upload link on the clipboard, ready to paste when the shortcut asks for it.
+   Tapping Add Shortcut copies it too. */
+(function () {
+  'use strict';
+  var linkEl = document.getElementById('page-link');
+  var status = document.getElementById('copy-status');
+  if (!linkEl) { return; }
+  var link = (linkEl.textContent || '').trim() || (location.origin + location.pathname);
+
+  function selectLink() {
+    try {
+      var range = document.createRange();
+      range.selectNodeContents(linkEl);
+      var sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+    } catch (e) { /* ignore */ }
+  }
+
+  function fallback() {
+    var ok = false;
+    var ta = document.createElement('textarea');
+    ta.value = link;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '0';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    try {
+      ta.select();
+      ta.setSelectionRange(0, link.length);
+      ok = document.execCommand('copy');
+    } catch (e) { ok = false; }
+    document.body.removeChild(ta);
+    return ok;
+  }
+
+  function report(ok) {
+    if (!status) { return; }
+    if (ok) {
+      status.textContent = 'Link copied. Paste it when the shortcut asks for your phone upload link.';
+    } else {
+      selectLink();
+      status.textContent = 'Could not copy automatically. Touch and hold the link below to copy it.';
+    }
+  }
+
+  function copy() {
+    if (navigator.clipboard && window.isSecureContext && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(link).then(function () { report(true); }, function () { report(fallback()); });
+      return;
+    }
+    report(fallback());
+  }
+
+  var copyBtn = document.getElementById('copy-link');
+  var addBtn = document.getElementById('add-shortcut');
+  if (copyBtn) { copyBtn.addEventListener('click', copy); }
+  if (addBtn) { addBtn.addEventListener('click', copy); }
 })();
 `
