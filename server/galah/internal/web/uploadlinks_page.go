@@ -74,9 +74,9 @@ var phoneTpl = template.Must(template.New("phone").Parse(`<!doctype html>
 <h2 id="shortcut-h">Send straight from Photos</h2>
 <p class="setup-text">Add the <strong>Send Photos</strong> shortcut. Then, in Photos, pick photos, tap <strong>Share</strong> and choose <strong>Send Photos</strong>.</p>
 <ol class="steps">
-<li>Tap <strong>Copy link</strong>.</li>
-<li>Tap <strong>Add Shortcut</strong>, then <strong>Add Shortcut</strong> again in the Shortcuts app.</li>
-<li>When it asks for your phone upload link, paste the copied link and tap <strong>Done</strong>.</li>
+<li>Tap <strong>Add Shortcut</strong>. This page copies your upload link for the shortcut.</li>
+<li>Open the shortcut if it does not open by itself, then tap <strong>Add Shortcut</strong> in the Shortcuts app. Done.</li>
+<li>In <strong>Photos</strong>, pick photos, tap <strong>Share</strong> and choose <strong>Send Photos</strong>. The first time, it picks up the copied link and remembers it. If the iPhone asks to paste, tap <strong>Allow Paste</strong>.</li>
 </ol>
 <div class="btn-row">
 <button type="button" class="mid-btn copy" id="copy-link">Copy link</button>

@@ -262,8 +262,9 @@ const phoneJS = `/* Phone upload page: queue with previews, one photo per reques
 `
 
 const phoneCopyJS = `
-/* Copy link: puts this page's upload link on the clipboard, ready to paste when the shortcut asks for it.
-   Tapping Add Shortcut copies it too. */
+/* Tapping Add Shortcut copies this page's upload link to the clipboard before the shortcut downloads.
+   The shortcut reads the link from the clipboard the first time it runs, so nothing has to be pasted.
+   Copy link does the same, as a backup. */
 (function () {
   'use strict';
   var linkEl = document.getElementById('page-link');
@@ -299,27 +300,30 @@ const phoneCopyJS = `
     return ok;
   }
 
-  function report(ok) {
+  function report(ok, fromAdd) {
     if (!status) { return; }
     if (ok) {
-      status.textContent = 'Link copied. Paste it when the shortcut asks for your phone upload link.';
+      status.textContent = fromAdd
+        ? 'Link copied. Open the shortcut and tap Add Shortcut. The first time Send Photos runs, it remembers this link.'
+        : 'Link copied. Run Send Photos and it will pick up this link.';
     } else {
       selectLink();
       status.textContent = 'Could not copy automatically. Touch and hold the link below to copy it.';
     }
   }
 
-  function copy() {
+  function copy(fromAdd) {
     if (navigator.clipboard && window.isSecureContext && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(link).then(function () { report(true); }, function () { report(fallback()); });
+      navigator.clipboard.writeText(link).then(function () { report(true, fromAdd); }, function () { report(fallback(), fromAdd); });
       return;
     }
-    report(fallback());
+    report(fallback(), fromAdd);
   }
 
   var copyBtn = document.getElementById('copy-link');
   var addBtn = document.getElementById('add-shortcut');
-  if (copyBtn) { copyBtn.addEventListener('click', copy); }
-  if (addBtn) { addBtn.addEventListener('click', copy); }
+  if (copyBtn) { copyBtn.addEventListener('click', function () { copy(false); }); }
+  // Runs inside the tap, so the clipboard write is allowed, and lets the download go ahead.
+  if (addBtn) { addBtn.addEventListener('click', function () { copy(true); }); }
 })();
 `

@@ -93,7 +93,7 @@ func TestPhoneUploadLinkAdminPage(t *testing.T) {
 	tok := e.makeLink(f.ID, url.Values{"label": {"Family phone"}, "default_sender": {"Sam"}})
 	page = e.do("GET", "/admin/feeds/"+f.ID, nil, nil).Body.String()
 	for _, want := range []string{"Family phone", "/u/" + tok, "Copy link", "Rotate", "Revoke", "sender &ldquo;Sam&rdquo;",
-		"Add to Home Screen", "Apple Shortcut", "Add Shortcut", "send-photos.shortcut", "View More", "paste the copied link"} {
+		"Add to Home Screen", "Apple Shortcut", "Add Shortcut", "send-photos.shortcut", "View More", "copies the upload link", "Use link from clipboard"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("feed page missing %q", want)
 		}

@@ -29,7 +29,7 @@ import (
 //	                                or one raw image body (image/*)
 //	GET  /u/{token}/manifest.webmanifest   web app manifest for Add to Home Screen
 //	GET  /u/assets/{file}           phone.css, phone.js, icon-180.png, icon-512.png,
-//	                                send-photos.shortcut (signed Apple Shortcut, asks for the link when added)
+//	                                send-photos.shortcut (signed Apple Shortcut, takes the link from the clipboard)
 
 const (
 	maxLinkFileBytes    = 32 << 20 // per photo, same order as a large iPhone original
