@@ -69,8 +69,8 @@
 #include "wifi_setup.h"
 
 #define TCP_CONSOLE_PORT 2323
-#define RING_SIZE (12 * 1024)
-#define TAIL_ON_CONNECT (4 * 1024) /* recent context a new client sees */
+#define RING_SIZE (24 * 1024)
+#define TAIL_ON_CONNECT RING_SIZE /* replay the whole ring so boot logs survive */
 #define OUT_SIZE 1536              /* pending command replies */
 #define LINE_SIZE 160
 
@@ -86,6 +86,7 @@ extern void ui_7in_set_floor(int pct);
 extern void ui_7in_get_curve(float lux[5], int pct[5]);
 extern bool ui_7in_set_curve(const float lux[5], const int pct[5]);
 extern void ui_7in_reset_curve(void);
+extern bool p4_board_touch_ready(void);
 #endif
 
 /* ---- log ring ---- */
@@ -326,7 +327,23 @@ static void cmd_status(void)
         rssi = ap.rssi;
         have_rssi = true;
     }
+    const char *rst = "other";
+    switch (esp_reset_reason()) {
+    case ESP_RST_POWERON: rst = "power-on"; break;
+    case ESP_RST_SW: rst = "software"; break;
+    case ESP_RST_PANIC: rst = "panic"; break;
+    case ESP_RST_INT_WDT: rst = "int-wdt"; break;
+    case ESP_RST_TASK_WDT: rst = "task-wdt"; break;
+    case ESP_RST_WDT: rst = "wdt"; break;
+    case ESP_RST_BROWNOUT: rst = "brownout"; break;
+    case ESP_RST_DEEPSLEEP: rst = "deepsleep"; break;
+    default: break;
+    }
     queue_fmt("firmware: %s\r\n", ota_version());
+#ifdef WEATHER_BOARD_JC1060P470
+    queue_fmt("touch: %s\r\n", p4_board_touch_ready() ? "ready" : "not ready");
+#endif
+    queue_fmt("reset: %s\r\n", rst);
     if (have_rssi) {
         queue_fmt("wifi: ip %s, rssi %d dBm\r\n", ip, rssi);
     } else {
@@ -420,6 +437,7 @@ static void handle_line(char *line)
 #endif
                    "\r\n"
 #endif
+                   "  i2c                  I2C bus line levels and live device scan\r\n"
                    "  status               firmware, Wi-Fi IP and RSSI, uptime, free heap\r\n"
                    "  mem | uptime         same as status\r\n"
 #ifdef WEATHER_CONSOLE_SENSORS
@@ -450,6 +468,14 @@ static void handle_line(char *line)
         cmd_sensors();
 #else
         queue_text("sensors: not available on this panel\r\n");
+#endif
+    } else if (!strcasecmp(c, "i2c")) {
+#ifdef WEATHER_CONSOLE_SENSORS
+        char buf[256];
+        p4_sensors_i2c_diag(buf, sizeof(buf));
+        queue_fmt("%s\r\n", buf);
+#else
+        queue_text("i2c: not available on this panel\r\n");
 #endif
     } else if (!strcasecmp(c, "status") || !strcasecmp(c, "mem") || !strcasecmp(c, "uptime")) {
         cmd_status();

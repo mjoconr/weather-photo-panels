@@ -40,6 +40,7 @@
 #include "esp_log.h"
 #include "esp_lvgl_port.h"
 #include "esp_psram.h"
+#include "esp_rom_sys.h"
 #include "hal/cache_ll.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -55,6 +56,7 @@
 #include "ui.h"
 
 static const char *TAG = "weather_p4";
+static bool s_touch_ready;
 
 /* Work around espressif/esp-idf#19369 on ESP32-P4 v3.x with IDF 6.1.1:
  * cache_hal_init() leaves L2 cache arbitration in arbitrary/random mode (2),
@@ -274,8 +276,56 @@ static lv_display_t *display_start(void)
     return disp;
 }
 
+/* Clear a stuck shared I2C bus before the master driver takes the pins: if a
+ * slave holds SDA low (for example after an ESP-only reset or a warm reboot),
+ * clock SCL up to 9 times with SDA released, then issue a STOP. A healthy bus
+ * (SDA/SCL high) is left untouched; the line levels are logged for diagnosis. */
+static void i2c_bus_clear(int sda, int scl)
+{
+    const gpio_config_t od = {
+        .pin_bit_mask = (1ULL << sda) | (1ULL << scl),
+        .mode = GPIO_MODE_INPUT_OUTPUT_OD,
+        .pull_up_en = GPIO_PULLUP_ENABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_DISABLE,
+    };
+    gpio_config(&od);
+    gpio_set_level(sda, 1);
+    gpio_set_level(scl, 1);
+    esp_rom_delay_us(20);
+    const int sda0 = gpio_get_level(sda), scl0 = gpio_get_level(scl);
+    if (sda0 == 0) {
+        for (int i = 0; i < 9 && gpio_get_level(sda) == 0; ++i) {
+            gpio_set_level(scl, 0);
+            esp_rom_delay_us(5);
+            gpio_set_level(scl, 1);
+            esp_rom_delay_us(5);
+        }
+        gpio_set_level(scl, 0);
+        esp_rom_delay_us(5);
+        gpio_set_level(sda, 0);
+        esp_rom_delay_us(5);
+        gpio_set_level(scl, 1);
+        esp_rom_delay_us(5);
+        gpio_set_level(sda, 1);
+        esp_rom_delay_us(5);
+    }
+    const int sda1 = gpio_get_level(sda), scl1 = gpio_get_level(scl);
+    ESP_LOGI(TAG, "i2c: touch bus SDA=%d SCL=%d%s, after clear SDA=%d SCL=%d",
+             sda0, scl0, sda0 == 0 ? " (SDA low)" : "", sda1, scl1);
+    const gpio_config_t in = {
+        .pin_bit_mask = (1ULL << sda) | (1ULL << scl),
+        .mode = GPIO_MODE_INPUT,
+        .pull_up_en = GPIO_PULLUP_ENABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_DISABLE,
+    };
+    gpio_config(&in);
+}
+
 static void touch_start(lv_display_t *disp)
 {
+    i2c_bus_clear(TOUCH_I2C_SDA, TOUCH_I2C_SCL);
     i2c_master_bus_handle_t i2c = NULL;
     const i2c_master_bus_config_t bus_cfg = {
         .clk_source = I2C_CLK_SRC_DEFAULT,
@@ -337,6 +387,7 @@ static void touch_start(lv_display_t *disp)
         ESP_LOGW(TAG, "touch: LVGL input device failed, running without touch");
         return;
     }
+    s_touch_ready = true;
     ESP_LOGI(TAG, "touch: GSL3680 ready in %d ms", (int)((esp_timer_get_time() - t0) / 1000));
 #else
     esp_lcd_panel_io_handle_t tp_io = NULL;
@@ -373,9 +424,18 @@ static void touch_start(lv_display_t *disp)
     }
 
     const lvgl_port_touch_cfg_t touch_cfg = {.disp = disp, .handle = tp};
-    lvgl_port_add_touch(&touch_cfg);
+    if (lvgl_port_add_touch(&touch_cfg) == NULL) {
+        ESP_LOGW(TAG, "touch: LVGL input device failed, running without touch");
+        return;
+    }
+    s_touch_ready = true;
     ESP_LOGI(TAG, "GT911 touch ready");
 #endif
+}
+
+bool p4_board_touch_ready(void)
+{
+    return s_touch_ready;
 }
 
 /* Refresh statistics, logged every 10 s: how often LVGL redrew, how long a
