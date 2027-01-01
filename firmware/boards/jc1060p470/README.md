@@ -80,3 +80,31 @@ Photos can come from a microSD card (FAT32), read at boot:
 The JPEGs must be baseline and 1024x600. The sidecar is
 `{"location": "...", "credit": "...", "licence": "..."}`. Each kind's photos
 are shown in turn. A kind that has no photos on the card uses the built-in sample.
+
+## Sensors and radar
+
+CN3 is the 4-pin sensor plug: 1 GND, 2 3.3V, 3 SCL, 4 SDA — note SCL/SDA are
+swapped relative to Qwiic/PiicoDev wire order. The bus is I2C port 1, SDA GPIO7,
+SCL GPIO8, shared with the touch controller and RTC.
+
+The Galah Universal Sensor PCB (`sht40-bmp390`) fits the current 7" frame:
+
+| Sensor | Address | Driver |
+| --- | --- | --- |
+| Sensirion SHT40 | 0x44 | `p4_sensors.c`: command 0xFD, CRC-8 per word |
+| TOKMAS BMP388 (SPL06/DPS310 map) | 0x77 | `p4_sensors.c`: SPL06 coefficients and compensation |
+| Vishay VEML7700 | 0x10 | `p4_sensors.c`: VEML7700 gain/IT scaling (default 2x, 100 ms) |
+
+The earlier PiicoDev BME280 (0x77 or 0x76) and VEML6030 (0x10 or 0x48) are
+still probed as fallback. On the new PCB no BME280 exists, so the legacy sensor
+is simply not reported; the Panel temperature line shows SHT40 first and falls
+back to BME280, and auto-dim uses the light sensor.
+
+The off-board HLK-LD2410B-P presence radar connects straight through from the
+sensor PCB J3 to panel J5: UART1, TX GPIO26, RX GPIO27, 256000 8N1.
+`p4_radar.c` listens only (no configuration writes), logs state changes, feeds
+`night_mode_on_presence()` for screen wake, and shows the latest frame in the
+test-channel TCP console `sensors` command. `RADAR_OUT` is only on test pad TP8
+on this board, so UART1 is the presence path. Before relying on radar UART,
+confirm the panel MAX485 parts `U8`/`R70`/`R75`/`R76` are depopulated so the
+transceiver does not share RX1.

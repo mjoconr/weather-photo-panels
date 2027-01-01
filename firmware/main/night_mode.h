@@ -16,7 +16,7 @@
  *  - While Wi-Fi setup needs the screen it is shown at day brightness.
  *
  * Settings live in NVS (namespace "night"); unset keys use the defaults.
- * night_mode_on_presence() is the hook for a future mmWave/ToF sensor. */
+ * night_mode_on_presence() is fed by the LD2410B radar over UART1 on the 7". */
 #pragma once
 
 #include <stdbool.h>
