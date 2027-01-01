@@ -49,6 +49,7 @@
 #include "photo_galah.h"
 #include "photo_sd.h"
 #include "p4_sensors.h"
+#include "p4_radar.h"
 #include "wifi_setup.h"
 #include "tcp_console.h"
 #include "ui.h"
@@ -499,11 +500,13 @@ void app_main(void)
     touch_start(disp);
 
 #ifndef WEATHER_BOARD_JC8012P4A1
-    /* 7" CN3 sensor plug shares this bus: I2C scan plus BME280 / VEML6030 bench readings. */
+    /* 7" CN3 sensor plug shares this bus: Galah Universal Sensor PCB or the
+     * older PiicoDev BME280/VEML6030. J5 UART1 carries the LD2410B radar. */
     i2c_master_bus_handle_t sensor_bus = NULL;
     if (i2c_master_get_bus_handle(TOUCH_I2C_PORT, &sensor_bus) == ESP_OK) {
         p4_sensors_start(sensor_bus);
     }
+    p4_radar_start();
 #endif
 
     if (lvgl_port_lock(0)) {

@@ -30,12 +30,13 @@ for what was learned bringing the panel up.
 ## Sensor plug (P5)
 
 P5 is a 4-pin plug: 1 GND, 2 3.3V, 3 IO17, 4 IO18. The firmware probes it at
-boot for the shared optional PiicoDev BME280 / VEML6030 drivers (`p4_sensors.c`,
-the same used on the 7" CN3) on `I2C_NUM_1` with **IO17 = SCL and IO18 = SDA**
-(`SENSOR_I2C_*` in `main/app_main.c`), so the cable order is 1 GND, 2 3.3V,
-3 SCL, 4 SDA, the same as the 7" board's CN3 (SCL GPIO8, SDA GPIO7) and the
-10.1" board's CN4 (SCL GPIO8, SDA GPIO7). One sensor cable fits all three
-boards. If neither sensor answers, the probe logs it and skips; on the
-test-channel TCP console `sensors` shows readings and `gain`/`it` tune the
-VEML6030. The touch controller stays on its own bus (`I2C_NUM_0`, SDA 8,
-SCL 4).
+boot for the shared optional sensor drivers (`p4_sensors.c`, the same used on
+the 7" CN3): the Galah Universal Sensor PCB (`sht40-bmp390`: SHT40 0x44,
+TOKMAS BMP388/SPL06 0x77, VEML7700 0x10) and the earlier PiicoDev BME280
+(0x77/0x76) / VEML6030 (0x10/0x48), on `I2C_NUM_1` with **IO17 = SCL and
+IO18 = SDA** (`SENSOR_I2C_*` in `main/app_main.c`), so the cable order is
+1 GND, 2 3.3V, 3 SCL, 4 SDA, the same as the 7" board's CN3 (SCL GPIO8, SDA
+GPIO7). One sensor cable fits both boards. If no sensor answers, the probe logs
+it and skips; on the test-channel TCP console `sensors` shows readings and
+`gain`/`it` tune the light sensor. The touch controller stays on its own bus
+(`I2C_NUM_0`, SDA 8, SCL 4).

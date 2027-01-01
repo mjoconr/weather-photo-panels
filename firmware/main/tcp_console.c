@@ -34,7 +34,8 @@
 
 #if WEATHER_DEV_CONSOLE
 
-/* The 4.3" P5 and 7" CN3 plugs can carry the optional BME280 / VEML6030. */
+/* The 4.3" P5 and 7" CN3 plugs carry the Galah Universal Sensor PCB
+ * (SHT40 / BMP388(TOKMAS) / VEML7700) or the earlier BME280 / VEML6030. */
 #if defined(WEATHER_BOARD_JC1060P470) || defined(WEATHER_BOARD_JC4827W543)
 #define WEATHER_CONSOLE_SENSORS 1
 #endif
@@ -61,6 +62,9 @@
 #include "ota.h"
 #ifdef WEATHER_CONSOLE_SENSORS
 #include "p4_sensors.h"
+#ifdef WEATHER_BOARD_JC1060P470
+#include "p4_radar.h"
+#endif
 #endif
 #include "wifi_setup.h"
 
@@ -240,20 +244,56 @@ static void cmd_sensors(void)
     uint16_t raw;
     char gain[8];
     int it_ms;
-    if (p4_sensors_get_bme280(&t, &h, &p)) {
-        queue_fmt("bme280: %.2f C, %.1f %%RH, %.2f hPa\r\n", t, h, p);
-    } else {
-        queue_text("bme280: absent/stale\r\n");
-    }
-    if (p4_sensors_get_veml6030_raw(&raw, &lux)) {
-        p4_sensors_get_veml6030_config(gain, sizeof(gain), &it_ms);
-        queue_fmt("veml6030: raw %u, %.2f lux, gain %s, IT %d ms\r\n", raw, lux, gain, it_ms);
-    } else {
-        if (p4_sensors_get_veml6030_config(gain, sizeof(gain), &it_ms)) {
-            queue_fmt("veml6030: absent/stale, gain %s, IT %d ms\r\n", gain, it_ms);
+    bool any = false;
+    if (p4_sensors_has_bme280()) {
+        any = true;
+        if (p4_sensors_get_bme280(&t, &h, &p)) {
+            queue_fmt("bme280: %.2f C, %.1f %%RH, %.2f hPa\r\n", t, h, p);
         } else {
-            queue_text("veml6030: absent/stale\r\n");
+            queue_text("bme280: absent/stale\r\n");
         }
+    }
+    if (p4_sensors_has_sht40()) {
+        any = true;
+        if (p4_sensors_get_sht40(&t, &h)) {
+            queue_fmt("sht40: %.2f C, %.1f %%RH\r\n", t, h);
+        } else {
+            queue_text("sht40: absent/stale\r\n");
+        }
+    }
+    if (p4_sensors_has_bmp388()) {
+        any = true;
+        if (p4_sensors_get_bmp388(&t, &p)) {
+            queue_fmt("bmp388: %.2f C, %.2f hPa\r\n", t, p);
+        } else {
+            queue_text("bmp388: absent/stale\r\n");
+        }
+    }
+    if (p4_sensors_has_light()) {
+        any = true;
+        const char *ln = p4_sensors_light_name();
+        if (p4_sensors_get_veml6030_raw(&raw, &lux)) {
+            p4_sensors_get_veml6030_config(gain, sizeof(gain), &it_ms);
+            queue_fmt("%s: raw %u, %.2f lux, gain %s, IT %d ms\r\n", ln, raw, lux, gain, it_ms);
+        } else if (p4_sensors_get_veml6030_config(gain, sizeof(gain), &it_ms)) {
+            queue_fmt("%s: absent/stale, gain %s, IT %d ms\r\n", ln, gain, it_ms);
+        } else {
+            queue_fmt("%s: absent/stale\r\n", ln);
+        }
+    }
+#ifdef WEATHER_BOARD_JC1060P470
+    p4_radar_reading_t rr;
+    if (p4_radar_get(&rr)) {
+        any = true;
+        queue_fmt("radar: state %u, moving %u cm (%u%%), static %u cm (%u%%), detect %u cm\r\n",
+                  rr.state, rr.moving_cm, rr.moving_energy, rr.static_cm, rr.static_energy, rr.detect_cm);
+    } else {
+        any = true;
+        queue_text("radar: no frames (LD2410B on UART1 GPIO26/27)\r\n");
+    }
+#endif
+    if (!any) {
+        queue_text("no sensors fitted\r\n");
     }
 #ifdef WEATHER_BOARD_JC1060P470
     int bl = ui_7in_backlight_pct();
@@ -374,17 +414,17 @@ static void handle_line(char *line)
         queue_text("commands:\r\n"
                    "  help                 this list\r\n"
 #ifdef WEATHER_CONSOLE_SENSORS
-                   "  sensors              BME280, VEML6030 (raw, lux, gain, IT)"
+                   "  sensors              BME280/SHT40/BMP388, VEML7700/6030 (raw, lux, gain, IT)"
 #ifdef WEATHER_BOARD_JC1060P470
-                   " and backlight"
+                   ", radar and backlight"
 #endif
                    "\r\n"
 #endif
                    "  status               firmware, Wi-Fi IP and RSSI, uptime, free heap\r\n"
                    "  mem | uptime         same as status\r\n"
 #ifdef WEATHER_CONSOLE_SENSORS
-                   "  gain <g> [it <ms>]   VEML6030 gain 1/8|1/4|1|2, IT 25|50|100|200|400|800 ms\r\n"
-                   "  it <ms>              VEML6030 integration time, keep gain\r\n"
+                   "  gain <g> [it <ms>]   light sensor gain 1/8|1/4|1|2, IT 25|50|100|200|400|800 ms\r\n"
+                   "  it <ms>              light sensor integration time, keep gain\r\n"
 #endif
 #ifdef WEATHER_BOARD_JC1060P470
                    "  bl <0-100|auto>      manual backlight override, or back to auto-dim\r\n"
@@ -435,15 +475,16 @@ static void handle_line(char *line)
         if (!ok) {
             queue_text("usage: gain <1/8|1/4|1|2> [it <25|50|100|200|400|800>]  or  it <ms>\r\n");
         } else if (!p4_sensors_set_veml6030(g, it)) {
-            queue_text("veml6030: not changed (absent, bad value, or I2C error)\r\n");
+            queue_text("light sensor: not changed (absent, bad value, or I2C error)\r\n");
         } else {
             char gain[8];
             int cur;
             p4_sensors_get_veml6030_config(gain, sizeof(gain), &cur);
-            queue_fmt("veml6030: gain %s, IT %d ms\r\n", gain, cur);
+            queue_fmt("%s: gain %s, IT %d ms\r\n",
+                      p4_sensors_light_name()[0] ? p4_sensors_light_name() : "light sensor", gain, cur);
         }
 #else
-        queue_text("veml6030 tuning: not available on this panel\r\n");
+        queue_text("light sensor tuning: not available on this panel\r\n");
 #endif
     } else if (!strcasecmp(c, "bl")) {
 #ifdef WEATHER_BOARD_JC1060P470

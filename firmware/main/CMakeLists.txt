@@ -47,13 +47,13 @@ if(WEATHER_BOARD STREQUAL "jc1060p470" OR WEATHER_BOARD STREQUAL "jc8012p4a1")
     # serving the test channel; WEATHER_DEV_CONSOLE=0 leaves it out entirely
     # for a stable/family build.
     set(P4_CONSOLE "tcp_console.c")
-    idf_component_register(SRCS "p4_main.c" "p4_sensors.c" ${P4_CONSOLE} ${P4_UI} "ui_photos.c" "photo_embedded.c" ${P4_STATION}
+    idf_component_register(SRCS "p4_main.c" "p4_sensors.c" "p4_radar.c" ${P4_CONSOLE} ${P4_UI} "ui_photos.c" "photo_embedded.c" ${P4_STATION}
                                 "night_mode.c" "photo_sd.c" "photo_galah.c" "photo_match.c" "ota.c" "galah_pair.c" "moon.c" "wifi_setup.c" "wifi_portal.c" "ui_wifi.c" ${UI_FONTS}
                            INCLUDE_DIRS "."
                            PRIV_INCLUDE_DIRS "../boards/${WEATHER_BOARD}"
                            EMBED_FILES ${UI_PNGS} ${UI_JPGS}
                            EMBED_TXTFILES ${UI_JSONS}
-                           REQUIRES esp_lcd esp_driver_gpio esp_driver_i2c esp_driver_ledc esp_driver_jpeg esp_driver_ppa
+                           REQUIRES esp_lcd esp_driver_gpio esp_driver_i2c esp_driver_ledc esp_driver_jpeg esp_driver_ppa esp_driver_uart
                                     esp_hw_support esp_psram esp_timer lvgl esp_lvgl_port
                                     esp_lcd_touch ${P4_PANEL_REQS}
                                     nvs_flash esp_wifi esp_netif esp_event esp_http_server esp_http_client lwip cjson mbedtls

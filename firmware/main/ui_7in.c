@@ -34,6 +34,7 @@
 #include "lvgl.h"
 #include "night_mode.h"
 #include "p4_sensors.h"
+#include "p4_radar.h"
 #include "wifi_setup.h"
 #include "station.h"
 #include "ui.h"
@@ -140,7 +141,7 @@ static const void *s_photo_src;
 
 /* Now */
 static lv_obj_t *n_icon, *n_cond, *n_feels, *n_inside;
-static lv_obj_t *n_panel; /* local BME280 on CN3, shown only while it has a fresh reading */
+static lv_obj_t *n_panel; /* local SHT40/BME280 on CN3, shown only while it has a fresh reading */
 static vu_t n_temp;
 static lv_obj_t *n_k[4];
 static lv_obj_t *n_val[4], *n_unit[4], *n_trend;
@@ -1108,7 +1109,7 @@ static void build_now(lv_obj_t *page)
     lv_obj_set_style_pad_top(n_feels, lv_obj_get_style_pad_top(n_feels, 0) + 4, 0);
     n_inside = T(hero, FNT(r20), 20, 217);
     /* Same style as the WeeWX "Inside" line, directly under it. Hidden (and so
-     * left out of the column layout) unless the local BME280 reads fresh. */
+     * left out of the column layout) unless the local panel sensor reads fresh. */
     n_panel = T(hero, FNT(r20), 20, 217);
     lv_obj_set_hidden(n_panel, true);
 
@@ -1802,14 +1803,15 @@ static void update_outlook(const weather_t *wx)
     lv_obj_set_hidden(o_row, false);
 }
 
-/* Local BME280 panel temperature next to the WeeWX "Inside" line, for
- * comparison. Without a fresh BME280 reading the line is hidden and the layout
- * is exactly the old one. */
+/* Local sensor-panel temperature next to the WeeWX "Inside" line, for
+ * comparison: SHT40 on the Galah Universal Sensor PCB, or the legacy BME280.
+ * Without a fresh reading the line is hidden and the layout is exactly the old
+ * one. */
 static void update_panel_line(void)
 {
     char b[64];
     float t = 0;
-    bool show = n_panel && p4_sensors_get_bme280(&t, NULL, NULL);
+    bool show = n_panel && (p4_sensors_get_sht40(&t, NULL) || p4_sensors_get_bme280(&t, NULL, NULL));
     if (show) {
         snprintf(b, sizeof(b), "Panel %.1f\xC2\xB0", t);
         if (strcmp(lv_label_get_text(n_panel), b) != 0) {
@@ -2183,7 +2185,7 @@ static void backlight(int pct)
     }
 }
 
-/* VEML6030 auto-dimming (7" only). Used only while night_mode shows the day
+/* VEML7700/VEML6030 auto-dimming (7" only). Used only while night_mode shows the day
  * screen (NIGHT_MODE_DAY) and the light sensor has a fresh reading; the night
  * blackout, dim clock, night read and dark boot keep night_mode's own levels,
  * and without a fresh reading the backlight is exactly night_mode's.
@@ -2418,6 +2420,19 @@ static void ui_tick_body(void)
 {
     struct tm ntm;
     bool time_ok = local_time(&ntm);
+    p4_radar_reading_t rr;
+    if (p4_radar_get(&rr) && rr.state != 0) {
+        int cm = 0;
+        if ((rr.state & 1) && rr.moving_cm) {
+            cm = rr.moving_cm;
+        }
+        if ((rr.state & 2) && rr.static_cm && (cm == 0 || rr.static_cm < cm)) {
+            cm = rr.static_cm;
+        }
+        if (cm > 0) {
+            night_mode_on_presence(cm);
+        }
+    }
     night_tick(&ntm, time_ok);
     update_panel_line();
 
