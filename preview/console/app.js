@@ -23,6 +23,9 @@ const state = {
   raw: null,
   scene: new URLSearchParams(location.search).get("scene") || "live",
   page: "now",
+  // ?sensor=1 previews the panel's own indoor sensor (firmware bme280.c):
+  // its reading replaces the station's Inside values and is labelled "sensor".
+  indoorSensor: new URLSearchParams(location.search).get("sensor") === "1",
   holdUntil: 0,
   shownAt: performance.now(),
 };
@@ -157,9 +160,22 @@ function applyScene(data) {
   return next;
 }
 
+function withIndoorSensor(data) {
+  if (!state.indoorSensor || !data || data.error) return data;
+  const next = structuredClone(data);
+  const current = next.current || (next.current = {});
+  const fahrenheit = ((next.units && next.units.temp) || "").includes("F");
+  current.inTemp = fahrenheit ? 26.4 * 9 / 5 + 32 : 26.4;
+  current.inHumidity = 41;
+  current.inTempSimulated = false;
+  current.inHumiditySimulated = false;
+  current.indoorSensor = true;
+  return next;
+}
+
 function view() {
   if (!state.raw) return null;
-  return applyScene(withRoomSensors(state.raw));
+  return withIndoorSensor(applyScene(withRoomSensors(state.raw)));
 }
 
 function windActive(data) {
@@ -246,7 +262,8 @@ function renderNow(data) {
   ].filter(Boolean).join("  ");
   const indoorBits = [];
   if (current.inHumidity != null) indoorBits.push(`${num(current.inHumidity, 0)}%`);
-  if (current.inTempSimulated) indoorBits.push("simulated");
+  if (current.indoorSensor) indoorBits.push("sensor");
+  else if (current.inTempSimulated) indoorBits.push("simulated");
   temps.append(
     card("Outside", tempNode(current.outTemp, unit), outdoorSub, tempClass(current.outTemp, unit)),
     card("Inside", tempNode(current.inTemp, unit), indoorBits.join("  "), current.inTempSimulated ? "" : ""),
@@ -374,7 +391,7 @@ function renderPressure(data) {
   }
   hero.append(big, aside);
   root.append(hero);
-  root.append(line("Inside", `${num(data.current.inTemp, 1)}°`, data.current.inTempSimulated ? "simulated" : "from station"));
+  root.append(line("Inside", `${num(data.current.inTemp, 1)}°`, data.current.indoorSensor ? "sensor" : data.current.inTempSimulated ? "simulated" : "from station"));
   root.append(line("Humidity", data.current.inHumidity != null ? `${num(data.current.inHumidity, 0)}%` : "—", "inside"));
   if (data.sun && (data.sun.rise || data.sun.set)) {
     root.append(line("Sun", `${data.sun.rise || "—"}`, `sets ${data.sun.set || "—"}`));

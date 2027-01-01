@@ -40,13 +40,15 @@ endmenu
 menu "Indoor sensor (BME280)"
 
     config WEATHER_BME280
-        bool "Read an indoor BME280 on the sensor plug"
+        bool "Show the indoor sensor on the 4.3\" screen"
         default y
         help
-            Reads a BME280 (temperature, humidity, pressure) on the 4.3"
-            sensor plug (P5 / P4 "UART1": IO17 = SCL, IO18 = SDA, 3.3 V only)
-            every WEATHER_BME280_PERIOD_S seconds, in its own task. If no
-            sensor answers at 0x76 or 0x77 the panel carries on unchanged.
+            On the 4.3" panel, shows the indoor sensor on the P5 plug
+            (IO17 = SCL, IO18 = SDA, 3.3 V only) as the "Inside" values: the
+            legacy BME280, or the SHT40 on the Galah Universal Sensor PCB.
+            The shared driver (p4_sensors.c) owns the bus; bme280.c samples
+            its readings every WEATHER_BME280_PERIOD_S seconds. If no sensor
+            answers the panel carries on unchanged.
 
     config WEATHER_BME280_PERIOD_S
         int "Seconds between indoor readings"
@@ -61,7 +63,7 @@ menu "Indoor sensor (BME280)"
         help
             After each reading, POST it as JSON to WEATHER_INDOOR_PUSH_URL
             (set in the gitignored wifi_secret.h), with an optional bearer
-            token WEATHER_INDOOR_PUSH_TOKEN. Off by default: the server side
-            that receives it is not part of this repository yet.
+            token WEATHER_INDOOR_PUSH_TOKEN. Off by default. The receiver and
+            WeeWX service are in server/indoor-push/.
 
 endmenu

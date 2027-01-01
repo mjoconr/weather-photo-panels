@@ -41,16 +41,20 @@ it and skips; on the test-channel TCP console `sensors` shows readings and
 `gain`/`it` tune the light sensor. The touch controller stays on its own bus
 (`I2C_NUM_0`, SDA 8, SCL 4).
 
-The BME280 driver probes 0x76 and 0x77, logs every device it finds on the
-sensor bus if neither answers, and reads temperature, humidity and pressure
-every 30 s (forced mode). A missing sensor is harmless: the panel boots and
-runs as before. While a reading is fresh, it replaces the indoor values on the
-Now page's "Inside" card (labelled "sensor") and the Pressure page's Inside and
-Humidity lines. The sensor's pressure is not shown, because it is station
-pressure, not sea-level pressure.
+The indoor values on screen come from that sensor when it has a fresh
+reading (`main/bme280.c` samples the shared driver every 30 s by default,
+`CONFIG_WEATHER_BME280_PERIOD_S`): the BME280 if one is fitted, otherwise the
+SHT40 temperature and humidity with the BMP388 pressure. A missing sensor is
+harmless: the panel boots and runs as before. While a reading is fresh, it
+replaces the indoor values on the Now page's "Inside" card (labelled "sensor")
+and the Pressure page's Inside and Humidity lines. If no fresh reading arrives
+for 90 s, the station values come back. The sensor's pressure is not shown,
+because it is station pressure, not sea-level pressure.
 
 Sending the readings to the weather server is off by default
-(CONFIG_WEATHER_INDOOR_PUSH). When enabled, each reading is POSTed as JSON
+(`CONFIG_WEATHER_INDOOR_PUSH`). When enabled, each reading is POSTed as JSON
 with sensor name, inTemp, inHumidity and pressure (degrees C, %RH and station
-pressure in hPa) to WEATHER_INDOOR_PUSH_URL from wifi_secret.h, with an
-Authorization: Bearer header if WEATHER_INDOOR_PUSH_TOKEN is set.
+pressure in hPa) to `WEATHER_INDOOR_PUSH_URL` from `wifi_secret.h`, with an
+`Authorization: Bearer` header if `WEATHER_INDOOR_PUSH_TOKEN` is set. The
+receiver and the WeeWX service for this are in
+[../../../server/indoor-push/](../../../server/indoor-push/README.md).

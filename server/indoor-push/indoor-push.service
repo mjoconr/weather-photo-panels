@@ -1,0 +1,18 @@
+#!/bin/sh
+# Example systemd unit for the indoor receiver. Review paths and user first.
+[Unit]
+Description=Indoor sensor reading receiver for WeeWX
+After=network.target
+
+[Service]
+User=weewx
+Environment=INDOOR_SPOOL_DIR=/var/lib/indoor-push
+Environment=INDOOR_PORT=8086
+# Put INDOOR_PUSH_TOKEN=... in this file, readable only by the service user.
+EnvironmentFile=-/etc/indoor-push.env
+StateDirectory=indoor-push
+ExecStart=/usr/bin/python3 /opt/indoor-push/indoor_receiver.py
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

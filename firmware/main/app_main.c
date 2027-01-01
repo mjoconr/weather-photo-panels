@@ -519,7 +519,7 @@ void app_main(void)
 #if CONFIG_WEATHER_BME280
     // Starts a task; probing and reading happen there, so a missing sensor
     // never delays boot.
-    bme280_start(SENSOR_I2C_PORT, SENSOR_I2C_SCL, SENSOR_I2C_SDA);
+    bme280_start(); /* samples the shared p4_sensors readings */
 #endif
 }
 
