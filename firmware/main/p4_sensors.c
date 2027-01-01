@@ -35,6 +35,7 @@
 
 #include "esp_timer.h"
 
+#include "driver/gpio.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -791,6 +792,40 @@ static bool veml_read_log(bool verbose)
     if (verbose) {
         ESP_LOGI(TAG, "%s (0x%02x): ALS raw %u, %.2f lux", s_veml_name, s_veml_addr, raw, lux);
     }
+    return true;
+}
+
+bool p4_sensors_i2c_diag(char *out, size_t out_len)
+{
+    if (!out || out_len == 0) {
+        return false;
+    }
+    out[0] = '\0';
+    size_t used = 0;
+#if defined(WEATHER_BOARD_JC1060P470) || defined(WEATHER_BOARD_JC8012P4A1)
+    const int sda = 7, scl = 8;
+#else
+    const int sda = 18, scl = 17;
+#endif
+    used += (size_t)snprintf(out + used, out_len - used, "i2c: SDA=%d SCL=%d",
+                             gpio_get_level(sda), gpio_get_level(scl));
+    i2c_master_bus_handle_t bus = NULL;
+    if (i2c_master_get_bus_handle(I2C_NUM_1, &bus) != ESP_OK || !bus) {
+        used += (size_t)snprintf(out + used, out_len - used, "; no bus handle");
+        return false;
+    }
+    used += (size_t)snprintf(out + used, out_len - used, "; scan:");
+    int n = 0;
+    for (uint8_t addr = 0x08; addr <= 0x77; ++addr) {
+        if (i2c_master_probe(bus, addr, 10) == ESP_OK) {
+            used += (size_t)snprintf(out + used, out_len - used, " 0x%02x", addr);
+            ++n;
+        }
+    }
+    if (n == 0) {
+        used += (size_t)snprintf(out + used, out_len - used, " none");
+    }
+    snprintf(out + used, out_len - used, " (%d)", n);
     return true;
 }
 

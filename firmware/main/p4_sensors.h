@@ -61,3 +61,8 @@ bool p4_sensors_get_veml6030_config(char *gain, size_t gain_len, int *it_ms);
  * ALS_CONF under the sensor lock; the next poll uses the matching lux/count.
  * False on a bad value, absent sensor or I2C error. */
 bool p4_sensors_set_veml6030(const char *gain, int it_ms);
+
+/* TCP console diagnostics: printable I2C line levels (SDA/SCL) and a live
+ * 0x08..0x77 scan on the sensor/touch bus. Returns false if the bus handle is
+ * missing; out is still filled with the line levels. */
+bool p4_sensors_i2c_diag(char *out, size_t out_len);
